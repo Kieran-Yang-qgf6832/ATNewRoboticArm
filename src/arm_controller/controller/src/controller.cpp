@@ -79,9 +79,11 @@ namespace {
 
 /// 实机模式下不可用的状态：teach 依赖「kp = 0 + 纯阻尼」，而 MCU 只跑自己的位置环；
 /// measure 需要关节加速度与 joint6 激励，而 MCU 既不上报加速度、joint6 也没有电机；
-/// inertial_hold 的全部输入来自仿真侧基座驱动插件发出的基座状态话题，实机上不存在。
+/// inertial_hold / base_ff_hold 的全部输入来自仿真侧基座驱动插件发出的基座状态话题，
+/// 实机上不存在（后续接 IMU/底盘 CAN 时再单独放开）。
 bool state_unavailable_on_real(const std::string& state_name) {
-    return state_name == "teach_pendant" || state_name == "measure" || state_name == "inertial_hold";
+    return state_name == "teach_pendant" || state_name == "measure" || state_name == "inertial_hold"
+           || state_name == "base_ff_hold";
 }
 
 /// 自己产生力矩前馈、不能被斜率限制改写的状态（O19）：
@@ -212,6 +214,18 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<int>("inertial_hold_ik_iterations", 10);
     // 速度前馈缩放：1 = 正常，0 = 关闭（A/B 用），负值 = 反向（验证符号）。
     auto_declare<double>("inertial_hold_velocity_ff", 1.0);
+
+    // ---- base_ff_hold（基座运动前馈保持）----
+    // 前馈总增益：0 = 关闭（A/B 的基线轮），1 = 正常，负值 = 符号验证。
+    auto_declare<double>("base_ff_gain", 1.0);
+    // 参与前馈/串联弹性的关节（1-based），必须与运行时生成的柔性 MJCF 一致。
+    auto_declare<std::vector<int64_t>>("base_ff_joint_mask", {2, 3, 4});
+    // 出口逐关节总力矩限幅比例（相对 URDF effort，0~1）；1.0 = 不额外收紧。
+    auto_declare<double>("base_ff_torque_limit", 1.0);
+    // 前馈通道进入/退出的斜坡时间常数（秒）：0 = 直接跟随（不推荐）。
+    auto_declare<double>("base_ff_transition_ramp_s", 0.1);
+    // 本次运行声明的可补偿共振上限（Hz），仅用于状态诊断与报告。
+    auto_declare<double>("base_ff_max_resonance_hz", 30.0);
     // 任务空间维度：6 = 完整位姿（仿真）；5 = 位置 3 + 工具指向 2，绕工具轴的滚转不控
     // （实机 joint6 无电机、机械锁死，实际只有 5 个自由度）。
     auto_declare<int>("task_dim", 6);
@@ -297,6 +311,23 @@ controller_interface::CallbackReturn ArmController::on_init() {
     node->get_parameter("torque_slew_rate", torque_slew_rate_);
     RCLCPP_INFO(
         node->get_logger(), "torque_slew_rate=%.1f N·m/s（0 = 关闭；measure / teach_pendant 豁免）", torque_slew_rate_);
+
+    // base_ff_hold 的出口参数：比例夹到 [0,1]，斜坡时间常数夹到非负。
+    node->get_parameter("base_ff_torque_limit", base_ff_torque_limit_);
+    if (!(base_ff_torque_limit_ > 0.0)) {
+        // 0/负值按「不额外收紧」处理：若把它当成 0 比例，重力前馈会被 clamp 到 0
+        // 导致保持状态直接掉臂，这不是一个合理的逃生值。
+        RCLCPP_WARN(node->get_logger(), "base_ff_torque_limit=%.3f <= 0，按 1.0（不额外收紧）处理", base_ff_torque_limit_);
+        base_ff_torque_limit_ = 1.0;
+    }
+    base_ff_torque_limit_ = std::min(base_ff_torque_limit_, 1.0);
+    node->get_parameter("base_ff_transition_ramp_s", base_ff_transition_ramp_s_);
+    if (!(base_ff_transition_ramp_s_ >= 0.0)) {
+        base_ff_transition_ramp_s_ = 0.1;
+    }
+    RCLCPP_INFO(
+        node->get_logger(), "base_ff_hold: torque_limit=%.2f x URDF effort, transition_ramp=%.3f s",
+        base_ff_torque_limit_, base_ff_transition_ramp_s_);
 
     // 多路点 C3 轨迹的每关节上限：构造期读取一次，改 yaml 必须重启控制器（C6）。
     // 长度规则：1 = 全部关节广播；= 关节数 = 逐关节；其它长度打 ERROR 并退回内部默认值。
@@ -404,8 +435,11 @@ controller_interface::CallbackReturn ArmController::on_init() {
                 }
                 fsm_factory->exp_state_name = requested;
             } else if (name == "joints" || name == "command_interface_prefix" || name == "task_dim" || name == "real_mode"
-                       || name == "allow_constrained_traj") {
-                // 接口、任务空间维度与轨迹放行开关在 on_init() 后固定，禁止再修改。
+                       || name == "allow_constrained_traj" || name == "base_ff_gain" || name == "base_ff_joint_mask"
+                       || name == "base_ff_torque_limit" || name == "base_ff_transition_ramp_s"
+                       || name == "base_ff_max_resonance_hz") {
+                // 接口、任务空间维度、轨迹放行开关与 base_ff_hold 的前馈参数在构造阶段读取，
+                // 热更新不会传播到已创建的状态/出口缓存，因此统一拒绝（A/B 用两次独立 launch）。
                 result.successful = false;
                 result.reason     = name + " cannot be changed after initialization";
                 return result;
@@ -782,6 +816,23 @@ controller_interface::CallbackReturn ArmController::on_configure(const rclcpp_li
 
     // 力矩斜率限制的「上周期值」同样在这里定容（O19），update() 只做逐元素读写。
     last_effort_.assign(joints_name.size(), 0.0);
+
+    // base_ff_hold 的独立前馈通道与出口限幅：同样在非实时阶段定容。
+    fsm_factory->base_ff_torque_.assign(joints_name.size(), 0.0f);
+    base_ff_ramped_.assign(joints_name.size(), 0.0);
+    effort_limit_.assign(joints_name.size(), 50.0);
+    const Eigen::VectorXd urdf_effort =
+        fsm_factory->model_ != nullptr ? fsm_factory->model_->upper_joint_effort() : Eigen::VectorXd();
+    for (std::size_t i = 0; i < joints_name.size(); ++i) {
+        const double limit =
+            (i < static_cast<std::size_t>(urdf_effort.size()) && urdf_effort(static_cast<Eigen::Index>(i)) > 0.0)
+                ? urdf_effort(static_cast<Eigen::Index>(i))
+                : 50.0;
+        effort_limit_[i] = limit * base_ff_torque_limit_;
+    }
+    for (auto& count : fsm_factory->base_ff_saturation_count_) {
+        count.store(0, std::memory_order_relaxed);
+    }
     return controller_interface::ControllerInterface::CallbackReturn::SUCCESS;
 }
 
@@ -820,6 +871,15 @@ controller_interface::CallbackReturn ArmController::on_activate(const rclcpp_lif
 
     // 斜率限制的起点与上电力矩一致（0），首周期从 0 平滑爬升，不会一上电就打满前馈。
     std::fill(last_effort_.begin(), last_effort_.end(), 0.0);
+    // 基座前馈通道同样从 0 开始，避免控制器重新激活时把上一轮的前馈带回来。
+    std::fill(base_ff_ramped_.begin(), base_ff_ramped_.end(), 0.0);
+    if (fsm_factory) {
+        std::fill(fsm_factory->base_ff_torque_.begin(), fsm_factory->base_ff_torque_.end(), 0.0f);
+        fsm_factory->base_ff_active_.store(false, std::memory_order_relaxed);
+        for (auto& count : fsm_factory->base_ff_saturation_count_) {
+            count.store(0, std::memory_order_relaxed);
+        }
+    }
     return controller_interface::ControllerInterface::CallbackReturn::SUCCESS;
 }
 
@@ -1052,11 +1112,48 @@ controller_interface::return_type ArmController::update(const rclcpp::Time& time
     // 第一周期就不再豁免，于是能平滑地把力矩带回保持值。
     const double slew_dt = state_owns_torque_feedforward(fsm_factory->current_state_name()) ? 0.0 : dt;
 
+    // base_ff_hold 的力矩出口拆成两路：
+    //   慢通道 = 重力/轨迹前馈（command_.torque），继续走 torque_slew_rate；
+    //   快通道 = 基座加速度前馈（base_ff_torque_），单独一阶斜坡、绕过限速器，
+    //            否则 300 N·m/s 在 500 Hz 下每拍只允许 0.6 N·m，几 N·m 的 8 Hz 前馈
+    //            会被削成三角波并产生明显相移。
+    // 两路相加后做逐关节幅值 clamp（默认 1.0 × URDF effort = 50 N·m），并累计饱和拍数。
+    // 注意：位置环的 kp/kd 项在链式 SimPidController 内部计算，不在本出口；本 clamp
+    // 覆盖的是「重力+轨迹前馈+基座前馈」这部分，力矩主体在这里。
+    const bool base_ff_state = fsm_factory->current_state_name() == "base_ff_hold";
+    const bool base_ff_active =
+        base_ff_state && fsm_factory->base_ff_active_.load(std::memory_order_relaxed);
+    const double ramp_tau = base_ff_transition_ramp_s_ / 3.0;
+    const double ramp_alpha = (ramp_tau > 0.0 && dt > 0.0) ? (1.0 - std::exp(-dt / ramp_tau)) : 1.0;
+
     // 状态机运行正常：下发每关节 6 个命令，顺序为 position/velocity/effort/kp/kd/ki。
     for (std::size_t i = 0; i < joints_name.size(); i++) {
         command_interfaces_[i * 6 + 0].set_value(static_cast<double>(fsm_factory->command_[i].position));
         command_interfaces_[i * 6 + 1].set_value(static_cast<double>(fsm_factory->command_[i].velocity));
-        command_interfaces_[i * 6 + 2].set_value(limit_effort_slew(i, static_cast<double>(fsm_factory->command_[i].torque), slew_dt));
+
+        const double slow =
+            limit_effort_slew(i, static_cast<double>(fsm_factory->command_[i].torque), slew_dt);
+        const double fast_target =
+            (base_ff_active && i < fsm_factory->base_ff_torque_.size())
+                ? static_cast<double>(fsm_factory->base_ff_torque_[i])
+                : 0.0;
+        base_ff_ramped_[i] += ramp_alpha * (fast_target - base_ff_ramped_[i]);
+
+        double total = slow + base_ff_ramped_[i];
+        const double limit = effort_limit_[i];
+        if (total > limit) {
+            total = limit;
+            if (i < fsm_factory->base_ff_saturation_count_.size()) {
+                fsm_factory->base_ff_saturation_count_[i].fetch_add(1, std::memory_order_relaxed);
+            }
+        } else if (total < -limit) {
+            total = -limit;
+            if (i < fsm_factory->base_ff_saturation_count_.size()) {
+                fsm_factory->base_ff_saturation_count_[i].fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        command_interfaces_[i * 6 + 2].set_value(total);
+
         command_interfaces_[i * 6 + 3].set_value(static_cast<double>(fsm_factory->command_[i].kp));
         command_interfaces_[i * 6 + 4].set_value(static_cast<double>(fsm_factory->command_[i].kd));
         command_interfaces_[i * 6 + 5].set_value(static_cast<double>(fsm_factory->command_[i].ki));

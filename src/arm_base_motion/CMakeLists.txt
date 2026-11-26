@@ -10,6 +10,7 @@ find_package(rclcpp REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(realtime_tools REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(robot_msgs REQUIRED)
 find_package(mujoco_vendor REQUIRED)
@@ -29,6 +30,7 @@ ament_target_dependencies(arm_base_motion_plugin
   pluginlib
   realtime_tools
   geometry_msgs
+  sensor_msgs
   robot_msgs
   mujoco_ros2_control_plugins
 )
@@ -60,6 +62,9 @@ install(DIRECTORY launch config
 install(PROGRAMS
   scripts/generate_float_mjcf.py
   scripts/evaluate_inertial_hold.py
+  scripts/base_ff_eval.py
+  scripts/compare_base_ff_ab.py
+  scripts/run_base_ff_ab.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

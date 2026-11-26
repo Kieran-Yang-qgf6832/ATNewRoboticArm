@@ -22,6 +22,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/WaypointTrajCmd.msg"
   "msg/BaseMotionState.msg"
   "msg/InertialHoldStatus.msg"
+  "msg/BaseFfHoldStatus.msg"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs sensor_msgs
 )
 ament_export_dependencies(rosidl_default_runtime)

@@ -1,0 +1,38 @@
+{
+  "mode": "calibrate",
+  "run_id": "calib7",
+  "chirp_start_hz": 2.0,
+  "chirp_end_hz": 12.0,
+  "chirp_duration_s": 15.0,
+  "design_hz": 8.0,
+  "tip_peak_hz": 3.625,
+  "tip_prominence": 9.127668617723922,
+  "elastic_peaks": [
+    {
+      "name": "joint2_elastic",
+      "peak_hz": 4.125,
+      "prominence": 7.523218734858813,
+      "peak_ratio": 0.001659695877713436,
+      "verdict": "PASS",
+      "reason": ""
+    },
+    {
+      "name": "joint3_elastic",
+      "peak_hz": 3.625,
+      "prominence": 7.75617549260071,
+      "peak_ratio": 0.0026070218404544146,
+      "verdict": "PASS",
+      "reason": ""
+    },
+    {
+      "name": "joint4_elastic",
+      "peak_hz": 4.125,
+      "prominence": 4.480976843003065,
+      "peak_ratio": 0.019138216787266342,
+      "verdict": "PASS",
+      "reason": ""
+    }
+  ],
+  "verdict": "PASS",
+  "reason": ""
+}

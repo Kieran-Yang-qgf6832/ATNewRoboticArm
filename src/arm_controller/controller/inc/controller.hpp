@@ -299,6 +299,23 @@ private:
     double torque_slew_rate_{300.0};
     /// 上一周期实际写进 effort 接口的值（on_configure 按关节数定容）
     std::vector<double> last_effort_;
+
+    /**
+     * @brief base_ff_hold 的出口限幅比例（相对 URDF effort）
+     *
+     * 来自 controller YAML 的 @c base_ff_torque_limit，构造阶段夹到 [0, 1]。
+     * 出口对「重力/轨迹前馈 + 基座加速度前馈」逐关节 clamp，并累计饱和拍数。
+     */
+    double base_ff_torque_limit_{1.0};
+    /**
+     * @brief 基座前馈通道的一阶斜坡时间常数（秒），来自 @c base_ff_transition_ramp_s
+     * @note 实际滤波系数 alpha = 1 - exp(-dt / (tau/3))，3τ 约等于参数值；0 = 直接跟随。
+     */
+    double base_ff_transition_ramp_s_{0.1};
+    /// 基座前馈通道的斜坡状态（on_configure 定容），绕过 torque_slew_rate
+    std::vector<double> base_ff_ramped_;
+    /// 逐关节出口力矩上限（on_configure 由 URDF effort × base_ff_torque_limit 得到）
+    std::vector<double> effort_limit_;
     /// 状态机实际状态名的话题发布器（~/state，transient_local）
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_;
     /// 状态发布用的 wall timer，运行在非实时线程

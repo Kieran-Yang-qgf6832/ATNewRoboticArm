@@ -1,0 +1,48 @@
+# base_ff_hold 的扫频标定配置：控制器停在 idel 保持折叠位形，基座做 x 向 chirp。
+#
+# 扫频只用于「确认柔性对象真的有 8 Hz 附近的共振峰」并出标定报告；它不写回 K/D，
+# 也不改变 A/B 的参数。K/D 由柔性 MJCF 生成参数给定（见 generate_float_mjcf.py）。
+
+arm_controller:
+  ros__parameters:
+    exp_state: reset
+    reset_joint_pos: [0.0, 0.0, 2.0, -1.0, 0.0, 0.0]
+    default_kp: [200.0, 200.0, 200.0, 10.0, 10.0, 1.0]
+    # 标定专用低阻尼：A/B 用的 default_kd（8/8/8/0.4/0.2/0.05）会把柔性模态
+    # 压成过阻尼，闭环响应只剩 ~3 Hz 的 PD 极点，扫频看不到 7 Hz 峰。这里把 kd
+    # 降到 ζ≈0.1，让弹簧模态在余振里露出来；K/D 本身不改，A/B 仍用基础配置。
+    default_kd: [2.0, 2.0, 2.0, 0.05, 0.01, 0.005]
+
+    base_ff_gain: 0.0
+    base_ff_joint_mask: [2, 3, 4]
+    base_ff_torque_limit: 1.0
+    base_ff_transition_ramp_s: 0.1
+    base_ff_max_resonance_hz: 30.0
+
+    base_motion_topic: /base_motion_state
+    base_state_timeout: 0.1
+    inertial_hold_max_extrapolation: 0.05
+
+mujoco_ros2_control_node:
+  ros__parameters:
+    mujoco_plugins:
+      base_motion_plugin:
+        type: arm_base_motion/BaseMotionPlugin
+        body: base_link
+        topic: /base_motion_state
+        publish_tip: true
+        tip_topic: /base_ff_tip_state
+        tip_site: ee_site
+        base_body: base_link
+        # 与 A/B 同一个对象：注入 -m·a_com 的等效惯性载荷，chirp 才能真正激励 8 Hz 模态。
+        inject_inertial_loads: true
+        # 控制器激活约 10 s（墙钟）+ 复位 3 s；12 s 后开始扫频。
+        start_delay: 12.0
+        profile: chirp
+        chirp_axis: x
+        chirp_start_hz: 2.0
+        chirp_end_hz: 12.0
+        chirp_duration: 15.0
+        # 恒定位移幅值 0.5 mm：12 Hz 时加速度约 2.84 m/s²，足以激励 8 Hz 模态，
+        # 又不会把关节推到限位或力矩饱和。
+        chirp_amplitude: 0.0005

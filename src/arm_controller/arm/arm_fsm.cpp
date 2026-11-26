@@ -2944,3 +2944,393 @@ void InertialHoldState::publish_status() {
     status_msg_.ik_converged      = snapshot.ik_converged;
     status_pub_->publish(status_msg_);
 }
+
+// =======================================================================================
+// base_ff_hold：基座运动前馈保持
+// =======================================================================================
+
+BaseFfHoldState::BaseFfHoldState(const std::string& name, std::any ctx)
+    : FSM(name, ctx)
+    , factory(std::any_cast<FSMArmControlFactory*>(ctx)) {
+    if (factory == nullptr || factory->node_ == nullptr) {
+        return;
+    }
+
+    auto node = factory->node_;
+    std::vector<std::string> joints;
+    node->get_parameter("joints", joints);
+    joint_count_ = joints.size();
+    node->get_parameter("real_mode", real_mode_);
+
+    // 保持增益沿用 default_kp/kd：本状态只需要把电机侧稳住，不需要 inertial_hold 那种
+    // 高刚度去追世界系目标；多一套 kp/kd 只会多一个未经验证的调参面。
+    std::vector<double> default_kp;
+    std::vector<double> default_kd;
+    node->get_parameter("default_kp", default_kp);
+    node->get_parameter("default_kd", default_kd);
+    kp_.resize(joint_count_);
+    kd_.resize(joint_count_);
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        kp_[i] = i < default_kp.size() ? static_cast<float>(default_kp[i]) : 0.0f;
+        kd_[i] = i < default_kd.size() ? static_cast<float>(default_kd[i]) : 0.0f;
+    }
+
+    node->get_parameter("base_motion_topic", base_topic_);
+    double timeout_seconds = 0.1;
+    double max_extrapolation = 0.05;
+    node->get_parameter("base_state_timeout", timeout_seconds);
+    node->get_parameter("inertial_hold_max_extrapolation", max_extrapolation);
+    timeout_ns_           = static_cast<int64_t>(std::llround(std::max(0.0, timeout_seconds) * 1e9));
+    max_extrapolation_ns_ = static_cast<int64_t>(std::llround(std::max(0.0, max_extrapolation) * 1e9));
+
+    node->get_parameter("base_ff_gain", gain_);
+    node->get_parameter("base_ff_max_resonance_hz", max_resonance_hz_);
+    std::vector<int64_t> mask_indices;
+    node->get_parameter("base_ff_joint_mask", mask_indices);
+
+    mask_.assign(joint_count_, 0);
+    for (const int64_t index : mask_indices) {
+        if (index >= 1 && index <= static_cast<int64_t>(joint_count_)) {
+            mask_[static_cast<std::size_t>(index - 1)] = 1;
+        } else {
+            RCLCPP_WARN(
+                node->get_logger(), "base_ff_hold: base_ff_joint_mask 含越界关节 %ld（有效范围 1..%zu），已忽略",
+                static_cast<long>(index), joint_count_);
+        }
+    }
+
+    measured_.setZero(joint_count_);
+    zero_.setZero(joint_count_);
+    base_ff_torque_.setZero(joint_count_);
+    gravity_torque_.setZero(joint_count_);
+    hold_position_.assign(joint_count_, 0.0f);
+
+    status_snapshot_.feedforward.setZero(joint_count_);
+    status_snapshot_.gravity.setZero(joint_count_);
+    status_msg_.feedforward_torque.assign(joint_count_, 0.0);
+    status_msg_.gravity_torque.assign(joint_count_, 0.0);
+    status_msg_.saturation_count.assign(joint_count_, 0);
+
+    gravity_.initialize(factory, joint_count_, name.c_str());
+
+    base_sub_ = node->create_subscription<robot_msgs::msg::BaseMotionState>(
+        base_topic_, rclcpp::QoS(rclcpp::KeepLast(5)),
+        [this](const robot_msgs::msg::BaseMotionState::SharedPtr msg) { on_base_motion_state(*msg); });
+
+    status_pub_ = node->create_publisher<robot_msgs::msg::BaseFfHoldStatus>("~/base_ff_hold_status", rclcpp::QoS(10));
+    status_timer_ = node->create_wall_timer(std::chrono::milliseconds(5), [this]() { publish_status(); });
+
+    std::string mask_text;
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        mask_text += (i == 0 ? "" : ",") + std::string(mask_[i] ? "1" : "0");
+    }
+    RCLCPP_INFO(
+        node->get_logger(),
+        "base_ff_hold: base topic '%s', timeout %.0f ms, extrapolation limit %.0f ms, gain %.3f, mask=[%s], "
+        "max resonance %.1f Hz",
+        base_topic_.c_str(), static_cast<double>(timeout_ns_) / 1e6,
+        static_cast<double>(max_extrapolation_ns_) / 1e6, gain_, mask_text.c_str(), max_resonance_hz_);
+}
+
+bool BaseFfHoldState::enter(const std::string& last_state, const rclcpp::Time& time) {
+    (void)last_state;
+    (void)time;
+
+    if (factory == nullptr || factory->node_ == nullptr) {
+        return false;
+    }
+    if (real_mode_) {
+        RCLCPP_ERROR(factory->node_->get_logger(), "base_ff_hold 在 real_mode 下不可用：实机没有基座状态源");
+        return false;
+    }
+    if (factory->model_ == nullptr || factory->state_.size() != joint_count_ || factory->command_.size() != joint_count_
+        || factory->base_ff_torque_.size() != joint_count_ || kp_.size() != joint_count_) {
+        RCLCPP_ERROR(factory->node_->get_logger(), "base_ff_hold: 模型/关节缓存/前馈通道未就绪，拒绝进入");
+        return false;
+    }
+
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        measured_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+    }
+    if (!measured_.allFinite()) {
+        RCLCPP_ERROR(factory->node_->get_logger(), "base_ff_hold: 实测关节角含非有限值，拒绝进入");
+        return false;
+    }
+
+    // 目标就是进入时刻的实测关节角（相对车体），不做 world 系目标、不做 IK。
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        hold_position_[i] = static_cast<float>(measured_(static_cast<Eigen::Index>(i)));
+    }
+
+    base_ff_torque_.setZero();
+    gravity_torque_.setZero();
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        factory->base_ff_torque_[i] = 0.0f;
+    }
+    factory->base_ff_active_.store(false, std::memory_order_relaxed);
+
+    write_command(true);
+
+    {
+        std::lock_guard<std::mutex> lock(status_mutex_);
+        status_snapshot_                    = StatusSample{};
+        status_snapshot_.feedforward.setZero(joint_count_);
+        status_snapshot_.gravity.setZero(joint_count_);
+        status_snapshot_.valid              = true;
+    }
+
+    RCLCPP_INFO(
+        factory->node_->get_logger(),
+        "base_ff_hold: 已锁存相对车体目标角，前馈增益 %.3f，等待首帧基座状态（话题 '%s'）",
+        gain_, base_topic_.c_str());
+    return true;
+}
+
+bool BaseFfHoldState::exit(const std::string& next_state) {
+    (void)next_state;
+    if (factory != nullptr) {
+        for (auto& value : factory->base_ff_torque_) {
+            value = 0.0f;
+        }
+        factory->base_ff_active_.store(false, std::memory_order_relaxed);
+    }
+    base_ff_torque_.setZero();
+    return true;
+}
+
+const std::string& BaseFfHoldState::check_switch() const {
+    if (factory == nullptr || factory->exp_state_name.empty() || factory->exp_state_name == fsm_name_) {
+        return fsm_name_;
+    }
+    return factory->exp_state_name;
+}
+
+bool BaseFfHoldState::run(const rclcpp::Time& time) {
+    if (factory == nullptr || factory->node_ == nullptr || factory->model_ == nullptr
+        || factory->state_.size() != joint_count_ || factory->command_.size() != joint_count_
+        || factory->base_ff_torque_.size() != joint_count_) {
+        return false;
+    }
+
+    const int64_t now_ns = time.nanoseconds();
+
+    BaseSample sample;
+    if (!read_latest_base_sample(&sample) || sample.stamp_ns <= 0) {
+        write_command(true);
+        cache_status(false, false, 0.0, 0.0, now_ns);
+        RCLCPP_WARN_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            "base_ff_hold: 尚未收到基座状态（话题 '%s'），前馈置零并冻结指令", base_topic_.c_str());
+        return true;
+    }
+
+    const int64_t age_ns = now_ns - sample.stamp_ns;
+    if (age_ns > timeout_ns_ || age_ns < -timeout_ns_) {
+        write_command(true);
+        cache_status(false, false, 0.0, 0.0, now_ns);
+        RCLCPP_ERROR_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+            "base_ff_hold: 基座状态已 %.1f ms 未更新（超时 %.0f ms），前馈置零并冻结指令",
+            static_cast<double>(age_ns) / 1e6, static_cast<double>(timeout_ns_) / 1e6);
+        return true;
+    }
+
+    BaseSample state_sample = sample;
+    extrapolate_base_sample(sample, now_ns, &state_sample);
+
+    // world 系加速度 → base 系（Pinocchio 模型的「world」就是基座系）。
+    const Eigen::Matrix3d rotation_world_to_base = state_sample.orientation.toRotationMatrix().transpose();
+    const Eigen::Vector3d linear_acceleration   = rotation_world_to_base * state_sample.linear_acceleration;
+    const Eigen::Vector3d angular_velocity      = rotation_world_to_base * state_sample.angular_velocity;
+    const Eigen::Vector3d angular_acceleration  = rotation_world_to_base * state_sample.angular_acceleration;
+    if (!linear_acceleration.allFinite() || !angular_velocity.allFinite() || !angular_acceleration.allFinite()) {
+        write_command(true);
+        cache_status(true, false, 0.0, 0.0, now_ns);
+        RCLCPP_WARN_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            "base_ff_hold: 基座加速度/角速度含非有限值，本拍前馈置零");
+        return true;
+    }
+
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        measured_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+    }
+
+    // 扩展 RNEA：固定基座模型 + a_base / α_base / ω×ω 惯性耦合项。
+    const bool ff_ok  = factory->model_->base_motion_torque(
+        measured_, linear_acceleration, angular_velocity, angular_acceleration, &base_ff_torque_);
+    if (!ff_ok) {
+        base_ff_torque_.setZero();
+        RCLCPP_WARN_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            "base_ff_hold: 基座加速度前馈求解失败，本拍前馈置零");
+    } else {
+        for (std::size_t i = 0; i < joint_count_; ++i) {
+            const auto index = static_cast<Eigen::Index>(i);
+            base_ff_torque_(index) = mask_[i] ? gain_ * base_ff_torque_(index) : 0.0;
+        }
+        if (!base_ff_torque_.allFinite()) {
+            base_ff_torque_.setZero();
+        }
+    }
+
+    write_command(false);
+    cache_status(true, true, linear_acceleration.norm(), angular_acceleration.norm(), now_ns);
+    return true;
+}
+
+void BaseFfHoldState::on_base_motion_state(const robot_msgs::msg::BaseMotionState& msg) {
+    if (factory == nullptr || factory->node_ == nullptr) {
+        return;
+    }
+
+    BaseSample sample;
+    sample.stamp_ns = rclcpp::Time(msg.header.stamp).nanoseconds();
+    sample.position = Eigen::Vector3d(msg.pose.position.x, msg.pose.position.y, msg.pose.position.z);
+    sample.orientation =
+        Eigen::Quaterniond(msg.pose.orientation.w, msg.pose.orientation.x, msg.pose.orientation.y, msg.pose.orientation.z);
+    sample.linear_velocity =
+        Eigen::Vector3d(msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z);
+    sample.angular_velocity =
+        Eigen::Vector3d(msg.twist.angular.x, msg.twist.angular.y, msg.twist.angular.z);
+    sample.linear_acceleration =
+        Eigen::Vector3d(msg.accel.linear.x, msg.accel.linear.y, msg.accel.linear.z);
+    sample.angular_acceleration =
+        Eigen::Vector3d(msg.accel.angular.x, msg.accel.angular.y, msg.accel.angular.z);
+    sample.motion_active = msg.motion_active;
+
+    if (!sample.position.allFinite() || !sample.orientation.coeffs().allFinite() || !sample.linear_velocity.allFinite()
+        || !sample.angular_velocity.allFinite() || !sample.linear_acceleration.allFinite()
+        || !sample.angular_acceleration.allFinite() || sample.orientation.norm() < 1e-9) {
+        RCLCPP_WARN_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            "base_ff_hold: 收到非法的基座状态消息（非有限值或零四元数），已丢弃");
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(base_mutex_);
+    latest_base_ = sample;
+    has_base_.store(true, std::memory_order_relaxed);
+}
+
+bool BaseFfHoldState::read_latest_base_sample(BaseSample* sample) {
+    if (sample == nullptr) {
+        return false;
+    }
+    std::unique_lock<std::mutex> lock(base_mutex_, std::try_to_lock);
+    if (lock.owns_lock()) {
+        if (!has_base_.load(std::memory_order_relaxed)) {
+            return false;
+        }
+        last_base_ = latest_base_;
+    } else if (!has_base_.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    *sample = last_base_;
+    return true;
+}
+
+void BaseFfHoldState::extrapolate_base_sample(const BaseSample& sample, int64_t now_ns, BaseSample* out) const {
+    if (out == nullptr) {
+        return;
+    }
+    *out = sample;
+
+    int64_t dt_ns = now_ns - sample.stamp_ns;
+    if (dt_ns < 0) {
+        dt_ns = 0;
+    }
+    if (max_extrapolation_ns_ > 0 && dt_ns > max_extrapolation_ns_) {
+        dt_ns = max_extrapolation_ns_;
+    }
+    const double dt = static_cast<double>(dt_ns) * 1e-9;
+
+    out->position = sample.position + sample.linear_velocity * dt + 0.5 * sample.linear_acceleration * dt * dt;
+    const Eigen::Vector3d dtheta = sample.angular_velocity * dt + 0.5 * sample.angular_acceleration * dt * dt;
+    const double angle           = dtheta.norm();
+    if (angle > 1e-12) {
+        const Eigen::Quaterniond delta(Eigen::AngleAxisd(angle, dtheta / angle));
+        out->orientation = (delta * sample.orientation).normalized();
+    }
+    out->stamp_ns = now_ns;
+}
+
+void BaseFfHoldState::write_command(bool frozen) {
+    if (factory == nullptr || factory->command_.size() != joint_count_ || hold_position_.size() != joint_count_
+        || kp_.size() != joint_count_ || kd_.size() != joint_count_
+        || factory->base_ff_torque_.size() != joint_count_) {
+        return;
+    }
+
+    if (frozen) {
+        base_ff_torque_.setZero();
+    }
+
+    const bool gravity_ok = gravity_.refresh(factory, joint_count_, fsm_name_.c_str());
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        auto& command    = factory->command_[i];
+        command.position = hold_position_[i];
+        command.velocity = 0.0f;
+        command.torque   = gravity_ok ? gravity_.torque(i) : 0.0f;
+        command.kp       = kp_[i];
+        command.kd       = kd_[i];
+        command.ki       = 0.0f;
+
+        gravity_torque_(static_cast<Eigen::Index>(i)) = command.torque;
+        factory->base_ff_torque_[i] =
+            frozen ? 0.0f : static_cast<float>(base_ff_torque_(static_cast<Eigen::Index>(i)));
+    }
+    factory->base_ff_active_.store(!frozen, std::memory_order_relaxed);
+}
+
+void BaseFfHoldState::cache_status(
+    bool base_state_valid, bool feedforward_active, double linear_accel_norm, double angular_accel_norm, int64_t stamp_ns) {
+    std::unique_lock<std::mutex> lock(status_mutex_, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        return;
+    }
+    status_snapshot_.feedforward          = base_ff_torque_;
+    status_snapshot_.gravity              = gravity_torque_;
+    status_snapshot_.base_state_valid     = base_state_valid;
+    status_snapshot_.feedforward_active   = feedforward_active;
+    status_snapshot_.base_linear_accel_norm  = linear_accel_norm;
+    status_snapshot_.base_angular_accel_norm = angular_accel_norm;
+    status_snapshot_.stamp_ns             = stamp_ns;
+    status_snapshot_.valid                = true;
+}
+
+void BaseFfHoldState::publish_status() {
+    if (status_pub_ == nullptr || factory == nullptr || factory->node_ == nullptr) {
+        return;
+    }
+
+    StatusSample snapshot;
+    {
+        std::lock_guard<std::mutex> lock(status_mutex_);
+        if (!status_snapshot_.valid) {
+            return;
+        }
+        snapshot = status_snapshot_;
+    }
+
+    status_msg_.header.stamp = rclcpp::Time(snapshot.stamp_ns);
+    status_msg_.feedforward_torque.resize(joint_count_);
+    status_msg_.gravity_torque.resize(joint_count_);
+    status_msg_.saturation_count.resize(joint_count_);
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        status_msg_.feedforward_torque[i] =
+            i < static_cast<std::size_t>(snapshot.feedforward.size()) ? snapshot.feedforward(static_cast<Eigen::Index>(i)) : 0.0;
+        status_msg_.gravity_torque[i] =
+            i < static_cast<std::size_t>(snapshot.gravity.size()) ? snapshot.gravity(static_cast<Eigen::Index>(i)) : 0.0;
+        status_msg_.saturation_count[i] = i < factory->base_ff_saturation_count_.size()
+                                              ? factory->base_ff_saturation_count_[i].load(std::memory_order_relaxed)
+                                              : 0;
+    }
+    status_msg_.base_state_valid         = snapshot.base_state_valid;
+    status_msg_.feedforward_active       = snapshot.feedforward_active;
+    status_msg_.base_ff_gain             = gain_;
+    status_msg_.max_resonance_hz         = max_resonance_hz_;
+    status_msg_.base_linear_accel_norm   = snapshot.base_linear_accel_norm;
+    status_msg_.base_angular_accel_norm  = snapshot.base_angular_accel_norm;
+    status_pub_->publish(status_msg_);
+}

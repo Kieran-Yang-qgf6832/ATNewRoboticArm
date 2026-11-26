@@ -93,6 +93,7 @@ public:
         register_fsm(std::make_unique<TeachPendantState>("teach_pendant", this)); // 示教器，可外力拖动，可配置带阻尼，重力补偿
         register_fsm(std::make_unique<ParamterMeasureState>("measure", this));    // 系统参数辨识
         register_fsm(std::make_unique<InertialHoldState>("inertial_hold", this)); // 基座运动补偿：末端在 world 系保持不动
+        register_fsm(std::make_unique<BaseFfHoldState>("base_ff_hold", this));    // 基座运动前馈：关节角相对车体保持，只消弹性振荡
 
         set_init_state("idel");
     }
@@ -150,6 +151,22 @@ public:
      * @see robot_msgs::msg::MotorCmd
      */
     std::vector<robot_msgs::msg::MotorCmd> command_;
+
+    /**
+     * @brief 基座加速度前馈的独立通道（base_ff_hold）
+     *
+     * command_.torque 仍然只装重力前馈/轨迹前馈，走原有的 torque_slew_rate 限速；
+     * base_ff_torque_ 单独装基座加速度前馈，控制器出口对它单独斜坡、绕过限速器，
+     * 最后与慢通道相加并做逐关节幅值 clamp。分成两条通道是为了避免 300 N·m/s 的
+     * 限速把几赫兹的前馈削成三角波并引入相移。
+     *
+     * 尺寸在 ArmController::on_configure() 按关节数分配；状态在 run() 中只写已有元素。
+     */
+    std::vector<float> base_ff_torque_;
+    /// 本周期前馈是否可用（首帧未到/超时/状态切换时为 false，控制器出口据此斜坡回零）
+    std::atomic<bool> base_ff_active_{false};
+    /// 逐关节出口饱和计数（控制拍数，控制器实时线程累加、诊断定时器读取）
+    std::array<std::atomic<uint32_t>, 8> base_ff_saturation_count_{};
 
     /**
      * @brief 一次性力矩脉冲自检请求（docs/bugs/O21）

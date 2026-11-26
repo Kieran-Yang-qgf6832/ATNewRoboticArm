@@ -15,6 +15,7 @@ ModelFromURDF::ModelFromURDF(const std::string& file_name, const std::string& en
 
     pinocchio::urdf::buildModel(urdf_file.string(), model_);
     data_ = pinocchio::Data(model_);
+    base_motion_data_ = pinocchio::Data(model_);
     if (!model_.existFrame(end_link_name)) {
         throw std::runtime_error("The URDF model does not contain the end-effector frame: " + std::string(end_link_name));
     }
@@ -73,6 +74,65 @@ bool ModelFromURDF::inverse_dynamic(const Eigen::VectorXd& q,
         return false;
     }
     *joint_torque = pinocchio::rnea(model_, data_, q, dq, ddq);
+    return joint_torque->allFinite();
+}
+
+bool ModelFromURDF::base_motion_torque(const Eigen::VectorXd& q,
+                                       const Eigen::Vector3d& linear_acceleration,
+                                       const Eigen::Vector3d& angular_velocity,
+                                       const Eigen::Vector3d& angular_acceleration,
+                                       Eigen::VectorXd* joint_torque) {
+    if (joint_torque == nullptr) {
+        return false;
+    }
+    check_vector_dimension(q);
+    if (joint_torque->size() != model_.nv) {
+        return false;
+    }
+    if (!linear_acceleration.allFinite() || !angular_velocity.allFinite()
+        || !angular_acceleration.allFinite()) {
+        return false;
+    }
+
+    if (joint_jacobian_.cols() != model_.nv) {
+        joint_jacobian_.resize(6, model_.nv);
+    }
+
+    pinocchio::forwardKinematics(model_, base_motion_data_, q);
+    pinocchio::computeJointJacobians(model_, base_motion_data_, q);
+
+    joint_torque->setZero();
+    for (pinocchio::JointIndex i = 1; i < static_cast<pinocchio::JointIndex>(model_.njoints); ++i) {
+        const pinocchio::Inertia& inertia = model_.inertias[i];
+        if (!(inertia.mass() > 0.0)) {
+            continue;
+        }
+
+        const pinocchio::SE3& placement = base_motion_data_.oMi[i];
+        const Eigen::Vector3d joint_position = placement.translation();
+        const Eigen::Vector3d com = joint_position + placement.rotation() * inertia.lever();
+        const Eigen::Vector3d arm = com - joint_position;
+
+        // 质心的线/角加速度（基座系）：FK 给出的是关节原点的雅可比，质心处要做
+        // Jp = Jv - skew(r_com - r_joint)·Jw 的平移修正；为免 3×nv 临时分配，
+        // 直接展开成 Jv^T·F + Jw^T(r×F + M)。
+        const Eigen::Vector3d a_com = linear_acceleration + angular_acceleration.cross(com)
+                                      + angular_velocity.cross(angular_velocity.cross(com));
+        const Eigen::Vector3d force = inertia.mass() * a_com;
+
+        const Eigen::Matrix3d inertia_base =
+            placement.rotation() * inertia.inertia().matrix() * placement.rotation().transpose();
+        const Eigen::Vector3d moment = inertia_base * angular_acceleration
+                                       + angular_velocity.cross(inertia_base * angular_velocity);
+
+        // Pinocchio 的 getJointJacobian 只写该关节的**祖先列**，子孙列保持缓冲区旧值；
+        // 复用同一 6×nv 缓冲时，joint i 的子孙列会残留 joint i-1 的雅可比，导致后几个
+        // 关节的前馈随调用历史漂移（实测 joint3/4 偏大 3–7 倍）。每拍先清零。
+        joint_jacobian_.setZero();
+        pinocchio::getJointJacobian(model_, base_motion_data_, i, pinocchio::LOCAL_WORLD_ALIGNED, joint_jacobian_);
+        joint_torque->noalias() += joint_jacobian_.topRows(3).transpose() * force;
+        joint_torque->noalias() += joint_jacobian_.bottomRows(3).transpose() * (arm.cross(force) + moment);
+    }
     return joint_torque->allFinite();
 }
 
