@@ -34,6 +34,8 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/time.hpp>
 
+#include "base_compensator.hpp"
+#include "base_motion_provider.hpp"
 #include "excitation_trajectory.hpp"
 #include "paramter_identify.hpp"
 #include "task.hpp"
@@ -44,11 +46,17 @@
 #include <robot_msgs/msg/base_ff_hold_status.hpp>
 #include <robot_msgs/msg/base_motion_state.hpp>
 #include <robot_msgs/msg/cart_traj_cmd.hpp>
+#include <robot_msgs/msg/cart_traj_status.hpp>
 #include <robot_msgs/msg/inertial_hold_status.hpp>
 #include <robot_msgs/msg/joint_traj_cmd.hpp>
 #include <robot_msgs/msg/servo_ctrl_cmd.hpp>
 #include <robot_msgs/msg/waypoint_traj_cmd.hpp>
 #include <std_msgs/msg/float64.hpp>
+
+// 基座运动的共享词汇在 arm_controller 命名空间下，而本文件的 FSM 类都在全局命名空间，
+// 这里用 using 声明引入，避免每个成员声明都写限定名。
+using arm_controller::BaseCompensator;
+using arm_controller::BaseMotionSample;
 
 class FSMArmControlFactory;
 
@@ -288,6 +296,7 @@ public:
     enum class TrajPhase {
         STOP,   ///< 停止状态，等待新轨迹
         MOVING, ///< 轨迹执行中
+        HOLD,   ///< world 保持子相：轨迹已走完，继续把末端钉在 world 锚点
     };
 
     /**
@@ -390,6 +399,55 @@ private:
     bool check_target_reachable(const Eigen::VectorXd& target, double* residual);
 
     /**
+     * @brief 轨迹启动前的锚定（实时线程）
+     *
+     * 补偿开启时等待第一帧基座样本并快照 `T_world_base(0)`，锚定成功后才启动轨迹时钟；
+     * 超过 @c base_state_timeout 仍无样本则降级为基座系语义（补偿关闭）并告警。
+     *
+     * @return true = 已启动（或已降级启动）；false = 还在等待，本拍应保持当前命令
+     */
+    bool begin_motion(const rclcpp::Time& time);
+
+    /**
+     * @brief 取一帧可用的基座样本（含外推与超时判定）
+     * @param[out] extrapolated 外推后的样本
+     * @param[out] age_ns       样本原始时间戳距控制时刻的时长（可空）
+     * @return 首帧未到或超时时返回 false
+     */
+    bool fetch_base_sample(const rclcpp::Time& time, BaseMotionSample* extrapolated, int64_t* age_ns);
+
+    /// world 保持子相：每拍用同一锚点解 IK 到轨迹终点（world 固定）
+    bool run_world_hold(const rclcpp::Time& time);
+
+    /**
+     * @brief 冻结本拍：保持上一帧命令、前馈通道清零，并累计冻结时长
+     * @return 仍可继续冻结返回 true；超过 @c base_comp_freeze_fault_s 返回 false（调用方应报故障）
+     */
+    bool freeze_command(const rclcpp::Time& time);
+
+    /// 进入冻结（幂等）
+    void mark_frozen(const rclcpp::Time& time);
+
+    /**
+     * @brief 本拍成功跑完，提交冻结偏移（把冻结时长累进轨迹时钟）
+     *
+     * 只在「位姿补偿 + IK + 逆动力学 + 写指令」全部成功的周期调用。不能在取到
+     * 基座样本时就清冻结：IK 失败会和样本可用交替出现，那样冻结计时每拍归零，
+     * 「冻结超过故障阈值切 idel」永远触发不了。
+     *
+     * @param effective_offset_ns 本拍实际使用的偏移（含本次冻结时长）
+     * @param time 当前时刻，仅用于日志
+     */
+    void commit_freeze(int64_t effective_offset_ns, const rclcpp::Time& time);
+
+    /// 记录一帧诊断快照（实时线程 try_lock，拿不到就丢弃本周期）
+    void cache_status(const rclcpp::Time& time, bool base_state_valid, bool comp_active, bool frozen, double age_ms,
+                      bool ik_converged, int ik_iterations);
+
+    /// 定时器回调（非实时线程）：把快照发布成 ~/cart_traj_status
+    void publish_status();
+
+    /**
      * @brief 多路点轨迹指令回调（非实时线程）
      *
      * 仅在 @c state == TrajPhase::STOP 时受理：校验消息后逐点逆解得到关节路点，
@@ -400,6 +458,61 @@ private:
 
     /// 采样已规划的多路点轨迹并写指令；失败/到达终点时返回相应状态
     bool run_waypoint_motion(const rclcpp::Time& time);
+
+    // ---- 基座位姿补偿（world 锚定）----
+    /// base_comp_enable 参数：开启后本状态把笛卡尔目标冻结在 world（构造期读取）
+    bool comp_enabled_{false};
+    /// 当前这段轨迹是否真的在补偿（锚点已建立且基座状态有效）
+    bool comp_active_{false};
+    /// 轨迹已装载但还没锚定/启动（等待第一帧基座样本）
+    bool start_pending_{false};
+    BaseCompensator compensator_;               ///< 持有 T_world_base(0)，做位姿/速度/加速度补偿
+    BaseMotionSample last_base_;                ///< 实时线程缓存的最近一帧（锁竞争时沿用）
+    int64_t comp_timeout_ns_{100'000'000};      ///< 首帧/断流超时（ns），参数 base_state_timeout
+    int64_t comp_extrapolation_ns_{5'000'000};  ///< 运动态外推上限（ns），参数 base_comp_extrapolation_s
+    int64_t comp_freeze_warn_ns_{50'000'000};   ///< 冻结告警阈值（ns）
+    int64_t comp_freeze_fault_ns_{1'000'000'000}; ///< 冻结转故障阈值（ns）
+    int64_t frozen_since_ns_{0};                ///< 本次冻结起点（ns），0 = 未冻结
+    int64_t freeze_offset_ns_{0};               ///< 累计冻结时长（ns），用于把轨迹时钟往后移
+    int ik_iterations_{10};                     ///< 补偿时的 IK 迭代上限，参数 cart_traj_ik_iterations
+    uint32_t ik_failure_count_{0};              ///< 累计 IK 失败拍数
+    uint32_t limit_reject_count_{0};            ///< 累计「解超关节限位」拍数
+    Eigen::VectorXd comp_pose_;                 ///< 补偿后的 6 维目标（预分配）
+    Eigen::VectorXd comp_vel_;                  ///< 补偿后的任务速度（预分配）
+    Eigen::VectorXd comp_acc_;                  ///< 补偿后的任务加速度（预分配）
+    Eigen::VectorXd hold_pose_;                 ///< world 保持子相的目标（锚点系，预分配）
+    Eigen::VectorXd task_zero_;                 ///< 6 维零向量（保持子相的速度/加速度输入）
+    Eigen::VectorXd ik_seed_;                   ///< 补偿时的 IK 热启动种子（上一拍解）
+    bool ik_seed_valid_{false};                 ///< 种子是否有效
+    int64_t start_wait_ns_{0};                  ///< 轨迹装载时刻（ns），用于「等首帧超时降级」
+
+    /// 诊断快照（实时线程写、定时器读）
+    struct StatusSample {
+        bool comp_enabled{false};
+        bool comp_active{false};
+        bool base_state_valid{false};
+        bool world_hold_active{false};
+        bool frozen{false};
+        double freeze_ms{0.0};
+        double age_ms{0.0};
+        bool ik_converged{false};
+        int ik_iterations{0};
+        uint32_t ik_failure_count{0};
+        uint32_t limit_reject_count{0};
+        uint8_t channel{0};
+        Eigen::VectorXd feedforward;
+        Eigen::VectorXd slow;
+        double linear_accel_norm{0.0};
+        double angular_accel_norm{0.0};
+        Eigen::Isometry3d anchor{Eigen::Isometry3d::Identity()};
+        int64_t stamp_ns{0};
+        bool valid{false};
+    };
+    StatusSample status_snapshot_;              ///< 快照本体
+    std::mutex status_mutex_;                   ///< 保护快照（实时线程只 try_lock）
+    rclcpp::Publisher<robot_msgs::msg::CartTrajStatus>::SharedPtr status_pub_; ///< ~/cart_traj_status
+    rclcpp::TimerBase::SharedPtr status_timer_; ///< 200 Hz wall timer（非实时线程）
+    robot_msgs::msg::CartTrajStatus status_msg_; ///< 预分配的发布消息
 
     rclcpp::Subscription<robot_msgs::msg::CartTrajCmd>::SharedPtr cart_traj_cmd_sub_; ///< 笛卡尔轨迹指令订阅
 
@@ -905,17 +1018,8 @@ public:
     bool run(const rclcpp::Time& time) override;
 
 private:
-    /// 基座状态的一帧快照（话题内容在回调用锁写、在 run 中用 try_lock 读）
-    struct BaseSample {
-        int64_t stamp_ns{0};                                         ///< 消息时间戳（ns，仿真/系统时钟）
-        Eigen::Vector3d position{Eigen::Vector3d::Zero()};            ///< world 系平移
-        Eigen::Quaterniond orientation{Eigen::Quaterniond::Identity()}; ///< base → world
-        Eigen::Vector3d linear_velocity{Eigen::Vector3d::Zero()};     ///< world 系线速度
-        Eigen::Vector3d angular_velocity{Eigen::Vector3d::Zero()};    ///< world 系角速度
-        Eigen::Vector3d linear_acceleration{Eigen::Vector3d::Zero()}; ///< world 系线加速度
-        Eigen::Vector3d angular_acceleration{Eigen::Vector3d::Zero()};///< world 系角加速度
-        bool motion_active{false};                                    ///< 基座轨迹是否已启动
-    };
+    /// 基座状态的一帧快照（由工厂层的 BaseMotionProvider 统一订阅，见 base_motion_types.hpp）
+    using BaseSample = arm_controller::BaseMotionSample;
 
     /// 发布给外部诊断用的快照（实时线程写、定时器读）
     struct StatusSample {
@@ -929,14 +1033,8 @@ private:
         bool valid{false};
     };
 
-    /// 基座话题回调（非实时线程）：校验后写入 latest_base_
-    void on_base_motion_state(const robot_msgs::msg::BaseMotionState& msg);
-
     /// 取最新一帧基座状态；没有收到过返回 false（实时线程用 try_lock，拿不到锁沿用上次）
     bool read_latest_base_sample(BaseSample* sample);
-
-    /// 按时间戳用 v/a 外推到 now_ns（外推量限幅），结果写进 out
-    void extrapolate_base_sample(const BaseSample& sample, int64_t now_ns, BaseSample* out) const;
 
     /// 写指令：position = hold_position_，velocity = frozen ? 0 : joint_vel_cmd_，力矩 = 重力前馈
     void write_command(bool frozen);
@@ -968,10 +1066,7 @@ private:
 
     HoldGravityFeedforward gravity_;        ///< 保持路径共用的重力前馈
 
-    BaseSample latest_base_;                ///< 回调写、run 读的基座状态（受 base_mutex_ 保护）
     BaseSample last_base_;                  ///< run 侧上一次成功读到的基座状态（锁竞争时沿用）
-    std::mutex base_mutex_;                 ///< 保护 latest_base_
-    std::atomic<bool> has_base_{false};     ///< 是否收到过基座状态（原子：锁竞争时也要能读）
     std::string base_topic_;                ///< 基座话题名（仅用于日志）
 
     StatusSample status_snapshot_;          ///< 状态快照（实时线程写）
@@ -1036,17 +1131,8 @@ public:
     bool run(const rclcpp::Time& time) override;
 
 private:
-    /// 基座状态的一帧快照（话题内容在回调用锁写、在 run 中用 try_lock 读）
-    struct BaseSample {
-        int64_t stamp_ns{0};
-        Eigen::Vector3d position{Eigen::Vector3d::Zero()};
-        Eigen::Quaterniond orientation{Eigen::Quaterniond::Identity()};
-        Eigen::Vector3d linear_velocity{Eigen::Vector3d::Zero()};
-        Eigen::Vector3d angular_velocity{Eigen::Vector3d::Zero()};
-        Eigen::Vector3d linear_acceleration{Eigen::Vector3d::Zero()};
-        Eigen::Vector3d angular_acceleration{Eigen::Vector3d::Zero()};
-        bool motion_active{false};
-    };
+    /// 基座状态的一帧快照（由工厂层的 BaseMotionProvider 统一订阅，见 base_motion_types.hpp）
+    using BaseSample = arm_controller::BaseMotionSample;
 
     /// 发布给外部诊断的快照（实时线程写、定时器读）
     struct StatusSample {
@@ -1060,14 +1146,8 @@ private:
         bool valid{false};
     };
 
-    /// 基座话题回调（非实时线程）：校验后写入 latest_base_
-    void on_base_motion_state(const robot_msgs::msg::BaseMotionState& msg);
-
     /// 取最新一帧基座状态；没有收到过返回 false（实时线程 try_lock，拿不到沿用上次）
     bool read_latest_base_sample(BaseSample* sample);
-
-    /// 按时间戳用 v/a 外推到 now_ns（外推量限幅），结果写进 out
-    void extrapolate_base_sample(const BaseSample& sample, int64_t now_ns, BaseSample* out) const;
 
     /// 写保持指令；@p frozen 时前馈通道清零（首帧未到/超时）
     void write_command(bool frozen);
@@ -1099,10 +1179,7 @@ private:
 
     HoldGravityFeedforward gravity_;   ///< 保持路径共用的重力前馈
 
-    BaseSample latest_base_;
     BaseSample last_base_;
-    std::mutex base_mutex_;
-    std::atomic<bool> has_base_{false};
     std::string base_topic_;
 
     StatusSample status_snapshot_;
@@ -1111,7 +1188,6 @@ private:
     int64_t timeout_ns_{100'000'000};
     int64_t max_extrapolation_ns_{50'000'000};
 
-    rclcpp::Subscription<robot_msgs::msg::BaseMotionState>::SharedPtr base_sub_;
     rclcpp::Publisher<robot_msgs::msg::BaseFfHoldStatus>::SharedPtr status_pub_;
     rclcpp::TimerBase::SharedPtr status_timer_;
     robot_msgs::msg::BaseFfHoldStatus status_msg_;

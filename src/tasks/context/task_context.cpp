@@ -158,6 +158,12 @@ TaskContext::TaskContext(const rclcpp::Node::SharedPtr& node, Options options)
         "arm_waypoints_duration", rclcpp::QoS(10),
         [this](const std_msgs::msg::Float64::SharedPtr msg) { on_waypoint_duration(msg); });
 
+    // 笛卡尔轨迹诊断：位姿补偿是否生效、控制器实际使用的 world 锚点。
+    // 用控制器发布的锚点做验收参考，才能保证任务层与控制器是同一个世界参考。
+    cart_traj_status_sub_ = node_->create_subscription<robot_msgs::msg::CartTrajStatus>(
+        "/" + options_.controller_node + "/cart_traj_status", rclcpp::QoS(10),
+        [this](const robot_msgs::msg::CartTrajStatus::SharedPtr msg) { on_cart_traj_status(msg); });
+
     set_param_cli_ = node_->create_client<rcl_interfaces::srv::SetParameters>(
         "/" + options_.controller_node + "/set_parameters");
     get_param_cli_ = node_->create_client<rcl_interfaces::srv::GetParameters>(
@@ -271,14 +277,56 @@ bool TaskContext::end_effector_quaternion(std::vector<double>* quaternion) const
     return lookup_frame_pose(options_.ee_frame, nullptr, quaternion, nullptr);
 }
 
+bool TaskContext::end_effector_pose_in(const std::string& parent, std::vector<double>* pose) const {
+    return lookup_frame_pose_in(parent, options_.ee_frame, pose, nullptr, nullptr);
+}
+
+bool TaskContext::cart_traj_comp_active() const {
+    if (!have_cart_anchor_ && !cart_comp_active_) {
+        return false;
+    }
+    const auto age = std::chrono::steady_clock::now() - cart_status_time_;
+    if (age > std::chrono::milliseconds(1000)) {
+        // 状态话题断流：宁可退回基座系判据，也不要拿陈旧的「补偿中」去算 world 残差。
+        return false;
+    }
+    return cart_comp_active_;
+}
+
+bool TaskContext::cart_traj_anchor(std::vector<double>* position, std::vector<double>* quaternion) const {
+    if (!have_cart_anchor_ || position == nullptr || quaternion == nullptr) {
+        return false;
+    }
+    *position   = cart_anchor_position_;
+    *quaternion = cart_anchor_quaternion_;
+    return true;
+}
+
+void TaskContext::on_cart_traj_status(const robot_msgs::msg::CartTrajStatus::SharedPtr msg) {
+    if (msg == nullptr) {
+        return;
+    }
+    cart_comp_active_   = msg->comp_active;
+    cart_status_time_   = std::chrono::steady_clock::now();
+    cart_anchor_position_ = {msg->anchor_pose.position.x, msg->anchor_pose.position.y, msg->anchor_pose.position.z};
+    cart_anchor_quaternion_ = {msg->anchor_pose.orientation.x, msg->anchor_pose.orientation.y, msg->anchor_pose.orientation.z,
+                               msg->anchor_pose.orientation.w};
+    have_cart_anchor_   = msg->comp_active;
+}
+
 bool TaskContext::lookup_frame_pose(const std::string& frame, std::vector<double>* pose,
                                     std::vector<double>* quaternion, rclcpp::Time* stamp) const {
+    return lookup_frame_pose_in(options_.base_frame, frame, pose, quaternion, stamp);
+}
+
+bool TaskContext::lookup_frame_pose_in(const std::string& parent, const std::string& frame, std::vector<double>* pose,
+                                       std::vector<double>* quaternion, rclcpp::Time* stamp) const {
     if (pose == nullptr && quaternion == nullptr && stamp == nullptr) {
         return false;
     }
 
     try {
-        const auto transform = tf_buffer_->lookupTransform(options_.base_frame, frame, tf2::TimePointZero);
+        const auto transform = tf_buffer_->lookupTransform(parent, frame, tf2::TimePointZero);
 
         if (pose != nullptr) {
             pose->assign(6, 0.0);
@@ -308,7 +356,7 @@ bool TaskContext::lookup_frame_pose(const std::string& frame, std::vector<double
     } catch (const tf2::TransformException& error) {
         RCLCPP_WARN_THROTTLE(
             node_->get_logger(), *node_->get_clock(), 2000, "TF %s -> %s lookup failed: %s",
-            options_.base_frame.c_str(), frame.c_str(), error.what());
+            parent.c_str(), frame.c_str(), error.what());
         return false;
     }
 }

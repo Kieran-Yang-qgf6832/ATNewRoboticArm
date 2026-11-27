@@ -24,6 +24,7 @@
 
 #include "arm.hpp"
 #include "arm_fsm.hpp"
+#include "base_motion_provider.hpp"
 #include "default6dof_task.hpp"
 #include "fsm_factory.hpp"
 #include "model_from_urdf.hpp"
@@ -82,6 +83,14 @@ public:
         model_     = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), "link6");
         task_map_  = std::make_shared<Default6DofTaskSpaceMapping>();
         arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_);         // 加载机器人模型
+
+        // 基座状态只订阅一次，inertial_hold / base_ff_hold / 运动态共用同一帧。
+        // 参数由控制器在构造工厂之前 auto_declare；工具类若直接构造工厂而没有该参数，
+        // 这里跳过订阅（等价于「永远没有基座样本」，各状态按缺省降级）。
+        if (node != nullptr && node->has_parameter("base_motion_topic")) {
+            base_motion_ =
+                std::make_shared<arm_controller::BaseMotionProvider>(node, node->get_parameter("base_motion_topic").as_string());
+        }
 
 
         register_fsm(std::make_unique<IDELState>("idel", this));                  // 机械臂锁定在当前位置
@@ -165,6 +174,31 @@ public:
     std::vector<float> base_ff_torque_;
     /// 本周期前馈是否可用（首帧未到/超时/状态切换时为 false，控制器出口据此斜坡回零）
     std::atomic<bool> base_ff_active_{false};
+
+    /**
+     * @brief 基座前馈通道来源
+     *
+     * 出口按通道选择斜坡参数与状态：`kHold` 走 base_ff_transition_ramp_s（进出平滑），
+     * `kMotion` 走 base_ff_motion_ramp_s（默认 0 = 直通）。用枚举而不是状态名判断，
+     * 是因为状态名一变（运动态也要用快通道）力馈就会被静默丢弃且没有任何日志。
+     */
+    enum class BaseFfChannel : int {
+        kNone   = 0,
+        kHold   = 1,
+        kMotion = 2,
+    };
+
+    /// 本拍生效的通道；由各状态在写指令时置位，控制器出口只读
+    std::atomic<int> base_ff_channel_{static_cast<int>(BaseFfChannel::kNone)};
+
+    /**
+     * @brief 基座状态的单一订阅源
+     *
+     * inertial_hold / base_ff_hold / cart_traj 以及控制器出口的运动态前馈都从这里取数：
+     * 一次订阅、同一帧样本，避免三个状态在同一拍看到不同时刻的基座位姿。
+     */
+    std::shared_ptr<arm_controller::BaseMotionProvider> base_motion_;
+
     /// 逐关节出口饱和计数（控制拍数，控制器实时线程累加、诊断定时器读取）
     std::array<std::atomic<uint32_t>, 8> base_ff_saturation_count_{};
 

@@ -38,6 +38,10 @@ constexpr double kMaxPositionPassTolerance = 0.5;
 /// 超过它，说明这一段根本没跟上目标；只告警、不改变行为。
 constexpr double kTrajectoryBoundaryDeviationWarn = 0.1;
 
+/// 补偿后关节限位判定的容差（rad）：与多路点规划一致，只把「明显越界」当越限，
+/// 避免浮点噪声把正常解也算成越限。
+constexpr double kCartJointLimitSlack = 1e-9;
+
 // ---- idel 力矩脉冲自检的硬上限（docs/bugs/O21）------------------------------------
 // 这是「给臂一个已知力矩」的调试通道，宁可限制过头，也不能让手滑的参数把关节推跑。
 // 固件位置环等效刚度实测约 2600 N·m/rad：2 N·m 约推开 0.8 mrad（>2 倍位置抖动），
@@ -760,6 +764,50 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
     precheck_seed_.resize(static_cast<Eigen::Index>(joint_count_));
     precheck_solution_.resize(static_cast<Eigen::Index>(joint_count_));
 
+    // ---- 基座位姿补偿（world 锚定）----
+    // 全部在构造期读取：改 YAML 必须重启控制器（C6）。两个开关默认关闭，
+    // 关闭时本状态的每一行控制逻辑与改动前完全一致。
+    comp_enabled_ = factory->node_->get_parameter("base_comp_enable").as_bool();
+    double timeout_seconds     = 0.1;
+    double extrapolation_s     = 0.005;
+    double freeze_warn_s       = 0.05;
+    double freeze_fault_s      = 1.0;
+    factory->node_->get_parameter("base_state_timeout", timeout_seconds);
+    factory->node_->get_parameter("base_comp_extrapolation_s", extrapolation_s);
+    factory->node_->get_parameter("base_comp_freeze_warn_s", freeze_warn_s);
+    factory->node_->get_parameter("base_comp_freeze_fault_s", freeze_fault_s);
+    factory->node_->get_parameter("cart_traj_ik_iterations", ik_iterations_);
+    comp_timeout_ns_      = static_cast<int64_t>(std::llround(std::max(0.0, timeout_seconds) * 1e9));
+    comp_extrapolation_ns_ = static_cast<int64_t>(std::llround(std::max(0.0, extrapolation_s) * 1e9));
+    comp_freeze_warn_ns_  = static_cast<int64_t>(std::llround(std::max(0.0, freeze_warn_s) * 1e9));
+    comp_freeze_fault_ns_ = static_cast<int64_t>(std::llround(std::max(0.0, freeze_fault_s) * 1e9));
+    if (ik_iterations_ <= 0) {
+        ik_iterations_ = 10;
+    }
+    if (comp_freeze_fault_ns_ < comp_freeze_warn_ns_) {
+        comp_freeze_fault_ns_ = comp_freeze_warn_ns_;
+    }
+    comp_pose_.setZero(static_cast<Eigen::Index>(task_dof_));
+    comp_vel_.setZero(static_cast<Eigen::Index>(task_dof_));
+    comp_acc_.setZero(static_cast<Eigen::Index>(task_dof_));
+    hold_pose_.setZero(static_cast<Eigen::Index>(task_dof_));
+    task_zero_.setZero(static_cast<Eigen::Index>(task_dof_));
+    ik_seed_.setZero(static_cast<Eigen::Index>(joint_count_));
+    // 诊断快照的向量在构造期定容：实时线程只写元素，不再分配。
+    status_snapshot_.feedforward.setZero(static_cast<Eigen::Index>(joint_count_));
+    status_snapshot_.slow.setZero(static_cast<Eigen::Index>(joint_count_));
+
+    status_pub_   = factory->node_->create_publisher<robot_msgs::msg::CartTrajStatus>("~/cart_traj_status", rclcpp::QoS(10));
+    status_timer_ = factory->node_->create_wall_timer(std::chrono::milliseconds(5), [this]() { publish_status(); });
+
+    RCLCPP_INFO(
+        factory->node_->get_logger(),
+        "cart_traj: base_comp_enable=%s (timeout %.0f ms, extrapolation %.1f ms, freeze warn/fault %.0f/%.0f ms, "
+        "IK iterations %d)",
+        comp_enabled_ ? "true" : "false", static_cast<double>(comp_timeout_ns_) / 1e6,
+        static_cast<double>(comp_extrapolation_ns_) / 1e6, static_cast<double>(comp_freeze_warn_ns_) / 1e6,
+        static_cast<double>(comp_freeze_fault_ns_) / 1e6, ik_iterations_);
+
     // C6：参数必须在 on_init 里 auto_declare 才能读到；构造期读一次并打出实际生效值。
     position_tolerance_    = factory->node_->get_parameter("pos_move_tolerance").as_double();
     nullspace_weight_      = factory->node_->get_parameter("pos_move_nullspace_weight").as_double();
@@ -818,7 +866,20 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
 
     cart_traj_cmd_sub_ = factory->node_->create_subscription<robot_msgs::msg::CartTrajCmd>(
         "arm_cart_traj", rclcpp::QoS(10), [this](const robot_msgs::msg::CartTrajCmd& msg) {
-            if (state != TrajPhase::STOP || !load_trajectory_from_message(msg.position, msg.seconds, task_dof_, &traj)) {
+            // HOLD 相也接受新轨迹：world 保持期间收到下一条目标即重新锚定并执行。
+            if (state != TrajPhase::STOP && state != TrajPhase::HOLD) {
+                RCLCPP_WARN(
+                    factory->node_->get_logger(), "cart_traj: 轨迹正在执行中（阶段=%d），忽略新到的 %zu 点轨迹",
+                    static_cast<int>(state), msg.position.size());
+                return;
+            }
+            if (!load_trajectory_from_message(msg.position, msg.seconds, task_dof_, &traj)) {
+                RCLCPP_ERROR(
+                    factory->node_->get_logger(),
+                    "cart_traj: 轨迹装载失败（%zu 点 / %zu 时刻；首点 pos=%zu vel=%zu acc=%zu；任务维=%zu，容量=%zu）",
+                    msg.position.size(), msg.seconds.size(), msg.position.empty() ? 0 : msg.position.front().pos.size(),
+                    msg.position.empty() ? 0 : msg.position.front().vel.size(),
+                    msg.position.empty() ? 0 : msg.position.front().acc.size(), task_dof_, traj.capacity());
                 return;
             }
             const bool position_only  = msg.mode == robot_msgs::msg::CartTrajCmd::MODE_POSITION_ONLY;
@@ -882,10 +943,15 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
             }
             precheck_pending_ = true;
 
-            const auto now = factory->node_->get_clock()->now();
-            traj.start(now);
-            traj_start_time_ = now;
-            state            = TrajPhase::MOVING;
+            // 启动推迟到 run()：补偿开启时要先等第一帧基座样本并建立 world 锚点，
+            // 锚点与轨迹时钟必须同一拍建立，否则首点目标会带一个基座位移的偏差。
+            RCLCPP_INFO(
+                factory->node_->get_logger(), "cart_traj: 收到轨迹 %zu 点 / %.2f s（mode=%u，补偿%s）",
+                msg.position.size(), msg.seconds.empty() ? 0.0 : static_cast<double>(msg.seconds.back()),
+                static_cast<unsigned>(msg.mode), comp_enabled_ ? "开启" : "关闭");
+            start_pending_ = true;
+            start_wait_ns_ = factory->node_->get_clock()->now().nanoseconds();
+            state          = TrajPhase::MOVING;
         });
 
     waypoint_cmd_sub_ = factory->node_->create_subscription<robot_msgs::msg::WaypointTrajCmd>(
@@ -915,7 +981,7 @@ bool CartTrajState::check_target_reachable(const Eigen::VectorXd& target, double
 
 void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& msg) {
     if (factory == nullptr || factory->node_ == nullptr || factory->model_ == nullptr || factory->arm_solve_ == nullptr
-        || state != TrajPhase::STOP) {
+        || (state != TrajPhase::STOP && state != TrajPhase::HOLD)) {
         return;
     }
 
@@ -1075,12 +1141,23 @@ void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& 
     }
 
     publish_duration(waypoint_traj_.duration());
+    // 多路点是关节空间 C3 规划，不做基座补偿：清掉可能挂起的锚定请求与前馈通道，
+    // 避免「等锚定的笛卡尔轨迹」和「正在跑的关节轨迹」同时存在。
+    start_pending_ = false;
+    comp_active_   = false;
+    traj.stop();
+    factory->base_ff_channel_.store(static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
     traj_start_time_ = factory->node_->get_clock()->now();
     waypoint_active_ = true;
     state            = TrajPhase::MOVING;
 }
 
 bool CartTrajState::run_waypoint_motion(const rclcpp::Time& time) {
+    // 多路点是关节空间 C3 规划，本轮不做基座位姿补偿：明确对外报告 comp_active=false。
+    // 不这样做，任务层会沿用上一条流式轨迹留下的「补偿中」，用 world 系判据去验收一条
+    // 按基座系执行的轨迹，结果必然判失败。
+    cache_status(time, false, false, false, 0.0, false, 0);
+
     const auto dof       = static_cast<Eigen::Index>(joint_count_);
     const double elapsed = (time - traj_start_time_).seconds();
     if (!waypoint_traj_.sample(elapsed, &waypoint_pos_, &waypoint_vel_, &waypoint_acc_, &waypoint_jerk_)
@@ -1147,6 +1224,18 @@ bool CartTrajState::enter(const std::string& last_state, const rclcpp::Time& tim
     // 多路点轨迹不跨状态保留：清标志后 waypoint_traj_ 不会被采样。
     waypoint_active_      = false;
     waypoint_plan_failed_ = false;
+    // 补偿状态不跨状态保留：锚点、冻结时长、计数全部归零，下一次轨迹重新锚定。
+    start_pending_      = false;
+    comp_active_        = false;
+    compensator_.reset();
+    freeze_offset_ns_   = 0;
+    frozen_since_ns_    = 0;
+    ik_failure_count_   = 0;
+    limit_reject_count_ = 0;
+    ik_seed_valid_      = false;
+    hold_pose_.setZero();
+    last_base_ = BaseMotionSample{};
+    factory->base_ff_channel_.store(static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
     // 从任何状态切入都恢复 6 维默认模式，避免上一条位置约束轨迹的映射设置
     // 泄露到别的也用 IK 的状态。新轨迹的 mode 会由订阅回调重新设置。
     pose_mode_ = PoseMode::kFullPose;
@@ -1166,7 +1255,23 @@ bool CartTrajState::exit(const std::string& next_state) {
     state                 = TrajPhase::STOP;
     waypoint_active_      = false;
     waypoint_plan_failed_ = false;
-    // 清掉未消费的预检请求：否则下一次进入本状态时会拿旧轨迹的途经点做预检。
+    // 补偿的现场全部清掉；迭代上限是求解器实例状态，不恢复会压到别的状态。
+    start_pending_      = false;
+    comp_active_        = false;
+    compensator_.reset();
+    freeze_offset_ns_   = 0;
+    frozen_since_ns_    = 0;
+    ik_seed_valid_      = false;
+    if (factory != nullptr) {
+        if (factory->arm_solve_ != nullptr) {
+            factory->arm_solve_->set_iteration_limit(0);
+        }
+        for (auto& value : factory->base_ff_torque_) {
+            value = 0.0f;
+        }
+        factory->base_ff_channel_.store(static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
+    }
+    // 清掉未消费的预检请求：否则下一次进入本状态时会用到旧轨迹的途经点做预检。
     precheck_pending_        = false;
     precheck_count_          = 0;
     reject_constrained_traj_ = false;
@@ -1184,7 +1289,8 @@ const std::string& CartTrajState::check_switch() const {
     // 运动中允许被 idel 打断：exit() 会停掉轨迹，IDELState::enter() 再锁存当前位姿并
     // 保持——这就是「停止」的语义（tasks 的 joint_console stop 依赖它）。
     // 其余目标仍要求轨迹走完（STOP）才切换，避免中途直接跳进另一条轨迹。
-    if (state == TrajPhase::STOP || factory->exp_state_name == kIdelStateName) {
+    // HOLD 相也允许切走：world 保持没有完成语义，等到 exp_state 改变才退出会卡住序列。
+    if (state != TrajPhase::MOVING || factory->exp_state_name == kIdelStateName) {
         return factory->exp_state_name;
     }
     return fsm_name_;
@@ -1260,7 +1366,15 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         for (int i = 0; reachable && i < precheck_count_; ++i) {
             reachable = check_target_reachable(precheck_samples_[static_cast<std::size_t>(i)], &residual);
         }
-        if (!reachable) {
+        if (!reachable && comp_enabled_) {
+            // 补偿开启时预检降级为告警：目标随基座漂移后这条结论会过期，
+            // 不可达改由运行期的冻结退化兜底，而不是在下发前拒绝整条轨迹。
+            RCLCPP_WARN(
+                factory->node_->get_logger(),
+                "base_comp: reachability pre-check failed (residual %.6f); continuing — an unreachable target will "
+                "freeze the trajectory at run time",
+                residual);
+        } else if (!reachable) {
             state = TrajPhase::STOP;
             traj.stop();
             set_fault_stage("Cartesian target reachability pre-check");
@@ -1343,7 +1457,43 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         }
     }
 
-    traj.update(time, point);
+    // 补偿开启时先等第一帧基座样本并建立 world 锚点；锚点与轨迹时钟同一拍建立，
+    // 否则首点目标会带一个「装载到锚定」之间的基座位移偏差。
+    if (start_pending_) {
+        if (!begin_motion(time)) {
+            return true;
+        }
+        start_pending_ = false;
+    }
+
+    // world 保持子相：轨迹已走完，继续用同一锚点把末端钉在 world。
+    if (state == TrajPhase::HOLD) {
+        return run_world_hold(time);
+    }
+
+    BaseMotionSample base_sample;
+    int64_t base_age_ns = 0;
+    if (comp_active_) {
+        if (!fetch_base_sample(time, &base_sample, &base_age_ns)) {
+            // 断流：冻结轨迹时间轴（不推进），保持上一拍参考；超过阈值由 freeze_command 报故障。
+            if (!freeze_command(time)) {
+                set_fault_stage("base motion state unavailable (frozen too long)");
+                return false;
+            }
+            return true;
+        }
+    }
+
+    // 冻结过的时长整体后移轨迹时钟：冻结期间参考停住，恢复后从停住处继续。
+    // 本拍先算出「如果本拍成功」应提交的偏移，只有真正跑完才提交（commit_freeze）——
+    // IK 失败会与基座样本可用交替出现，若在取到样本时就清冻结，冻结计时每拍归零，
+    // 「冻结超过故障阈值切 idel」永远触发不了。
+    int64_t effective_offset_ns = freeze_offset_ns_;
+    if (frozen_since_ns_ != 0) {
+        effective_offset_ns += std::max<int64_t>(0, time.nanoseconds() - frozen_since_ns_);
+    }
+    const rclcpp::Time traj_time = time - rclcpp::Duration(std::chrono::nanoseconds(effective_offset_ns));
+    traj.update(traj_time, point);
     if (point.pos.size() != static_cast<Eigen::Index>(task_dof_) || point.vel.size() != static_cast<Eigen::Index>(task_dof_)
         || point.acc.size() != static_cast<Eigen::Index>(task_dof_) || !point.pos.allFinite() || !point.vel.allFinite()
         || !point.acc.allFinite()) {
@@ -1353,15 +1503,53 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         return false;
     }
 
-    // 用当前实测关节角作为逆解初值：轨迹首点就是当前位姿，从这个种子出发误差近似为 0，
-    // 后续点也是局部小范围变化，避免从零位形起步导致的迭代不收敛。
-    for (std::size_t i = 0; i < joint_count_; ++i) {
-        joint_pos_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+    // 补偿后的任务参考：补偿关闭时就是规划点本身。
+    const Eigen::VectorXd* target_pose = &point.pos;
+    const Eigen::VectorXd* target_vel  = &point.vel;
+    const Eigen::VectorXd* target_acc  = &point.acc;
+    if (comp_active_) {
+        if (!compensator_.compensate(point.pos, point.vel, point.acc, base_sample, &comp_pose_, &comp_vel_, &comp_acc_)) {
+            if (!freeze_command(time)) {
+                set_fault_stage("base compensation produced a non-finite reference");
+                return false;
+            }
+            return true;
+        }
+        // 位姿、速度、加速度必须成套替换：inverse_dynamic 会用后两者经 J⁻¹ 映射出
+        // 关节速度/加速度再算 RNEA，只补位姿等于让逆动力学前馈算错。
+        target_pose = &comp_pose_;
+        target_vel  = &comp_vel_;
+        target_acc  = &comp_acc_;
+    }
+
+    // 逆解初值：补偿开启时用**上一拍解**热启动（与 inertial_hold 一致）。
+    // 用实测角作种子在补偿开启时有隐患：基座以 0.15 m/s 行进时参考每拍走 0.3 mm，
+    // 而实测角含 PD 跟踪滞后，误差更容易超出 10 次迭代的收敛域，一旦失败就会一直失败。
+    if (comp_active_ && ik_seed_valid_ && ik_seed_.size() == static_cast<Eigen::Index>(joint_count_)) {
+        joint_pos_ = ik_seed_;
+    } else {
+        for (std::size_t i = 0; i < joint_count_; ++i) {
+            joint_pos_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+        }
     }
 
     try {
-        if (!factory->arm_solve_->inverse_kinamic(point.pos, &joint_pos_) || joint_pos_.size() != static_cast<Eigen::Index>(joint_count_)
-            || !joint_pos_.allFinite()) {
+        if (!factory->arm_solve_->inverse_kinamic(*target_pose, &joint_pos_)
+            || joint_pos_.size() != static_cast<Eigen::Index>(joint_count_) || !joint_pos_.allFinite()) {
+            if (comp_active_) {
+                // 补偿开启时不中止整段轨迹：冻结在最后一个有效 world 参考并计数，
+                // 超过阈值时由 freeze_command 转成可恢复故障（切 idel）。
+                ++ik_failure_count_;
+                RCLCPP_WARN_THROTTLE(
+                    factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                    "cart_traj: 位姿补偿后逆解失败（残余 %.4f m，iters=%d），冻结在上一拍参考（累计 %u 拍）",
+                    factory->arm_solve_->last_ik_error_norm(), factory->arm_solve_->last_ik_iterations(), ik_failure_count_);
+                if (!freeze_command(time)) {
+                    set_fault_stage("Cartesian trajectory inverse kinematics (frozen too long)");
+                    return false;
+                }
+                return true;
+            }
             state = TrajPhase::STOP;
             traj.stop();
             set_fault_stage("Cartesian trajectory inverse kinematics");
@@ -1397,8 +1585,46 @@ bool CartTrajState::run(const rclcpp::Time& time) {
             }
             return false;
         }
-        if (!factory->arm_solve_->inverse_dynamic(joint_pos_, point.vel, point.acc, task_force_, &torque_)
+        // 收敛成功：把本拍解留作下一拍的逆解种子。
+        if (comp_active_) {
+            ik_seed_ = joint_pos_;
+            ik_seed_valid_ = true;
+        }
+        // 补偿开启时限位是硬约束：解超限说明物理上已无法继续在 world 里保持该点，
+        // 继续追只会把关节顶到硬限位，因此与 IK 失败走同一条冻结退化路径。
+        if (comp_active_) {
+            const Eigen::VectorXd& lower = factory->model_->lower_joint_limit();
+            const Eigen::VectorXd& upper = factory->model_->upper_joint_limit();
+            if (lower.size() == static_cast<Eigen::Index>(joint_count_)
+                && upper.size() == static_cast<Eigen::Index>(joint_count_)) {
+                for (std::size_t i = 0; i < joint_count_; ++i) {
+                    const auto index = static_cast<Eigen::Index>(i);
+                    if (joint_pos_(index) < lower(index) - kCartJointLimitSlack
+                        || joint_pos_(index) > upper(index) + kCartJointLimitSlack) {
+                        ++limit_reject_count_;
+                        RCLCPP_WARN_THROTTLE(
+                            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                            "cart_traj: 补偿后 joint%zu 解出 %.4f rad，超出模型限位 [%.4f, %.4f]，冻结在上一拍参考"
+                            "（累计 %u 拍）",
+                            i + 1, joint_pos_(index), lower(index), upper(index), limit_reject_count_);
+                        if (!freeze_command(time)) {
+                            set_fault_stage("compensated solution outside joint limits (frozen too long)");
+                            return false;
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+        if (!factory->arm_solve_->inverse_dynamic(joint_pos_, *target_vel, *target_acc, task_force_, &torque_)
             || torque_.size() != static_cast<Eigen::Index>(joint_count_) || !torque_.allFinite()) {
+            if (comp_active_) {
+                if (!freeze_command(time)) {
+                    set_fault_stage("Cartesian trajectory inverse dynamics (frozen too long)");
+                    return false;
+                }
+                return true;
+            }
             state = TrajPhase::STOP;
             traj.stop();
             set_fault_stage("Cartesian trajectory inverse dynamics");
@@ -1407,6 +1633,14 @@ bool CartTrajState::run(const rclcpp::Time& time) {
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
             factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "Cartesian trajectory solve failed: %s", error.what());
+        if (comp_active_) {
+            ++ik_failure_count_;
+            if (!freeze_command(time)) {
+                set_fault_stage("Cartesian trajectory solve threw (frozen too long)");
+                return false;
+            }
+            return true;
+        }
         state = TrajPhase::STOP;
         traj.stop();
         set_fault_stage("Cartesian trajectory solve threw");
@@ -1422,16 +1656,385 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         command.kp       = default_kp_[i];
         command.kd       = default_kd_[i];
         command.ki       = 0.0f;
+        // 冻结要保持在「本拍刚下发的参考」上，不能是进入状态时的旧值。
+        if (comp_active_) {
+            hold_position_[i] = command.position;
+        }
     }
 
-    if (trajectory_finished(traj, traj_start_time_, time)) {
-        traj.stop();
-        state = TrajPhase::STOP;
+    cache_status(
+        time, true, true, false, static_cast<double>(base_age_ns) / 1e6, true, factory->arm_solve_->last_ik_iterations());
+    if (comp_active_) {
+        // 本拍全链路成功：提交冻结偏移（若刚经历过冻结）。
+        commit_freeze(effective_offset_ns, time);
+    }
+
+    if (trajectory_finished(traj, traj_start_time_, traj_time)) {
         // O19：锁存本周期刚下发的命令（不是实测），段末参考保持连续。
         latch_command_position(factory, joint_count_, &hold_position_, fsm_name_.c_str());
+        if (comp_active_) {
+            // 轨迹走完但还没到「放下」的时刻：留在 HOLD 相继续把末端钉在 world，
+            // 直到 exp_state 改变或新轨迹到达。夹爪闭合/抬升都在这个窗口里。
+            hold_pose_ = traj.back().pos;
+            traj.stop();
+            state = TrajPhase::HOLD;
+            RCLCPP_INFO(
+                factory->node_->get_logger(), "cart_traj: 轨迹走完，进入 world 保持子相（锚点系终点 %.4f, %.4f, %.4f）",
+                hold_pose_(0), hold_pose_(1), hold_pose_(2));
+        } else {
+            traj.stop();
+            state = TrajPhase::STOP;
+        }
     }
 
     return true;
+}
+
+bool CartTrajState::fetch_base_sample(const rclcpp::Time& time, BaseMotionSample* extrapolated, int64_t* age_ns) {
+    if (extrapolated == nullptr || factory == nullptr || factory->base_motion_ == nullptr) {
+        return false;
+    }
+
+    BaseMotionSample fresh;
+    if (factory->base_motion_->copy_latest(&fresh)) {
+        if (fresh.stamp_ns > last_base_.stamp_ns) {
+            last_base_ = fresh;
+        }
+    } else if (!factory->base_motion_->ready()) {
+        return false;
+    }
+    if (last_base_.stamp_ns <= 0) {
+        return false;
+    }
+
+    const int64_t now_ns = time.nanoseconds();
+    const int64_t age    = now_ns - last_base_.stamp_ns;
+    if (age_ns != nullptr) {
+        *age_ns = age;
+    }
+    if (age > comp_timeout_ns_ || age < -comp_timeout_ns_) {
+        return false;
+    }
+
+    *extrapolated = arm_controller::extrapolate_base_motion(last_base_, now_ns, comp_extrapolation_ns_);
+    return true;
+}
+
+bool CartTrajState::begin_motion(const rclcpp::Time& time) {
+    if (factory == nullptr || factory->node_ == nullptr || factory->arm_solve_ == nullptr) {
+        return false;
+    }
+
+    comp_vel_.setZero();
+    comp_acc_.setZero();
+
+    if (!comp_enabled_) {
+        comp_active_      = false;
+        freeze_offset_ns_ = 0;
+        frozen_since_ns_  = 0;
+        traj.start(time);
+        traj_start_time_ = time;
+        factory->arm_solve_->set_iteration_limit(0);
+        return true;
+    }
+
+    BaseMotionSample sample;
+    int64_t age_ns = 0;
+    if (fetch_base_sample(time, &sample, &age_ns) && compensator_.set_anchor(sample)) {
+        comp_active_      = true;
+        freeze_offset_ns_ = 0;
+        frozen_since_ns_  = 0;
+        traj.start(time);
+        traj_start_time_ = time;
+        factory->arm_solve_->set_iteration_limit(ik_iterations_);
+        // 逆解种子从实测角起步：热启动之后每拍沿用上一拍解（见 run 里的说明）。
+        for (std::size_t i = 0; i < joint_count_; ++i) {
+            ik_seed_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+        }
+        ik_seed_valid_                 = true;
+        const Eigen::Matrix3d rotation = sample.orientation.toRotationMatrix();
+        RCLCPP_INFO(
+            factory->node_->get_logger(),
+            "cart_traj: world 锚点已建立 (%.4f, %.4f, %.4f) m，yaw=%.2f deg；本段轨迹启用位姿补偿", sample.position.x(),
+            sample.position.y(), sample.position.z(), std::atan2(rotation(1, 0), rotation(0, 0)) / kDegToRad);
+        return true;
+    }
+
+    const int64_t waited_ns = start_wait_ns_ > 0 ? time.nanoseconds() - start_wait_ns_ : 0;
+    if (start_wait_ns_ > 0 && waited_ns > comp_timeout_ns_) {
+        // 底盘未就绪：降级为基座系语义。不拒绝运动、也不把整条序列卡死。
+        comp_active_      = false;
+        freeze_offset_ns_ = 0;
+        frozen_since_ns_  = 0;
+        traj.start(time);
+        traj_start_time_ = time;
+        factory->arm_solve_->set_iteration_limit(0);
+        RCLCPP_WARN(
+            factory->node_->get_logger(),
+            "cart_traj: 等待 %.0f ms 仍未收到基座状态（话题 '%s'），本段轨迹降级为基座系语义（无位姿补偿）",
+            static_cast<double>(waited_ns) / 1e6,
+            factory->base_motion_ != nullptr ? factory->base_motion_->topic().c_str() : "<unset>");
+        return true;
+    }
+
+    // 还在等首帧：保持进入时的位姿，轨迹时钟不启动。
+    write_hold_command(factory, joint_count_, hold_position_, default_kp_, default_kd_, &gravity_, fsm_name_.c_str());
+    cache_status(time, false, false, true, 0.0, false, 0);
+    return false;
+}
+
+void CartTrajState::mark_frozen(const rclcpp::Time& time) {
+    const int64_t now_ns = time.nanoseconds();
+    if (frozen_since_ns_ == 0) {
+        frozen_since_ns_ = now_ns;
+        RCLCPP_WARN(
+            factory->node_->get_logger(),
+            "cart_traj: 基座状态不可用（首帧未到/断流/参考不可解），冻结轨迹并保持上一拍参考");
+        return;
+    }
+    const int64_t frozen_ns = now_ns - frozen_since_ns_;
+    if (frozen_ns > comp_freeze_warn_ns_) {
+        RCLCPP_WARN_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+            "cart_traj: 已冻结 %.0f ms（告警阈值 %.0f ms，故障阈值 %.0f ms）；超过故障阈值将切回 idel",
+            static_cast<double>(frozen_ns) / 1e6, static_cast<double>(comp_freeze_warn_ns_) / 1e6,
+            static_cast<double>(comp_freeze_fault_ns_) / 1e6);
+    }
+}
+
+void CartTrajState::commit_freeze(int64_t effective_offset_ns, const rclcpp::Time& time) {
+    if (frozen_since_ns_ == 0) {
+        return;
+    }
+    const int64_t frozen_ns = std::max<int64_t>(0, time.nanoseconds() - frozen_since_ns_);
+    freeze_offset_ns_       = effective_offset_ns;
+    frozen_since_ns_        = 0;
+    RCLCPP_INFO(
+        factory->node_->get_logger(), "cart_traj: 基座/参考恢复，冻结 %.1f ms，轨迹从停住处继续",
+        static_cast<double>(frozen_ns) / 1e6);
+}
+
+bool CartTrajState::freeze_command(const rclcpp::Time& time) {
+    if (factory == nullptr || factory->command_.size() != joint_count_) {
+        return false;
+    }
+    // 冻结 = 保持上一拍下发的关节参考 + 前馈通道归零；不推进轨迹时钟。
+    write_hold_command(factory, joint_count_, hold_position_, default_kp_, default_kd_, &gravity_, fsm_name_.c_str());
+    for (auto& value : factory->base_ff_torque_) {
+        value = 0.0f;
+    }
+    factory->base_ff_channel_.store(static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
+
+    mark_frozen(time);
+    const int64_t frozen_ns = time.nanoseconds() - frozen_since_ns_;
+    cache_status(time, true, false, true, 0.0, false, 0);
+    return frozen_ns <= comp_freeze_fault_ns_;
+}
+
+bool CartTrajState::run_world_hold(const rclcpp::Time& time) {
+    BaseMotionSample base;
+    int64_t age_ns = 0;
+    if (!fetch_base_sample(time, &base, &age_ns)) {
+        if (!freeze_command(time)) {
+            set_fault_stage("world hold: base motion state unavailable (frozen too long)");
+            return false;
+        }
+        return true;
+    }
+    int64_t effective_offset_ns = freeze_offset_ns_;
+    if (frozen_since_ns_ != 0) {
+        effective_offset_ns += std::max<int64_t>(0, time.nanoseconds() - frozen_since_ns_);
+    }
+
+    comp_vel_.setZero();
+    comp_acc_.setZero();
+    if (!compensator_.compensate(hold_pose_, task_zero_, task_zero_, base, &comp_pose_, &comp_vel_, &comp_acc_)) {
+        if (!freeze_command(time)) {
+            set_fault_stage("world hold: compensation produced a non-finite reference");
+            return false;
+        }
+        return true;
+    }
+
+    if (ik_seed_valid_ && ik_seed_.size() == static_cast<Eigen::Index>(joint_count_)) {
+        joint_pos_ = ik_seed_;
+    } else {
+        for (std::size_t i = 0; i < joint_count_; ++i) {
+            joint_pos_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+        }
+    }
+
+    try {
+        if (!factory->arm_solve_->inverse_kinamic(comp_pose_, &joint_pos_) || !joint_pos_.allFinite()) {
+            ++ik_failure_count_;
+            RCLCPP_WARN_THROTTLE(
+                factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                "cart_traj/world-hold: 逆解失败（残余 %.4f m），冻结在上一拍参考（累计 %u 拍）",
+                factory->arm_solve_->last_ik_error_norm(), ik_failure_count_);
+            if (!freeze_command(time)) {
+                set_fault_stage("world hold: inverse kinematics failed (frozen too long)");
+                return false;
+            }
+            return true;
+        }
+        ik_seed_       = joint_pos_;
+        ik_seed_valid_ = true;
+
+        const Eigen::VectorXd& lower = factory->model_->lower_joint_limit();
+        const Eigen::VectorXd& upper = factory->model_->upper_joint_limit();
+        if (lower.size() == static_cast<Eigen::Index>(joint_count_)
+            && upper.size() == static_cast<Eigen::Index>(joint_count_)) {
+            for (std::size_t i = 0; i < joint_count_; ++i) {
+                const auto index = static_cast<Eigen::Index>(i);
+                if (joint_pos_(index) < lower(index) - kCartJointLimitSlack
+                    || joint_pos_(index) > upper(index) + kCartJointLimitSlack) {
+                    ++limit_reject_count_;
+                    RCLCPP_WARN_THROTTLE(
+                        factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                        "cart_traj/world-hold: joint%zu 解出 %.4f rad，超出模型限位 [%.4f, %.4f]，冻结在上一拍参考"
+                        "（累计 %u 拍）",
+                        i + 1, joint_pos_(index), lower(index), upper(index), limit_reject_count_);
+                    if (!freeze_command(time)) {
+                        set_fault_stage("world hold: solution outside joint limits (frozen too long)");
+                        return false;
+                    }
+                    return true;
+                }
+            }
+        }
+
+        if (!factory->arm_solve_->inverse_dynamic(joint_pos_, comp_vel_, comp_acc_, task_force_, &torque_)
+            || torque_.size() != static_cast<Eigen::Index>(joint_count_) || !torque_.allFinite()) {
+            if (!freeze_command(time)) {
+                set_fault_stage("world hold: inverse dynamics failed (frozen too long)");
+                return false;
+            }
+            return true;
+        }
+    } catch (const std::exception& error) {
+        RCLCPP_WARN_THROTTLE(
+            factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "cart_traj/world-hold: solve failed: %s",
+            error.what());
+        if (!freeze_command(time)) {
+            set_fault_stage("world hold: solve threw (frozen too long)");
+            return false;
+        }
+        return true;
+    }
+
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        const auto index    = static_cast<Eigen::Index>(i);
+        auto& command       = factory->command_[i];
+        command.position    = static_cast<float>(joint_pos_(index));
+        command.velocity    = 0.0f;
+        command.torque      = static_cast<float>(torque_(index));
+        command.kp          = default_kp_[i];
+        command.kd          = default_kd_[i];
+        command.ki          = 0.0f;
+        hold_position_[i]   = command.position;
+    }
+
+    cache_status(time, true, true, false, static_cast<double>(age_ns) / 1e6, true, factory->arm_solve_->last_ik_iterations());
+    commit_freeze(effective_offset_ns, time);
+    return true;
+}
+
+void CartTrajState::cache_status(const rclcpp::Time& time, bool base_state_valid, bool comp_active, bool frozen,
+                                 double age_ms, bool ik_converged, int ik_iterations) {
+    std::unique_lock<std::mutex> lock(status_mutex_, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        return;
+    }
+
+    status_snapshot_.comp_enabled         = comp_enabled_;
+    status_snapshot_.comp_active          = comp_active;
+    status_snapshot_.base_state_valid     = base_state_valid;
+    status_snapshot_.world_hold_active    = (state == TrajPhase::HOLD);
+    status_snapshot_.frozen               = frozen;
+    const int64_t now_ns                  = time.nanoseconds();
+    status_snapshot_.freeze_ms =
+        frozen && frozen_since_ns_ != 0 ? static_cast<double>(now_ns - frozen_since_ns_) / 1e6 : 0.0;
+    status_snapshot_.age_ms               = age_ms;
+    status_snapshot_.ik_converged         = ik_converged;
+    status_snapshot_.ik_iterations        = ik_iterations;
+    status_snapshot_.ik_failure_count     = ik_failure_count_;
+    status_snapshot_.limit_reject_count   = limit_reject_count_;
+    status_snapshot_.channel              = static_cast<uint8_t>(factory->base_ff_channel_.load(std::memory_order_relaxed));
+    status_snapshot_.linear_accel_norm    = comp_active ? last_base_.linear_acceleration.norm() : 0.0;
+    status_snapshot_.angular_accel_norm   = comp_active ? last_base_.angular_acceleration.norm() : 0.0;
+    status_snapshot_.anchor               = compensator_.anchor();
+    status_snapshot_.stamp_ns             = now_ns;
+    status_snapshot_.valid                = true;
+
+    for (std::size_t i = 0; i < joint_count_; ++i) {
+        const auto index = static_cast<Eigen::Index>(i);
+        if (i < static_cast<std::size_t>(status_snapshot_.feedforward.size())) {
+            status_snapshot_.feedforward(index) =
+                i < factory->base_ff_torque_.size() ? static_cast<double>(factory->base_ff_torque_[i]) : 0.0;
+        }
+        if (i < static_cast<std::size_t>(status_snapshot_.slow.size())) {
+            status_snapshot_.slow(index) =
+                i < factory->command_.size() ? static_cast<double>(factory->command_[i].torque) : 0.0;
+        }
+    }
+}
+
+void CartTrajState::publish_status() {
+    if (status_pub_ == nullptr || factory == nullptr || factory->node_ == nullptr) {
+        return;
+    }
+
+    StatusSample snapshot;
+    {
+        std::lock_guard<std::mutex> lock(status_mutex_);
+        if (!status_snapshot_.valid) {
+            return;
+        }
+        snapshot = status_snapshot_;
+    }
+
+    status_msg_.header.stamp    = rclcpp::Time(snapshot.stamp_ns);
+    status_msg_.header.frame_id = "base_link";
+    status_msg_.comp_enabled    = snapshot.comp_enabled;
+    status_msg_.comp_active     = snapshot.comp_active;
+    status_msg_.base_state_valid = snapshot.base_state_valid;
+    status_msg_.world_hold_active = snapshot.world_hold_active;
+    status_msg_.world_hold_frozen = snapshot.frozen;
+    status_msg_.freeze_ms        = snapshot.freeze_ms;
+    status_msg_.base_state_age_ms = snapshot.age_ms;
+    status_msg_.ik_converged     = snapshot.ik_converged;
+    status_msg_.ik_iterations    = static_cast<uint32_t>(snapshot.ik_iterations > 0 ? snapshot.ik_iterations : 0);
+    status_msg_.ik_failure_count = snapshot.ik_failure_count;
+    status_msg_.limit_reject_count = snapshot.limit_reject_count;
+    status_msg_.base_ff_channel  = snapshot.channel;
+
+    const std::size_t count = joint_count_;
+    status_msg_.feedforward_torque.resize(count);
+    status_msg_.slow_torque.resize(count);
+    status_msg_.saturation_count.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto index = static_cast<Eigen::Index>(i);
+        status_msg_.feedforward_torque[i] =
+            i < static_cast<std::size_t>(snapshot.feedforward.size()) ? snapshot.feedforward(index) : 0.0;
+        status_msg_.slow_torque[i] = i < static_cast<std::size_t>(snapshot.slow.size()) ? snapshot.slow(index) : 0.0;
+        status_msg_.saturation_count[i] = i < factory->base_ff_saturation_count_.size()
+                                              ? factory->base_ff_saturation_count_[i].load(std::memory_order_relaxed)
+                                              : 0;
+    }
+    status_msg_.base_linear_accel_norm  = snapshot.linear_accel_norm;
+    status_msg_.base_angular_accel_norm = snapshot.angular_accel_norm;
+
+    const Eigen::Vector3d translation            = snapshot.anchor.translation();
+    const Eigen::Quaterniond orientation(snapshot.anchor.linear());
+    status_msg_.anchor_pose.position.x           = translation.x();
+    status_msg_.anchor_pose.position.y           = translation.y();
+    status_msg_.anchor_pose.position.z           = translation.z();
+    status_msg_.anchor_pose.orientation.w        = orientation.w();
+    status_msg_.anchor_pose.orientation.x        = orientation.x();
+    status_msg_.anchor_pose.orientation.y        = orientation.y();
+    status_msg_.anchor_pose.orientation.z        = orientation.z();
+
+    status_pub_->publish(status_msg_);
 }
 
 JointTrajState::JointTrajState(const std::string& name, std::any ctx)
@@ -2006,8 +2609,19 @@ bool AdmittanceState::run(const rclcpp::Time& time) {
         set_fault_stage("Admittance inverse dynamics");
         return false;
     }
+    // 外力残差 = 实测力矩 − 模型力矩 − 基座加速度前馈。
+    // 第三项是**已知输入**：它由控制器出口叠进 effort，实测力矩里一定含它；不扣掉的话
+    // 基座一加速就会被导纳当成外界推力（0.75 m/s² 时约 0.6 N·m/关节，等效 2 N 以上），
+    // 手臂会朝基座加速度的反方向「退让」。
+    const bool base_ff_applied =
+        factory->base_ff_channel_.load(std::memory_order_relaxed)
+        == static_cast<int>(FSMArmControlFactory::BaseFfChannel::kMotion);
     for (std::size_t i = 0; i < joint_count_; ++i) {
-        torque_residual_(static_cast<Eigen::Index>(i)) = factory->state_[i].torque - model_torque_(static_cast<Eigen::Index>(i));
+        const auto index          = static_cast<Eigen::Index>(i);
+        const double base_ff_term = (base_ff_applied && i < factory->base_ff_torque_.size())
+                                        ? static_cast<double>(factory->base_ff_torque_[i])
+                                        : 0.0;
+        torque_residual_(index) = factory->state_[i].torque - model_torque_(index) - base_ff_term;
     }
     try {
         if (!factory->arm_solve_->static_force(joint_pos_, torque_residual_, &task_force_)) {
@@ -2587,9 +3201,7 @@ InertialHoldState::InertialHoldState(const std::string& name, std::any ctx)
 
     gravity_.initialize(factory, joint_count_, name.c_str());
 
-    base_sub_ = node->create_subscription<robot_msgs::msg::BaseMotionState>(
-        base_topic_, rclcpp::QoS(rclcpp::KeepLast(5)),
-        [this](const robot_msgs::msg::BaseMotionState::SharedPtr msg) { on_base_motion_state(*msg); });
+    // 基座状态由工厂层 BaseMotionProvider 统一订阅，本状态不再自己建订阅。
 
     // 诊断话题按 200 Hz 发布（控制周期 500 Hz 的 5 倍降采样），避免在实时线程做 ROS 通信。
     status_pub_ = node->create_publisher<robot_msgs::msg::InertialHoldStatus>("~/inertial_hold_status", rclcpp::QoS(10));
@@ -2737,8 +3349,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
         return true;
     }
 
-    BaseSample state = sample;
-    extrapolate_base_sample(sample, now_ns, &state);
+    const BaseSample state = arm_controller::extrapolate_base_motion(sample, now_ns, max_extrapolation_ns_);
     const Eigen::Isometry3d world_base = world_base_transform(state.position, state.orientation);
 
     // world 目标 → base 系目标（固定基座模型：base 系就是 Pinocchio 模型的「world」）。
@@ -2797,80 +3408,22 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     return true;
 }
 
-void InertialHoldState::on_base_motion_state(const robot_msgs::msg::BaseMotionState& msg) {
-    BaseSample sample;
-    sample.stamp_ns = rclcpp::Time(msg.header.stamp).nanoseconds();
-    sample.position = Eigen::Vector3d(msg.pose.position.x, msg.pose.position.y, msg.pose.position.z);
-    sample.orientation =
-        Eigen::Quaterniond(msg.pose.orientation.w, msg.pose.orientation.x, msg.pose.orientation.y, msg.pose.orientation.z);
-    sample.linear_velocity =
-        Eigen::Vector3d(msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z);
-    sample.angular_velocity =
-        Eigen::Vector3d(msg.twist.angular.x, msg.twist.angular.y, msg.twist.angular.z);
-    sample.linear_acceleration =
-        Eigen::Vector3d(msg.accel.linear.x, msg.accel.linear.y, msg.accel.linear.z);
-    sample.angular_acceleration =
-        Eigen::Vector3d(msg.accel.angular.x, msg.accel.angular.y, msg.accel.angular.z);
-    sample.motion_active = msg.motion_active;
-
-    if (!sample.position.allFinite() || !sample.orientation.coeffs().allFinite() || !sample.linear_velocity.allFinite()
-        || !sample.angular_velocity.allFinite() || !sample.linear_acceleration.allFinite()
-        || !sample.angular_acceleration.allFinite() || sample.orientation.norm() < 1e-9) {
-        RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
-            "inertial_hold: 收到非法的基座状态消息（非有限值或零四元数），已丢弃");
-        return;
-    }
-
-    std::lock_guard<std::mutex> lock(base_mutex_);
-    latest_base_ = sample;
-    has_base_.store(true, std::memory_order_relaxed);
-}
-
 bool InertialHoldState::read_latest_base_sample(BaseSample* sample) {
-    if (sample == nullptr) {
+    if (sample == nullptr || factory == nullptr || factory->base_motion_ == nullptr) {
         return false;
     }
     // 实时线程只 try_lock：拿不到锁就沿用上一次成功读到的拷贝（时间戳会自然老化，
     // 若真的断流，超时分支会接管）。
-    std::unique_lock<std::mutex> lock(base_mutex_, std::try_to_lock);
-    if (lock.owns_lock()) {
-        if (!has_base_.load(std::memory_order_relaxed)) {
-            return false;
+    BaseSample fresh;
+    if (factory->base_motion_->copy_latest(&fresh)) {
+        if (fresh.stamp_ns > last_base_.stamp_ns) {
+            last_base_ = fresh;
         }
-        last_base_ = latest_base_;
-    } else if (!has_base_.load(std::memory_order_relaxed)) {
+    } else if (!factory->base_motion_->ready()) {
         return false;
     }
     *sample = last_base_;
-    return true;
-}
-
-void InertialHoldState::extrapolate_base_sample(const BaseSample& sample, int64_t now_ns, BaseSample* out) const {
-    if (out == nullptr) {
-        return;
-    }
-    *out = sample;
-
-    int64_t dt_ns = now_ns - sample.stamp_ns;
-    if (dt_ns < 0) {
-        dt_ns = 0;
-    }
-    if (max_extrapolation_ns_ > 0 && dt_ns > max_extrapolation_ns_) {
-        dt_ns = max_extrapolation_ns_;
-    }
-    const double dt = static_cast<double>(dt_ns) * 1e-9;
-
-    out->position = sample.position + sample.linear_velocity * dt + 0.5 * sample.linear_acceleration * dt * dt;
-
-    // 角速度在世界系表达 -> 左乘增量旋转；平面基座下只剩 yaw 分量。
-    const Eigen::Vector3d dtheta = sample.angular_velocity * dt + 0.5 * sample.angular_acceleration * dt * dt;
-    const double angle           = dtheta.norm();
-    if (angle > 1e-12) {
-        const Eigen::Quaterniond delta(Eigen::AngleAxisd(angle, dtheta / angle));
-        out->orientation = (delta * sample.orientation).normalized();
-    }
-    out->stamp_ns = now_ns;
+    return sample->stamp_ns > 0;
 }
 
 void InertialHoldState::write_command(bool frozen) {
@@ -3013,10 +3566,7 @@ BaseFfHoldState::BaseFfHoldState(const std::string& name, std::any ctx)
 
     gravity_.initialize(factory, joint_count_, name.c_str());
 
-    base_sub_ = node->create_subscription<robot_msgs::msg::BaseMotionState>(
-        base_topic_, rclcpp::QoS(rclcpp::KeepLast(5)),
-        [this](const robot_msgs::msg::BaseMotionState::SharedPtr msg) { on_base_motion_state(*msg); });
-
+    // 基座状态由工厂层 BaseMotionProvider 统一订阅，本状态不再自己建订阅。
     status_pub_ = node->create_publisher<robot_msgs::msg::BaseFfHoldStatus>("~/base_ff_hold_status", rclcpp::QoS(10));
     status_timer_ = node->create_wall_timer(std::chrono::milliseconds(5), [this]() { publish_status(); });
 
@@ -3093,6 +3643,7 @@ bool BaseFfHoldState::exit(const std::string& next_state) {
             value = 0.0f;
         }
         factory->base_ff_active_.store(false, std::memory_order_relaxed);
+        factory->base_ff_channel_.store(static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
     }
     base_ff_torque_.setZero();
     return true;
@@ -3135,8 +3686,7 @@ bool BaseFfHoldState::run(const rclcpp::Time& time) {
         return true;
     }
 
-    BaseSample state_sample = sample;
-    extrapolate_base_sample(sample, now_ns, &state_sample);
+    const BaseSample state_sample = arm_controller::extrapolate_base_motion(sample, now_ns, max_extrapolation_ns_);
 
     // world 系加速度 → base 系（Pinocchio 模型的「world」就是基座系）。
     const Eigen::Matrix3d rotation_world_to_base = state_sample.orientation.toRotationMatrix().transpose();
@@ -3179,80 +3729,20 @@ bool BaseFfHoldState::run(const rclcpp::Time& time) {
     return true;
 }
 
-void BaseFfHoldState::on_base_motion_state(const robot_msgs::msg::BaseMotionState& msg) {
-    if (factory == nullptr || factory->node_ == nullptr) {
-        return;
-    }
-
-    BaseSample sample;
-    sample.stamp_ns = rclcpp::Time(msg.header.stamp).nanoseconds();
-    sample.position = Eigen::Vector3d(msg.pose.position.x, msg.pose.position.y, msg.pose.position.z);
-    sample.orientation =
-        Eigen::Quaterniond(msg.pose.orientation.w, msg.pose.orientation.x, msg.pose.orientation.y, msg.pose.orientation.z);
-    sample.linear_velocity =
-        Eigen::Vector3d(msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z);
-    sample.angular_velocity =
-        Eigen::Vector3d(msg.twist.angular.x, msg.twist.angular.y, msg.twist.angular.z);
-    sample.linear_acceleration =
-        Eigen::Vector3d(msg.accel.linear.x, msg.accel.linear.y, msg.accel.linear.z);
-    sample.angular_acceleration =
-        Eigen::Vector3d(msg.accel.angular.x, msg.accel.angular.y, msg.accel.angular.z);
-    sample.motion_active = msg.motion_active;
-
-    if (!sample.position.allFinite() || !sample.orientation.coeffs().allFinite() || !sample.linear_velocity.allFinite()
-        || !sample.angular_velocity.allFinite() || !sample.linear_acceleration.allFinite()
-        || !sample.angular_acceleration.allFinite() || sample.orientation.norm() < 1e-9) {
-        RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
-            "base_ff_hold: 收到非法的基座状态消息（非有限值或零四元数），已丢弃");
-        return;
-    }
-
-    std::lock_guard<std::mutex> lock(base_mutex_);
-    latest_base_ = sample;
-    has_base_.store(true, std::memory_order_relaxed);
-}
-
 bool BaseFfHoldState::read_latest_base_sample(BaseSample* sample) {
-    if (sample == nullptr) {
+    if (sample == nullptr || factory == nullptr || factory->base_motion_ == nullptr) {
         return false;
     }
-    std::unique_lock<std::mutex> lock(base_mutex_, std::try_to_lock);
-    if (lock.owns_lock()) {
-        if (!has_base_.load(std::memory_order_relaxed)) {
-            return false;
+    BaseSample fresh;
+    if (factory->base_motion_->copy_latest(&fresh)) {
+        if (fresh.stamp_ns > last_base_.stamp_ns) {
+            last_base_ = fresh;
         }
-        last_base_ = latest_base_;
-    } else if (!has_base_.load(std::memory_order_relaxed)) {
+    } else if (!factory->base_motion_->ready()) {
         return false;
     }
     *sample = last_base_;
-    return true;
-}
-
-void BaseFfHoldState::extrapolate_base_sample(const BaseSample& sample, int64_t now_ns, BaseSample* out) const {
-    if (out == nullptr) {
-        return;
-    }
-    *out = sample;
-
-    int64_t dt_ns = now_ns - sample.stamp_ns;
-    if (dt_ns < 0) {
-        dt_ns = 0;
-    }
-    if (max_extrapolation_ns_ > 0 && dt_ns > max_extrapolation_ns_) {
-        dt_ns = max_extrapolation_ns_;
-    }
-    const double dt = static_cast<double>(dt_ns) * 1e-9;
-
-    out->position = sample.position + sample.linear_velocity * dt + 0.5 * sample.linear_acceleration * dt * dt;
-    const Eigen::Vector3d dtheta = sample.angular_velocity * dt + 0.5 * sample.angular_acceleration * dt * dt;
-    const double angle           = dtheta.norm();
-    if (angle > 1e-12) {
-        const Eigen::Quaterniond delta(Eigen::AngleAxisd(angle, dtheta / angle));
-        out->orientation = (delta * sample.orientation).normalized();
-    }
-    out->stamp_ns = now_ns;
+    return sample->stamp_ns > 0;
 }
 
 void BaseFfHoldState::write_command(bool frozen) {
@@ -3281,6 +3771,9 @@ void BaseFfHoldState::write_command(bool frozen) {
             frozen ? 0.0f : static_cast<float>(base_ff_torque_(static_cast<Eigen::Index>(i)));
     }
     factory->base_ff_active_.store(!frozen, std::memory_order_relaxed);
+    factory->base_ff_channel_.store(
+        static_cast<int>(frozen ? FSMArmControlFactory::BaseFfChannel::kNone : FSMArmControlFactory::BaseFfChannel::kHold),
+        std::memory_order_relaxed);
 }
 
 void BaseFfHoldState::cache_status(

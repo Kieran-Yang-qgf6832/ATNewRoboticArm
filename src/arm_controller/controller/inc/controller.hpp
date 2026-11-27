@@ -203,6 +203,18 @@ private:
     void cache_joint_command_snapshot(const rclcpp::Time& time);
 
     /**
+     * @brief 计算运动态的基座加速度力矩前馈（实时线程）
+     *
+     * 由控制器统一计算而不是让每个状态各写一份：`joint_traj` / `cart_traj` /
+     * `servo` / `admittance` 都能自动获得，新增状态只要加进白名单。
+     * 结果写进工厂的独立通道 `base_ff_torque_` 并置 `base_ff_channel_ = kMotion`；
+     * 基座状态不可用时清零并置 `kNone`（不会覆盖 `base_ff_hold` 的 `kHold`）。
+     *
+     * @note 只写独立通道，`command_.torque`（慢通道）保持不变。
+     */
+    void update_motion_base_feedforward(const rclcpp::Time& time);
+
+    /**
      * @brief 把快照发布成 @c ~/joint_command（@c sensor_msgs::msg::JointState）
      *
      * 由 @ref joint_command_timer_ 以 100 Hz（实机 MCU 下行帧同频）调用：
@@ -314,6 +326,34 @@ private:
     double base_ff_transition_ramp_s_{0.1};
     /// 基座前馈通道的斜坡状态（on_configure 定容），绕过 torque_slew_rate
     std::vector<double> base_ff_ramped_;
+
+    /**
+     * @brief 运动态（joint_traj / cart_traj / servo / admittance）的基座加速度前馈
+     *
+     * 与 base_ff_hold 分开一条通道：
+     * - 开关、增益、掩码各自独立：hold 的 1.5 / [2,3,4] 是折叠位形下的经验值，
+     *   轨迹态位形大范围变化，直接复用没有依据；
+     * - 斜坡时间常数独立：hold 需要进出平滑（0.1 s），运动态要覆盖 2–12 Hz 抖动，
+     *   必须直通（默认 0），否则一阶滤波在 4 Hz 模态处会带来约 −40° 相移。
+     */
+    bool base_ff_motion_enable_{false};
+    double base_ff_motion_gain_{1.0};
+    std::vector<char> base_ff_motion_mask_;
+    double base_ff_motion_ramp_s_{0.0};
+    /// 运动态前馈通道的斜坡状态（on_configure 定容），与 base_ff_ramped_ 平行
+    std::vector<double> base_ff_motion_ramped_;
+    /// 运动态前馈输出缓冲（实时线程复用，避免每拍分配）
+    std::vector<double> base_ff_motion_torque_;
+    /// 基座状态超时（ns），与 base_ff_hold 共用 base_state_timeout
+    int64_t base_state_timeout_ns_{100'000'000};
+    /// 运动态外推上限（ns），参数 base_comp_extrapolation_s
+    int64_t base_comp_extrapolation_ns_{5'000'000};
+    /// 运动态前馈的关节角输入与力矩输出（Eigen 缓冲，on_configure 定容）
+    Eigen::VectorXd motion_ff_state_;
+    Eigen::VectorXd motion_ff_torque_;
+    /// 运动态前馈用的最近一帧基座样本（锁竞争时沿用）
+    arm_controller::BaseMotionSample last_base_;
+
     /// 逐关节出口力矩上限（on_configure 由 URDF effort × base_ff_torque_limit 得到）
     std::vector<double> effort_limit_;
     /// 状态机实际状态名的话题发布器（~/state，transient_local）

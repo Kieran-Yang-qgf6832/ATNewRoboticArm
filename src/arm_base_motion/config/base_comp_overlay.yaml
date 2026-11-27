@@ -1,0 +1,79 @@
+# 运动态基座前馈 + world 系目标保持（cart_traj 位姿补偿）的叠加配置。
+#
+# 用法与 base_ff_overlay.yaml 完全一致：launch 通过 ParameterFile 叠加到
+# launch_pack/config/ros2_controller.yaml 之上（后一个覆盖前一个）。
+#
+# 两个开关在主配置里默认都是 false，本文件把它们打开。所有参数都是构造期读取，
+# 改完必须重启控制器（ADR C6）。
+
+arm_controller:
+  ros__parameters:
+    # 上电先复位到折叠位形。基础配置的零位是「完全伸直」，既接近奇异又贴着工作空间
+    # 边界：在那种位形下保持 world 目标几乎立刻会把逆解顶出可达集（实测抬升 3 cm
+    # 就判不可达 29 mm）。折叠位形留出了补偿所需的行程余量。
+    exp_state: reset
+    reset_joint_pos: [0.0, 0.0, 2.0, -1.0, 0.0, 0.0]
+    default_kp: [200.0, 200.0, 200.0, 10.0, 10.0, 1.0]
+    default_kd: [8.0, 8.0, 8.0, 0.4, 0.2, 0.05]
+
+    # ---- 世界系目标保持（仅 cart_traj）----
+    # 进入 cart_traj 时快照 T_world_base(0)，之后把规划目标冻结在 world 再换算回基座系。
+    # 关掉时本状态的每一行控制逻辑与改动前完全一致。
+    base_comp_enable: true
+    # 进入时等第一帧基座样本再启动轨迹时钟；超过该时长降级为基座系语义（打一条 WARN）。
+    base_state_timeout: 0.1
+    # 运动态外推上限。50 ms 在 0.15 m/s 下是 7.5 mm，与 5 mm 验收门槛同级，故收到 5 ms
+    # （0.75 mm）。hold 态仍用 inertial_hold_max_extrapolation 的 50 ms。
+    base_comp_extrapolation_s: 0.005
+    # 断流时冻结轨迹时间轴：超过 warn 打告警，超过 fault 切回 idel（可恢复故障）。
+    base_comp_freeze_warn_s: 0.05
+    base_comp_freeze_fault_s: 1.0
+    # 补偿开启时的单次 IK 迭代上限（热启动 1~3 次即可收敛；200 次会吃满 2 ms 周期）。
+    # 进入首拍不受该限制，避免起步点离目标较远时误判失败。
+    cart_traj_ik_iterations: 10
+
+    # ---- 运动态基座加速度力矩前馈 ----
+    # 覆盖 joint_traj / cart_traj / servo / admittance（多路点落在这两个状态内部）。
+    # base_ff_hold 走自己的通道与参数，不受影响。
+    base_ff_motion_enable: true
+    # 与 base_ff_hold 的 1.5 / [2,3,4] **解耦**：轨迹态经过的位形与折叠保持位形完全不同，
+    # 那套值是折叠位形下标定的经验值。从 1.0 起步，按 A/B 再调。
+    base_ff_motion_gain: 1.0
+    # 不写 base_ff_motion_mask 即「全部关节参与」。写成 1-based 数组时只有列出的关节出力。
+    # 默认 0 = 直通。>0 会引入一阶相位滞后：tau = 参数/3，4 Hz 处已约 −40°，
+    # 2–12 Hz 的抖动补偿会被削成反相激励，因此不要沿用 hold 的 0.1 s。
+    base_ff_motion_ramp_s: 0.0
+    # 出口逐关节总力矩限幅 = 该比例 × URDF effort；与 hold 共用。
+    base_ff_torque_limit: 1.0
+
+    # 基座状态话题必须写绝对名：插件发布在 mujoco_ros2_control_node 的子命名空间下。
+    base_motion_topic: /base_motion_state
+
+# 仿真侧基座驱动：梯形起停（激励 8 Hz 附近的模态）+ 末端真值，用于验收算 world 误差。
+mujoco_ros2_control_node:
+  ros__parameters:
+    mujoco_plugins:
+      base_motion_plugin:
+        type: arm_base_motion/BaseMotionPlugin
+        body: base_link
+        topic: /base_motion_state
+        # 末端真值：ee_site 相对 base_link 的位姿，评测脚本乘上 /base_motion_state
+        # 得到 world 系末端真值。控制器只看电机侧关节角，不能用它代替真值。
+        publish_tip: true
+        tip_topic: /base_ff_tip_state
+        tip_site: ee_site
+        base_body: base_link
+        # mocap 基座没有速度/加速度状态，MuJoCo 不会自动把 -m·a_base 加进连杆动力学。
+        # 注入等效惯性载荷后，「基座加速」才是真正的扰动。
+        inject_inertial_loads: true
+        # 给「控制器激活 → 复位 → 装载轨迹 → 锚定」留出时间。
+        start_delay: 12.0
+        # 起停梯形：x/y 平移 + yaw 转向各一次往复，每次运动后停顿观察余振。
+        profile: trapezoid
+        trapezoid_segments: ["x:0.15", "x:0", "y:0.10", "y:0", "yaw:15", "yaw:0"]
+        trapezoid_accel: 0.75
+        trapezoid_cruise_velocity: 0.15
+        trapezoid_yaw_accel: 0.5
+        trapezoid_yaw_cruise_velocity: 0.2
+        trapezoid_pause: 3.0
+        trapezoid_repeats: 1

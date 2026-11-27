@@ -20,6 +20,7 @@
 #include "kinamic.hpp"
 #include "model_from_urdf.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -144,6 +145,11 @@ int main(int argc, char** argv) {
     long long iterations = 0;
     double worst_error = 0.0;
 
+    // 单次求解耗时：p50/p99/max 是周期预算的实际依据。平均值会被大量「热启动一两步收敛」
+    // 的样本稀释，掩盖少数慢样本——而 500 Hz 控制周期只关心最慢的那几次。
+    std::vector<double> case_us;
+    case_us.reserve(cases.size());
+
     for (const Case& item : cases) {
         Eigen::VectorXd guess = (seed_mode == 0) ? seed : item.true_joints;
         if (seed_mode == 1) {
@@ -152,8 +158,12 @@ int main(int argc, char** argv) {
             }
         }
 
+        const auto case_start = std::chrono::steady_clock::now();
         Eigen::VectorXd solution = guess;
         const bool ok            = solver.solve(item.target, solution) == IKSolver::SolveResult::Converged;
+        const auto case_end      = std::chrono::steady_clock::now();
+        case_us.push_back(std::chrono::duration<double, std::micro>(case_end - case_start).count());
+
         const double error_norm  = solver.last_error_norm();
         iterations += solver.last_iterations();
         worst_error = std::max(worst_error, error_norm);
@@ -174,5 +184,23 @@ int main(int argc, char** argv) {
         tag, sizeof(tag), "lambda0=%.0e trust0=%.2f grow=%.2f shrink=%.2f seed=%s", tuning.lambda_initial,
         tuning.trust_initial, tuning.trust_grow, tuning.trust_shrink, seed_mode == 0 ? "zero" : "near");
     report(tag, static_cast<int>(cases.size()), converged, usable, iterations, worst_error, elapsed_ms);
+
+    if (!case_us.empty()) {
+        std::sort(case_us.begin(), case_us.end());
+        const auto percentile = [&case_us](double fraction) {
+            const std::size_t index = static_cast<std::size_t>(fraction * (case_us.size() - 1));
+            return case_us[std::min(index, case_us.size() - 1)];
+        };
+        // 500 Hz 周期 2 ms；补偿开启时每拍除了 IK 还要跑一次逆动力学（内部多次 FK），
+        // 因此单次 IK 占用超过半个周期就没有余量了。
+        constexpr double kBudgetUs = 1000.0;
+        const auto over_budget = static_cast<int>(
+            std::count_if(case_us.begin(), case_us.end(), [](double us) { return us > kBudgetUs; }));
+        printf(
+            "per-case solve: p50=%.0f us  p90=%.0f us  p99=%.0f us  max=%.0f us  "
+            "over_budget(>%.0f us, 半周期)=%d  [%s]\n",
+            percentile(0.50), percentile(0.90), percentile(0.99), case_us.back(), kBudgetUs, over_budget,
+            over_budget == 0 ? "PASS" : "FAIL");
+    }
     return 0;
 }

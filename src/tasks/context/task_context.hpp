@@ -34,6 +34,7 @@
 
 #include <robot_msgs/msg/admittance_cmd.hpp>
 #include <robot_msgs/msg/cart_traj_cmd.hpp>
+#include <robot_msgs/msg/cart_traj_status.hpp>
 #include <robot_msgs/msg/joint_traj_cmd.hpp>
 #include <robot_msgs/msg/target_face.hpp>
 #include <robot_msgs/msg/waypoint_traj_cmd.hpp>
@@ -57,6 +58,7 @@ public:
         std::string joint_traj_topic{"arm_joint_traj"};   ///< 关节轨迹话题
         std::string admittance_topic{"arm_admittance"};   ///< 导纳期望轨迹话题
         std::string base_frame{"base_link"};              ///< 末端位姿参考系
+        std::string world_frame{"world"};                 ///< world 参考系（位姿补偿开启时的验收参考）
         std::string ee_frame{"link6"};                    ///< 末端执行器坐标系
         std::string target_face_topic{"target_face"};     ///< 视觉目标面消息（TargetFace）
         double controller_idle_timeout{0.5};              ///< 切入新任务前等待控制器进入 idel 的最长时间（秒）
@@ -149,6 +151,35 @@ public:
     bool end_effector_quaternion(std::vector<double>* quaternion) const;
 
     /**
+     * @brief 查询末端位姿，参考系可指定
+     * @param parent 参考系（如 @c "world"）
+     * @param pose   输出：6 维任务空间向量 [x, y, z, rx, ry, rz]
+     * @return true 查询成功；false TF 不可用
+     * @note 只有 base_motion_tf_node（或底盘）发布了 world→base_link 时 @c "world" 才可用。
+     */
+    bool end_effector_pose_in(const std::string& parent, std::vector<double>* pose) const;
+
+    /**
+     * @brief 控制器是否正在做 world 位姿补偿
+     *
+     * 读 @c /<controller>/cart_traj_status 的 @c comp_active。消息超过 1 s 未更新时按
+     * false 处理：宁可退回基座系判据，也不要拿一份陈旧的「补偿中」去算 world 残差。
+     *
+     * @return true 补偿确实在生效
+     */
+    bool cart_traj_comp_active() const;
+
+    /**
+     * @brief 控制器实际使用的 world 锚点位姿
+     * @param position   输出：锚点位置（world 系）
+     * @param quaternion 输出：[x, y, z, w]
+     * @return true 已收到带锚点的 status
+     * @note 用控制器自己发布的锚点，任务层与控制器才是同一个世界参考（否则差一个
+     *       「发送到进状态」的间隔，基座 0.15 m/s 下就是毫米级系统误差）。
+     */
+    bool cart_traj_anchor(std::vector<double>* position, std::vector<double>* quaternion) const;
+
+    /**
      * @brief 查询任意 TF 帧在基座系下的位姿
      * @param frame       目标帧名（如 "target_face"）
      * @param pose        输出：6 维任务空间向量 [x, y, z, rx, ry, rz]；可为 nullptr
@@ -158,6 +189,18 @@ public:
      */
     bool lookup_frame_pose(const std::string& frame, std::vector<double>* pose, std::vector<double>* quaternion,
                            rclcpp::Time* stamp) const;
+
+    /**
+     * @brief 查询任意 TF 帧在指定参考系下的位姿
+     * @param parent      参考系（如 @c "base_link" / @c "world"）
+     * @param frame       目标帧名
+     * @param pose        输出：6 维任务空间向量；可为 nullptr
+     * @param quaternion  输出：[x, y, z, w]；可为 nullptr
+     * @param stamp       输出：TF 时间戳；可为 nullptr
+     * @return true 查询成功
+     */
+    bool lookup_frame_pose_in(const std::string& parent, const std::string& frame, std::vector<double>* pose,
+                              std::vector<double>* quaternion, rclcpp::Time* stamp) const;
 
     /**
      * @brief 读取最近一帧视觉目标面消息
@@ -265,6 +308,12 @@ private:
      */
     void on_waypoint_duration(const std_msgs::msg::Float64::SharedPtr msg);
 
+    /**
+     * @brief /<controller>/cart_traj_status 回调，缓存补偿开关与 world 锚点
+     * @param msg 控制器笛卡尔轨迹诊断消息
+     */
+    void on_cart_traj_status(const robot_msgs::msg::CartTrajStatus::SharedPtr msg);
+
     rclcpp::Node::SharedPtr node_; ///< runner 节点
     Options options_;              ///< 上下文配置
 
@@ -276,9 +325,17 @@ private:
     bool have_waypoint_duration_{false};             ///< 是否已收到规划时长响应
     std::chrono::steady_clock::time_point waypoint_duration_time_{}; ///< 收到规划时长的墙钟时刻
 
+    bool cart_comp_active_{false};                    ///< 控制器最近一次报告的补偿生效位
+    bool have_cart_anchor_{false};                    ///< 是否收到过有效锚点
+    std::vector<double> cart_anchor_position_{3, 0.0};       ///< 锚点位置（world）
+    std::vector<double> cart_anchor_quaternion_{4, 0.0};     ///< 锚点姿态 [x, y, z, w]
+    std::chrono::steady_clock::time_point cart_status_time_{}; ///< 收到 status 的墙钟时刻
+
     rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_state_sub_; ///< /joint_states 订阅
     rclcpp::Subscription<robot_msgs::msg::TargetFace>::SharedPtr target_face_sub_;  ///< /target_face 订阅
     rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr waypoint_duration_sub_; ///< /arm_waypoints_duration 订阅
+    /// /<controller>/cart_traj_status 订阅（world 位姿补偿的生效标志与锚点）
+    rclcpp::Subscription<robot_msgs::msg::CartTrajStatus>::SharedPtr cart_traj_status_sub_;
     rclcpp::Publisher<robot_msgs::msg::CartTrajCmd>::SharedPtr cart_traj_pub_;       ///< 笛卡尔轨迹发布
     rclcpp::Publisher<robot_msgs::msg::JointTrajCmd>::SharedPtr joint_traj_pub_;     ///< 关节轨迹发布
     rclcpp::Publisher<robot_msgs::msg::AdmittanceCmd>::SharedPtr admittance_pub_;    ///< 导纳期望轨迹发布

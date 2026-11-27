@@ -147,6 +147,24 @@ private:
     bool run_task_space_move(const Step& step, const std::string& state_name, std::string* error);
 
     /**
+     * @brief 把笛卡尔验收用的起点/目标/实测统一到同一参考系
+     *
+     * 控制器开启 world 位姿补偿时，末端在 world 里保持而基座系里必然偏离，用基座系
+     * 残差验收会恒判失败（巡航 1 s 就是 150 mm）。本函数在补偿生效时：
+     * - 用控制器自己发布的锚点把起点/目标（锚点系坐标）换算到 world；
+     * - 实测位姿直接从 TF @c world→ee 取。
+     * 补偿未生效（参数关闭 / 实机无基座源 / status 断流）时保持原行为：全部按基座系，
+     * 实测由 @ref TaskContext::end_effector_pose 给出。
+     *
+     * @param start  输入输出：起点（补偿开启时被就地换算到 world）
+     * @param target 输入输出：目标（同上）
+     * @param actual 输出：实测位姿，与 @p start/@p target 同一参考系
+     * @return true 取得实测位姿；false TF 不可用
+     * @note 只有位置分量（0..2）参与换算；验收判据也都只看 3 维位置。
+     */
+    bool cartesian_reference(std::vector<double>* start, std::vector<double>* target, std::vector<double>* actual) const;
+
+    /**
      * @brief 执行 pos_move：位置约束的绝对目标轨迹
      *
      * 目标是基座系 [x, y, z]。可选 @c orientation 四元数 [x, y, z, w]：

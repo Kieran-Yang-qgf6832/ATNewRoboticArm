@@ -71,6 +71,7 @@ add_library(arm_controller SHARED
   arm/default6dof_task.cpp
   arm/model_from_urdf.cpp
   lib/calculate/arm.cpp
+  lib/calculate/base_compensator.cpp
   lib/calculate/kinamic.cpp
   lib/calculate/trajectory.cpp
   lib/calculate/waypoint_trajectory.cpp
@@ -152,6 +153,10 @@ ament_target_dependencies(joint_calibrate rclcpp sensor_msgs robot_msgs rcl_inte
 # 多路点 C3 轨迹规划器的离线自检：只用 Eigen，不涉及 ROS 实时路径。同样不安装。
 add_executable(waypoint_planner_test tools/waypoint_planner_test.cpp)
 target_link_libraries(waypoint_planner_test arm_controller)
+
+# 基座位姿补偿的离线数值自检：解析速度/加速度 vs 中心差分，卡住坐标系与二阶项错误。同样不安装。
+add_executable(base_compensator_test tools/base_compensator_test.cpp)
+target_link_libraries(base_compensator_test arm_controller)
 
 install(
   FILES

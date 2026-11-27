@@ -1197,14 +1197,20 @@ bool TaskExecutor::run_cart_waypoints(const Step& step, std::string* error) {
     }
 
     // 终点验收只看 xyz：四元数由控制器按路点插值，任务层不重复判定姿态。
+    // 多路点轨迹不做基座位姿补偿，cartesian_reference 会退回基座系；仍统一走它，
+    // 是为了将来给路点链加补偿时验收口径不会分叉。
+    std::vector<double> waypoint_target(6, 0.0);
+    for (std::size_t i = 0; i < 3; ++i) {
+        waypoint_target[i] = last[i];
+    }
     std::vector<double> current_pose;
-    if (ctx_->end_effector_pose(&current_pose)) {
+    if (cartesian_reference(&start_pose, &waypoint_target, &current_pose)) {
         double residual  = 0.0;
         double commanded = 0.0;
         double moved     = 0.0;
         for (std::size_t i = 0; i < 3; ++i) {
-            residual  = std::max(residual, std::abs(current_pose[i] - last[i]));
-            commanded = std::max(commanded, std::abs(last[i] - start_pose[i]));
+            residual  = std::max(residual, std::abs(current_pose[i] - waypoint_target[i]));
+            commanded = std::max(commanded, std::abs(waypoint_target[i] - start_pose[i]));
             moved     = std::max(moved, std::abs(current_pose[i] - start_pose[i]));
         }
 
@@ -1622,6 +1628,37 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
     return true;
 }
 
+bool TaskExecutor::cartesian_reference(std::vector<double>* start, std::vector<double>* target,
+                                      std::vector<double>* actual) const {
+    if (start == nullptr || target == nullptr || actual == nullptr || ctx_ == nullptr) {
+        return false;
+    }
+
+    std::vector<double> anchor_position;
+    std::vector<double> anchor_quaternion;
+    if (!ctx_->cart_traj_comp_active() || !ctx_->cart_traj_anchor(&anchor_position, &anchor_quaternion)) {
+        // 补偿未生效：沿用基座系判据（实机无基座源、参数关闭、status 断流都落到这里）。
+        return ctx_->end_effector_pose(actual);
+    }
+
+    tf2::Quaternion rotation(anchor_quaternion[0], anchor_quaternion[1], anchor_quaternion[2], anchor_quaternion[3]);
+    if (rotation.length2() < 1e-12) {
+        return ctx_->end_effector_pose(actual);
+    }
+    rotation.normalize();
+    const tf2::Matrix3x3 matrix(rotation);
+    const tf2::Vector3 origin(anchor_position[0], anchor_position[1], anchor_position[2]);
+    const auto to_world = [&matrix, &origin](std::vector<double>& pose) {
+        const tf2::Vector3 world = matrix * tf2::Vector3(pose[0], pose[1], pose[2]) + origin;
+        pose[0]                  = world.x();
+        pose[1]                  = world.y();
+        pose[2]                  = world.z();
+    };
+    to_world(*start);
+    to_world(*target);
+    return ctx_->end_effector_pose_in(ctx_->options().world_frame, actual);
+}
+
 bool TaskExecutor::run_task_space_move(const Step& step, const std::string& state_name, std::string* error) {
     const auto fail = [error](const std::string& message) {
         if (error != nullptr) {
@@ -1674,7 +1711,7 @@ bool TaskExecutor::run_task_space_move(const Step& step, const std::string& stat
     }
 
     std::vector<double> current_pose;
-    if (ctx_->end_effector_pose(&current_pose)) {
+    if (cartesian_reference(&start_pose, &target_pose, &current_pose)) {
         double residual  = 0.0;
         double commanded = 0.0;
         double moved     = 0.0;
@@ -1833,7 +1870,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
 
     // 位置残差：与 cart_move 同一套「是否真的执行了」判据，只看 3 维位置。
     std::vector<double> current_pose;
-    if (!ctx_->end_effector_pose(&current_pose)) {
+    if (!cartesian_reference(&start_pose, &target_pose, &current_pose)) {
         if (strict_position) {
             return fail("cannot verify the final position after the motion (TF unavailable)");
         }
