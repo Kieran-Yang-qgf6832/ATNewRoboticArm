@@ -1,0 +1,30 @@
+{
+  "mode": "ab",
+  "run_id": "gain1p50",
+  "gain": 1.5,
+  "samples": 12999,
+  "duration_s": 26.0,
+  "position_peak_m": 0.0018838495687539595,
+  "position_rms_m": 0.0004983199023697822,
+  "orientation_peak_rad": 0.004835860569874047,
+  "orientation_rms_rad": 0.0009778642040300675,
+  "base_accel_peak_mps2": 0.75,
+  "base_valid_ratio": 1.0,
+  "ff_active_ratio": 1.0,
+  "ff_peak_nm": [
+    0.0,
+    0.8739137825592302,
+    0.340340083008663,
+    0.06501617687126772,
+    0.0,
+    0.0
+  ],
+  "saturation_final": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}

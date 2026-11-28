@@ -1,11 +1,11 @@
-"""base_ff_hold 的单次扫频标定：chirp 激励 + 真值记录 + 峰识别报告。
+"""idel_ff 的单次扫频标定：chirp 激励 + 真值记录 + 峰识别报告。
 
-控制器停在 idel 保持折叠位形（switch_hold_after 设成很大，不切 base_ff_hold），
-基座按 base_ff_calibrate_overlay.yaml 做 2 → 12 Hz 的 x 向 chirp。评测节点按
+控制器停在 idel 保持折叠位形（switch_hold_after 设成很大，不切 idel），
+基座按 idel_ff_calibrate_overlay.yaml 做 2 → 12 Hz 的 x 向 chirp。评测节点按
 chirp 瞬时频率分箱算 |tip 误差| / |基座加速度|，找共振峰并出报告。
 
 用法：
-  ros2 launch arm_base_motion base_ff_calibrate.launch.py \
+  ros2 launch arm_base_motion idel_ff_calibrate.launch.py \
       output_dir:=/tmp/base_ff_calib run_id:=calib0 headless:=true
 """
 
@@ -40,7 +40,7 @@ def generate_launch_description():
         DeclareLaunchArgument("chirp_duration", default_value="15.0"),
         DeclareLaunchArgument(
             "controller_overlay",
-            default_value=os.path.join(arm_base_motion_share, "config", "base_ff_calibrate_overlay.yaml"),
+            default_value=os.path.join(arm_base_motion_share, "config", "idel_ff_calibrate_overlay.yaml"),
         ),
         DeclareLaunchArgument("elastic_joints", default_value="joint2,joint3,joint4"),
         DeclareLaunchArgument("elastic_stiffness", default_value="1260,790,20"),
@@ -49,14 +49,14 @@ def generate_launch_description():
     ]
 
     sim = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(os.path.join(arm_base_motion_share, "launch", "base_ff_sim.launch.py")),
+        PythonLaunchDescriptionSource(os.path.join(arm_base_motion_share, "launch", "idel_ff_sim.launch.py")),
         launch_arguments={
             "gain": "0.0",
             "controller_overlay": LaunchConfiguration("controller_overlay"),
             "headless": LaunchConfiguration("headless"),
             "show_rviz": "false",
             "record_bag": "false",
-            # 标定不需要 base_ff_hold；给一个足够大的值等价于「不切」。
+            # 标定不需要 idel_ff；给一个足够大的值等价于「不切」。
             "switch_hold_after": "100000.0",
             "elastic_joints": LaunchConfiguration("elastic_joints"),
             "elastic_stiffness": LaunchConfiguration("elastic_stiffness"),
@@ -67,7 +67,7 @@ def generate_launch_description():
 
     evaluator = Node(
         package="arm_base_motion",
-        executable="base_ff_eval.py",
+        executable="idel_ff_eval.py",
         output="screen",
         parameters=[{"use_sim_time": True}],
         arguments=[
@@ -92,8 +92,8 @@ def generate_launch_description():
         OnProcessExit(
             target_action=evaluator,
             on_exit=[
-                LogInfo(msg="[base_ff_calibrate] evaluator finished, shutting down the simulation"),
-                EmitEvent(event=Shutdown(reason="base_ff_eval calibration finished")),
+                LogInfo(msg="[idel_ff_calibrate] evaluator finished, shutting down the simulation"),
+                EmitEvent(event=Shutdown(reason="idel_ff_eval calibration finished")),
             ],
         )
     )

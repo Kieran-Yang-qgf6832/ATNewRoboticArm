@@ -79,26 +79,25 @@ namespace {
 
 /// 实机模式下不可用的状态：teach 依赖「kp = 0 + 纯阻尼」，而 MCU 只跑自己的位置环；
 /// measure 需要关节加速度与 joint6 激励，而 MCU 既不上报加速度、joint6 也没有电机；
-/// inertial_hold / base_ff_hold 的全部输入来自仿真侧基座驱动插件发出的基座状态话题，
+/// inertial_hold 的全部输入来自仿真侧基座驱动插件发出的基座状态话题，
 /// 实机上不存在（后续接 IMU/底盘 CAN 时再单独放开）。
 bool state_unavailable_on_real(const std::string& state_name) {
-    return state_name == "teach_pendant" || state_name == "measure" || state_name == "inertial_hold"
-           || state_name == "base_ff_hold";
+    return state_name == "teach_pendant" || state_name == "measure" || state_name == "inertial_hold";
 }
 
 /// 自己产生力矩前馈、不能被斜率限制改写的状态（O19）：
 /// - measure 的激励轨迹是 10 s 周期 3 次谐波，力矩变化率可到 100 N·m/s 以上，
 ///   被削就等于计划轨迹与实际下发不再是同一条，辨识数据与碰撞/离地约束都失效；
-/// - teach_pendant 的力矩就是「重力补偿 + 阻尼」本身，削它等于削手感。
-/// 两者都不在位置轨迹的段边界上，没有需要平滑的阶跃。
+/// - teach_pendant 的力矩就是「重力补偿 + 阻尼」本身，削它等于削手感；
+/// - idel 的 gravity + test_torque 是显式保持/自检力矩，短脉冲不能被 slew 削。
 bool state_owns_torque_feedforward(const std::string& state_name) {
-    return state_name == "teach_pendant" || state_name == "measure";
+    return state_name == "teach_pendant" || state_name == "measure" || state_name == "idel";
 }
 
 /// 接受「运动态基座加速度前馈」的状态（白名单）。
 ///
-/// 用白名单而不是黑名单：`base_ff_hold` 有自己的一套（掩码/增益按折叠位形标定，
-/// 走 hold 通道），`inertial_hold` 只做运动学位姿补偿、不做力矩前馈，
+/// 用白名单而不是黑名单：`idel` 有自己的一套（掩码/增益按折叠位形标定，
+/// 走 idle 通道），`inertial_hold` 只做运动学位姿补偿、不做力矩前馈，
 /// `idel`/`reset`/`teach_pendant`/`measure` 各有自己的力矩语义（握持/示教/激励），
 /// 叠加基座前馈会改变它们的语义。多路点（joint_waypoints / cart_waypoints）落在
 /// `joint_traj` / `cart_traj` 状态内部，自动被覆盖。
@@ -227,17 +226,17 @@ controller_interface::CallbackReturn ArmController::on_init() {
     // 速度前馈缩放：1 = 正常，0 = 关闭（A/B 用），负值 = 反向（验证符号）。
     auto_declare<double>("inertial_hold_velocity_ff", 1.0);
 
-    // ---- base_ff_hold（基座运动前馈保持）----
+    // ---- idel_ff（融合进 idel 的基座运动前馈）----
     // 前馈总增益：0 = 关闭（A/B 的基线轮），1 = 正常，负值 = 符号验证。
-    auto_declare<double>("base_ff_gain", 1.0);
+    auto_declare<double>("idel_ff_gain", 1.0);
     // 参与前馈/串联弹性的关节（1-based），必须与运行时生成的柔性 MJCF 一致。
-    auto_declare<std::vector<int64_t>>("base_ff_joint_mask", {2, 3, 4});
+    auto_declare<std::vector<int64_t>>("idel_ff_joint_mask", {2, 3, 4});
     // 出口逐关节总力矩限幅比例（相对 URDF effort，0~1）；1.0 = 不额外收紧。
-    auto_declare<double>("base_ff_torque_limit", 1.0);
+    auto_declare<double>("idel_ff_torque_limit", 1.0);
     // 前馈通道进入/退出的斜坡时间常数（秒）：0 = 直接跟随（不推荐）。
-    auto_declare<double>("base_ff_transition_ramp_s", 0.1);
+    auto_declare<double>("idel_ff_transition_ramp_s", 0.1);
     // 本次运行声明的可补偿共振上限（Hz），仅用于状态诊断与报告。
-    auto_declare<double>("base_ff_max_resonance_hz", 30.0);
+    auto_declare<double>("idel_ff_max_resonance_hz", 30.0);
 
     // ---- 运动态基座前馈与世界系位姿补偿 ----
     // 位姿补偿：cart_traj 把笛卡尔目标冻结在 world（进入时快照 T_world_base(0)）。
@@ -245,7 +244,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<bool>("base_comp_enable", false);
     // 运动态力矩前馈：joint_traj / cart_traj / servo / admittance 叠加基座加速度前馈。
     auto_declare<bool>("base_ff_motion_enable", false);
-    // 运动态前馈增益与掩码：与 base_ff_hold 的 1.5 / [2,3,4] 解耦，需单独标定。
+    // 运动态前馈增益与掩码：与 idel_ff 的 1.5 / [2,3,4] 解耦，需单独标定。
     // 掩码为空 = 全部关节参与。
     auto_declare<double>("base_ff_motion_gain", 1.0);
     auto_declare<std::vector<int64_t>>("base_ff_motion_mask", {});
@@ -347,21 +346,21 @@ controller_interface::CallbackReturn ArmController::on_init() {
     RCLCPP_INFO(
         node->get_logger(), "torque_slew_rate=%.1f N·m/s（0 = 关闭；measure / teach_pendant 豁免）", torque_slew_rate_);
 
-    // base_ff_hold 的出口参数：比例夹到 [0,1]，斜坡时间常数夹到非负。
-    node->get_parameter("base_ff_torque_limit", base_ff_torque_limit_);
+    // idel_ff 的出口参数：比例夹到 [0,1]，斜坡时间常数夹到非负。
+    node->get_parameter("idel_ff_torque_limit", base_ff_torque_limit_);
     if (!(base_ff_torque_limit_ > 0.0)) {
         // 0/负值按「不额外收紧」处理：若把它当成 0 比例，重力前馈会被 clamp 到 0
         // 导致保持状态直接掉臂，这不是一个合理的逃生值。
-        RCLCPP_WARN(node->get_logger(), "base_ff_torque_limit=%.3f <= 0，按 1.0（不额外收紧）处理", base_ff_torque_limit_);
+        RCLCPP_WARN(node->get_logger(), "idel_ff_torque_limit=%.3f <= 0，按 1.0（不额外收紧）处理", base_ff_torque_limit_);
         base_ff_torque_limit_ = 1.0;
     }
     base_ff_torque_limit_ = std::min(base_ff_torque_limit_, 1.0);
-    node->get_parameter("base_ff_transition_ramp_s", base_ff_transition_ramp_s_);
+    node->get_parameter("idel_ff_transition_ramp_s", base_ff_transition_ramp_s_);
     if (!(base_ff_transition_ramp_s_ >= 0.0)) {
         base_ff_transition_ramp_s_ = 0.1;
     }
     RCLCPP_INFO(
-        node->get_logger(), "base_ff_hold: torque_limit=%.2f x URDF effort, transition_ramp=%.3f s",
+        node->get_logger(), "idel_ff: torque_limit=%.2f x URDF effort, transition_ramp=%.3f s",
         base_ff_torque_limit_, base_ff_transition_ramp_s_);
 
     // 运动态基座前馈：默认全关节参与；显式给了 1-based 掩码时只有列出的关节出力。
@@ -510,12 +509,24 @@ controller_interface::CallbackReturn ArmController::on_init() {
                                     "acceleration feedback, and joint6 has no motor)";
                     return result;
                 }
+                if (fsm_factory == nullptr || !fsm_factory->has_state(requested)) {
+                    // 过期/未知状态名：调用方看到失败，FSM 内部安全回退 idel，避免 Fatal 停链。
+                    result.successful = false;
+                    result.reason     = requested + " is not a registered FSM state";
+                    RCLCPP_WARN(get_node()->get_logger(),
+                                "exp_state=%s is not registered; rejecting the update and falling back to idel",
+                                requested.c_str());
+                    if (fsm_factory != nullptr) {
+                        fsm_factory->exp_state_name = "idel";
+                    }
+                    return result;
+                }
                 fsm_factory->exp_state_name = requested;
             } else if (name == "joints" || name == "command_interface_prefix" || name == "task_dim" || name == "real_mode"
-                       || name == "allow_constrained_traj" || name == "base_ff_gain" || name == "base_ff_joint_mask"
-                       || name == "base_ff_torque_limit" || name == "base_ff_transition_ramp_s"
-                       || name == "base_ff_max_resonance_hz") {
-                // 接口、任务空间维度、轨迹放行开关与 base_ff_hold 的前馈参数在构造阶段读取，
+                       || name == "allow_constrained_traj" || name == "idel_ff_gain" || name == "idel_ff_joint_mask"
+                       || name == "idel_ff_torque_limit" || name == "idel_ff_transition_ramp_s"
+                       || name == "idel_ff_max_resonance_hz") {
+                // 接口、任务空间维度、轨迹放行开关与 idel_ff 的前馈参数在构造阶段读取，
                 // 热更新不会传播到已创建的状态/出口缓存，因此统一拒绝（A/B 用两次独立 launch）。
                 result.successful = false;
                 result.reason     = name + " cannot be changed after initialization";
@@ -745,6 +756,10 @@ controller_interface::CallbackReturn ArmController::on_init() {
             exp_state.c_str());
         exp_state = "idel";
     }
+    if (!fsm_factory->has_state(exp_state)) {
+        RCLCPP_WARN(node->get_logger(), "exp_state=%s is not a registered FSM state; using idel", exp_state.c_str());
+        exp_state = "idel";
+    }
 
     fsm_factory->exp_state_name = exp_state;
     return controller_interface::CallbackReturn::SUCCESS;
@@ -894,7 +909,7 @@ controller_interface::CallbackReturn ArmController::on_configure(const rclcpp_li
     // 力矩斜率限制的「上周期值」同样在这里定容（O19），update() 只做逐元素读写。
     last_effort_.assign(joints_name.size(), 0.0);
 
-    // base_ff_hold 的独立前馈通道与出口限幅：同样在非实时阶段定容。
+    // idel 基座前馈的独立通道与出口限幅：同样在非实时阶段定容。
     fsm_factory->base_ff_torque_.assign(joints_name.size(), 0.0f);
     base_ff_ramped_.assign(joints_name.size(), 0.0);
     base_ff_motion_ramped_.assign(joints_name.size(), 0.0);
@@ -1069,6 +1084,8 @@ void ArmController::apply_safe_hold_and_idel(const char* reason, double dt) {
 
     if (fsm_factory) {
         fsm_factory->exp_state_name = "idel";
+        // 安全回退进入 idel 时，前馈需走低加速度重启用门禁。
+        fsm_factory->pending_safe_idel_entry.store(true, std::memory_order_relaxed);
     }
 
     // 状态在 run() 返回 false 前会记录失败阶段（FSM::fault_stage），这里一并打出。
@@ -1143,7 +1160,7 @@ void ArmController::update_motion_base_feedforward(const rclcpp::Time& time) {
         return;
     }
 
-    // 清零当前运动通道，但不碰 base_ff_hold 的 kHold（两者共用一个力矩 buffer）。
+    // 清零当前运动通道，但不碰 idel 的 kIdle（两者共用一个力矩 buffer）。
     const auto clear_motion = [this]() {
         std::fill(base_ff_motion_torque_.begin(), base_ff_motion_torque_.end(), 0.0);
         if (fsm_factory->base_ff_channel_.load(std::memory_order_relaxed)
@@ -1151,10 +1168,34 @@ void ArmController::update_motion_base_feedforward(const rclcpp::Time& time) {
             for (auto& value : fsm_factory->base_ff_torque_) {
                 value = 0.0f;
             }
+            fsm_factory->base_ff_active_.store(false, std::memory_order_relaxed);
             fsm_factory->base_ff_channel_.store(
                 static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
         }
     };
+
+    // 严格授权： channel 与当前状态不匹配时清整个快通道，防止旧通道残留输出。
+    const auto channel_now = static_cast<FSMArmControlFactory::BaseFfChannel>(
+        fsm_factory->base_ff_channel_.load(std::memory_order_relaxed));
+    const auto current_state = fsm_factory->current_state_name();
+    const bool channel_ok =
+        (channel_now == FSMArmControlFactory::BaseFfChannel::kNone)
+        || (channel_now == FSMArmControlFactory::BaseFfChannel::kIdle && current_state == "idel")
+        || (channel_now == FSMArmControlFactory::BaseFfChannel::kMotion
+            && state_accepts_motion_ff(current_state));
+    if (!channel_ok) {
+        RCLCPP_WARN_THROTTLE(
+            get_node()->get_logger(), *get_node()->get_clock(), 2000,
+            "base FF channel %d is not allowed in state '%s'; clearing feedforward channel",
+            static_cast<int>(channel_now), current_state.c_str());
+        std::fill(base_ff_motion_torque_.begin(), base_ff_motion_torque_.end(), 0.0);
+        for (auto& value : fsm_factory->base_ff_torque_) {
+            value = 0.0f;
+        }
+        fsm_factory->base_ff_active_.store(false, std::memory_order_relaxed);
+        fsm_factory->base_ff_channel_.store(
+            static_cast<int>(FSMArmControlFactory::BaseFfChannel::kNone), std::memory_order_relaxed);
+    }
 
     if (!base_ff_motion_enable_ || !state_accepts_motion_ff(fsm_factory->current_state_name())
         || fsm_factory->base_motion_ == nullptr || fsm_factory->state_.size() != joints_name.size()) {
@@ -1286,7 +1327,7 @@ controller_interface::return_type ArmController::update(const rclcpp::Time& time
 
     // 运动态基座加速度前馈：在状态机推进之后、写接口之前统一计算。放在这里而不是
     // 各状态内部，是为了让 joint_traj / cart_traj / servo / admittance 共用一份实现，
-    // 且与 base_ff_hold 的通道互不干扰。
+    // 且与 idel 的 kIdle 通道互不干扰。
     update_motion_base_feedforward(time);
 
     // measure / teach_pendant 自己产生前馈（激励轨迹、示教重力项），限速会改写它们
@@ -1322,7 +1363,7 @@ controller_interface::return_type ArmController::update(const rclcpp::Time& time
         const double channel_target =
             (i < fsm_factory->base_ff_torque_.size()) ? static_cast<double>(fsm_factory->base_ff_torque_[i]) : 0.0;
         const double hold_target =
-            channel == FSMArmControlFactory::BaseFfChannel::kHold ? channel_target : 0.0;
+            channel == FSMArmControlFactory::BaseFfChannel::kIdle ? channel_target : 0.0;
         const double motion_target =
             channel == FSMArmControlFactory::BaseFfChannel::kMotion ? channel_target : 0.0;
         base_ff_ramped_[i] += hold_ramp_alpha * (hold_target - base_ff_ramped_[i]);

@@ -84,7 +84,7 @@ public:
         task_map_  = std::make_shared<Default6DofTaskSpaceMapping>();
         arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_);         // 加载机器人模型
 
-        // 基座状态只订阅一次，inertial_hold / base_ff_hold / 运动态共用同一帧。
+        // 基座状态只订阅一次，inertial_hold / idel / 运动态共用同一帧。
         // 参数由控制器在构造工厂之前 auto_declare；工具类若直接构造工厂而没有该参数，
         // 这里跳过订阅（等价于「永远没有基座样本」，各状态按缺省降级）。
         if (node != nullptr && node->has_parameter("base_motion_topic")) {
@@ -102,7 +102,6 @@ public:
         register_fsm(std::make_unique<TeachPendantState>("teach_pendant", this)); // 示教器，可外力拖动，可配置带阻尼，重力补偿
         register_fsm(std::make_unique<ParamterMeasureState>("measure", this));    // 系统参数辨识
         register_fsm(std::make_unique<InertialHoldState>("inertial_hold", this)); // 基座运动补偿：末端在 world 系保持不动
-        register_fsm(std::make_unique<BaseFfHoldState>("base_ff_hold", this));    // 基座运动前馈：关节角相对车体保持，只消弹性振荡
 
         set_init_state("idel");
     }
@@ -162,7 +161,7 @@ public:
     std::vector<robot_msgs::msg::MotorCmd> command_;
 
     /**
-     * @brief 基座加速度前馈的独立通道（base_ff_hold）
+     * @brief 基座加速度前馈的独立通道（idel）
      *
      * command_.torque 仍然只装重力前馈/轨迹前馈，走原有的 torque_slew_rate 限速；
      * base_ff_torque_ 单独装基座加速度前馈，控制器出口对它单独斜坡、绕过限速器，
@@ -178,23 +177,26 @@ public:
     /**
      * @brief 基座前馈通道来源
      *
-     * 出口按通道选择斜坡参数与状态：`kHold` 走 base_ff_transition_ramp_s（进出平滑），
+     * 出口按通道选择斜坡参数与状态：`kIdle` 走 idel_ff_transition_ramp_s（进出平滑），
      * `kMotion` 走 base_ff_motion_ramp_s（默认 0 = 直通）。用枚举而不是状态名判断，
      * 是因为状态名一变（运动态也要用快通道）力馈就会被静默丢弃且没有任何日志。
      */
     enum class BaseFfChannel : int {
         kNone   = 0,
-        kHold   = 1,
+        kIdle   = 1,
         kMotion = 2,
     };
 
     /// 本拍生效的通道；由各状态在写指令时置位，控制器出口只读
     std::atomic<int> base_ff_channel_{static_cast<int>(BaseFfChannel::kNone)};
 
+    /// apply_safe_hold_and_idel() 置位；IDELState::enter() 消费后清零
+    std::atomic<bool> pending_safe_idel_entry{false};
+
     /**
      * @brief 基座状态的单一订阅源
      *
-     * inertial_hold / base_ff_hold / cart_traj 以及控制器出口的运动态前馈都从这里取数：
+     * inertial_hold / idel / cart_traj 以及控制器出口的运动态前馈都从这里取数：
      * 一次订阅、同一帧样本，避免三个状态在同一拍看到不同时刻的基座位姿。
      */
     std::shared_ptr<arm_controller::BaseMotionProvider> base_motion_;

@@ -43,8 +43,8 @@
 #include "waypoint_trajectory.hpp"
 
 #include <robot_msgs/msg/admittance_cmd.hpp>
-#include <robot_msgs/msg/base_ff_hold_status.hpp>
 #include <robot_msgs/msg/base_motion_state.hpp>
+#include <robot_msgs/msg/idel_status.hpp>
 #include <robot_msgs/msg/cart_traj_cmd.hpp>
 #include <robot_msgs/msg/cart_traj_status.hpp>
 #include <robot_msgs/msg/inertial_hold_status.hpp>
@@ -112,10 +112,11 @@ private:
 };
 
 /**
- * @brief 机械臂空闲状态
+ * @brief 机械臂空闲保持状态
  *
- * 机械臂锁定在当前位置，不执行任何动作。所有关节保持位置控制，
- * 速度、力矩和积分项清零。作为系统的初始状态和安全回退状态。
+ * 机械臂锁定在进入时的关节角，所有关节保持位置控制，速度指令与积分项清零。
+ * 作为系统的初始状态和安全回退状态。非 real_mode 且基座状态有效时，叠加
+ * 基座加速度力矩前馈；其余情况退化为纯重力锁位。
  *
  * @note 此状态为 FSM 的初始状态（set_init_state("idel")）
  * @warning 进入此状态时会立即将当前位置设为目标位置，请确保机械臂已就绪
@@ -164,8 +165,37 @@ public:
     bool run(const rclcpp::Time& time) override;
 
 private:
+    /// 基座状态帧（由工厂层 BaseMotionProvider 统一订阅）
+    using BaseSample = arm_controller::BaseMotionSample;
+
+    /// 实时线程写、诊断定时器读的状态快照
+    struct StatusSample {
+        Eigen::VectorXd feedforward;
+        Eigen::VectorXd gravity;
+        bool base_state_valid{false};
+        bool feedforward_active{false};
+        double base_linear_accel_norm{0.0};
+        double base_angular_accel_norm{0.0};
+        int64_t stamp_ns{0};
+        bool valid{false};
+    };
+
+    /// 取最新一帧基座样本；实时线程用 try_lock，失败时沿用上次缓存
+    bool read_latest_base_sample(BaseSample* sample);
+
+    /// 写保持指令；frozen=true 时清基座前馈通道，仅保留重力锁位
+    void write_command(bool frozen);
+
+    /// 缓存诊断快照（实时线程 try_lock）
+    void cache_status(bool base_state_valid, bool feedforward_active, double linear_accel_norm,
+                      double angular_accel_norm, int64_t stamp_ns);
+
+    /// 200 Hz 发布 ~/idel_status（非实时线程）
+    void publish_status();
+
     FSMArmControlFactory* factory{nullptr}; ///< 状态机工厂指针
     std::size_t joint_count_{0};            ///< 关节数量
+    bool real_mode_{false};                 ///< 实机模式：基座前馈永久禁用
     std::vector<float> hold_position_;      ///< 保持位置
     std::vector<float> default_kp_;         ///< 默认位置增益
     std::vector<float> default_kd_;         ///< 默认速度增益
@@ -174,6 +204,30 @@ private:
 
     /// 重力补偿（docs/bugs.md O6）。buffer 在构造阶段分配，run() 中不再分配内存。
     HoldGravityFeedforward gravity_;
+
+    Eigen::VectorXd measured_;        ///< 实测关节角（电机侧）
+    Eigen::VectorXd zero_;            ///< 重力前馈用零向量
+    Eigen::VectorXd base_ff_torque_;  ///< 本拍基座加速度前馈（掩码/增益后）
+    Eigen::VectorXd gravity_torque_;  ///< 本拍重力前馈（诊断用，不含 test_torque）
+    std::vector<char> mask_;          ///< 基座前馈关节掩码
+    double gain_{1.0};                ///< idel_ff_gain
+    double max_resonance_hz_{30.0};   ///< idel_ff_max_resonance_hz，报告用
+
+    std::string base_topic_;
+    int64_t timeout_ns_{100'000'000};
+    int64_t max_extrapolation_ns_{50'000'000};
+    BaseSample last_base_;
+
+    bool safe_rearm_entry_{false};   ///< 本次进入来自 apply_safe_hold_and_idel
+    int rearm_count_{0};             ///< 连续有效样本计数
+    bool ff_enabled_{false};         ///< 重启用门禁是否已完成
+    bool no_source_logged_{false};   ///< 无基座源只提示一次
+
+    StatusSample status_snapshot_;
+    std::mutex status_mutex_;
+    rclcpp::Publisher<robot_msgs::msg::IdelStatus>::SharedPtr status_pub_;
+    rclcpp::TimerBase::SharedPtr status_timer_;
+    robot_msgs::msg::IdelStatus status_msg_;
 
     /**
      * @brief 消费一次性的力矩脉冲自检请求并在到点时收尾（docs/bugs/O21）
@@ -1081,114 +1135,4 @@ private:
     rclcpp::Publisher<robot_msgs::msg::InertialHoldStatus>::SharedPtr status_pub_; ///< 诊断发布器
     rclcpp::TimerBase::SharedPtr status_timer_; ///< 诊断发布定时器（200 Hz，非实时线程）
     robot_msgs::msg::InertialHoldStatus status_msg_; ///< 预分配的发布消息
-};
-
-/**
- * @brief 基座运动前馈保持状态（base_ff_hold）
- *
- * 语义：各关节保持**相对车体**的目标角（进入时快照实测角），只允许电机做幅度很小的
- * 反向修正，抵消基座起停/转向激励出的弹性振荡。末端在世界的绝对位姿随小车一起动，
- * 这不是误差；因此本状态不做任何 world 系目标、不做 IK——与 @ref InertialHoldState
- * 的「末端在 world 钉死」正好相反。
- *
- * 控制律：
- * -# 位置环：command.position = 进入时快照的关节角，速度指令 0，kp/kd 沿用 default_kp/kd；
- * -# 重力前馈：沿用 HoldGravityFeedforward（RNEA，dq = ddq = 0）；
- * -# 基座加速度前馈：把 /base_motion_state 的线/角加速度转到 base 系，经
- *    ModelBase::base_motion_torque() 的扩展 RNEA（a_b、α_b、ω×ω 三项）映射成关节力矩，
- *    乘 @c base_ff_gain、按 @c base_ff_joint_mask 掩码后写进工厂的独立通道
- *    @c FSMArmControlFactory::base_ff_torque_，由控制器出口单独斜坡/绕限速/限幅。
- *
- * 实时约束与失效安全：
- * - 基座话题回调只做定长拷贝（锁内），run() 用 try_lock；没有收到过首帧或超过
- *   @c base_state_timeout 未更新时，前馈置零并冻结关节指令，不切状态；
- * - 扩展 RNEA 失败（非有限值/模型未就绪）时本拍前馈置零，重力前馈与位置环继续；
- * - @c real_mode 下拒绝进入（实机没有基座状态源）。
- *
- * 诊断：以 200 Hz 发布 @c ~/base_ff_hold_status（前馈力矩、重力力矩、饱和计数、
- * 基座状态有效位、加速度模长）。末端相对车体的真实摆动由 MuJoCo 插件的
- * /base_ff_tip_state 测量，不在本状态里用电机侧正解伪造。
- */
-class BaseFfHoldState : public FSM {
-public:
-    /**
-     * @brief 构造函数：读参数、分配 buffer、建立基座订阅与诊断发布器
-     * @param name 状态名称（"base_ff_hold"）
-     * @param ctx  上下文指针，实际类型为 FSMArmControlFactory*
-     */
-    BaseFfHoldState(const std::string& name, std::any ctx);
-
-    /// 快照关节角作为相对车体的目标，前馈通道清零
-    bool enter(const std::string& last_state, const rclcpp::Time& time) override;
-
-    /// 清零前馈通道，让控制器出口按斜坡退出
-    bool exit(const std::string& next_state) override;
-
-    /// 允许被任意 exp_state 切走（与 idel 一致）
-    const std::string& check_switch() const override;
-
-    /// 每拍：取基座状态 → 扩展 RNEA → 掩码/增益 → 写 command 与独立前馈通道
-    bool run(const rclcpp::Time& time) override;
-
-private:
-    /// 基座状态的一帧快照（由工厂层的 BaseMotionProvider 统一订阅，见 base_motion_types.hpp）
-    using BaseSample = arm_controller::BaseMotionSample;
-
-    /// 发布给外部诊断的快照（实时线程写、定时器读）
-    struct StatusSample {
-        Eigen::VectorXd feedforward;
-        Eigen::VectorXd gravity;
-        bool base_state_valid{false};
-        bool feedforward_active{false};
-        double base_linear_accel_norm{0.0};
-        double base_angular_accel_norm{0.0};
-        int64_t stamp_ns{0};
-        bool valid{false};
-    };
-
-    /// 取最新一帧基座状态；没有收到过返回 false（实时线程 try_lock，拿不到沿用上次）
-    bool read_latest_base_sample(BaseSample* sample);
-
-    /// 写保持指令；@p frozen 时前馈通道清零（首帧未到/超时）
-    void write_command(bool frozen);
-
-    /// 记录一帧诊断快照（实时线程 try_lock，拿不到就丢弃本周期）
-    void cache_status(bool base_state_valid, bool feedforward_active, double linear_accel_norm,
-                      double angular_accel_norm, int64_t stamp_ns);
-
-    /// 定时器回调（非实时线程）：把 StatusSample 发布成 ~/base_ff_hold_status
-    void publish_status();
-
-    FSMArmControlFactory* factory{nullptr};
-    std::size_t joint_count_{0};
-    bool real_mode_{false};
-
-    std::vector<float> kp_;            ///< 本状态位置增益（沿用 default_kp）
-    std::vector<float> kd_;            ///< 本状态速度增益（沿用 default_kd）
-    std::vector<float> hold_position_; ///< 进入时快照的目标关节角
-    std::vector<double> kp_param_;     ///< 参数原始值（便于日志）
-    std::vector<double> kd_param_;
-
-    Eigen::VectorXd measured_;         ///< 实测关节角（电机侧）
-    Eigen::VectorXd zero_;             ///< 重力前馈用的零向量
-    Eigen::VectorXd base_ff_torque_;   ///< 扩展 RNEA 输出（掩码/增益后）
-    Eigen::VectorXd gravity_torque_;   ///< 重力前馈（用于诊断）
-    std::vector<char> mask_;           ///< 关节掩码（1 = 该关节的前馈/柔性有效）
-    double gain_{1.0};                 ///< 前馈总增益，参数 base_ff_gain（0 = 关闭）
-    double max_resonance_hz_{30.0};    ///< 可补偿共振上限，参数 base_ff_max_resonance_hz
-
-    HoldGravityFeedforward gravity_;   ///< 保持路径共用的重力前馈
-
-    BaseSample last_base_;
-    std::string base_topic_;
-
-    StatusSample status_snapshot_;
-    std::mutex status_mutex_;
-
-    int64_t timeout_ns_{100'000'000};
-    int64_t max_extrapolation_ns_{50'000'000};
-
-    rclcpp::Publisher<robot_msgs::msg::BaseFfHoldStatus>::SharedPtr status_pub_;
-    rclcpp::TimerBase::SharedPtr status_timer_;
-    robot_msgs::msg::BaseFfHoldStatus status_msg_;
 };

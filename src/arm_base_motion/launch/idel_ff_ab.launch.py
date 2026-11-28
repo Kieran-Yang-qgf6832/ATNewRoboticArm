@@ -1,11 +1,11 @@
-"""base_ff_hold 的 A/B 单轮入口：起停梯形 + 真值记录 + 评测节点。
+"""idel_ff 的 A/B 单轮入口：起停梯形 + 真值记录 + 评测节点。
 
-一轮只跑一个 base_ff_gain；两轮由 run_base_ff_ab.py 串起来。评测节点退出后
+一轮只跑一个 idel_ff_gain；两轮由 run_idel_ff_ab.py 串起来。评测节点退出后
 本 launch 关闭，便于脚本判定「这一轮结束了」。
 
 用法：
-  ros2 launch arm_base_motion base_ff_ab.launch.py gain:=0.0 run_id:=gain0 \
-      output_dir:=/tmp/base_ff_ab/gain0 headless:=true
+  ros2 launch arm_base_motion idel_ff_ab.launch.py gain:=0.0 run_id:=gain0 \
+      output_dir:=/tmp/idel_ff_ab/gain0 headless:=false
 """
 
 import os
@@ -32,14 +32,14 @@ def generate_launch_description():
     args = [
         DeclareLaunchArgument("gain", default_value="1.0"),
         DeclareLaunchArgument("run_id", default_value="gain"),
-        DeclareLaunchArgument("output_dir", default_value=os.path.join(os.getcwd(), "base_ff_ab")),
+        DeclareLaunchArgument("output_dir", default_value=os.path.join(os.getcwd(), "idel_ff_ab")),
         DeclareLaunchArgument("duration", default_value="26.0"),
-        DeclareLaunchArgument("headless", default_value="true"),
+        DeclareLaunchArgument("headless", default_value="false"),
         DeclareLaunchArgument("show_rviz", default_value="false"),
         DeclareLaunchArgument("switch_hold_after", default_value="15.0"),
         DeclareLaunchArgument(
             "controller_overlay",
-            default_value=os.path.join(arm_base_motion_share, "config", "base_ff_overlay.yaml"),
+            default_value=os.path.join(arm_base_motion_share, "config", "idel_ff_overlay.yaml"),
         ),
         DeclareLaunchArgument("elastic_joints", default_value="joint2,joint3,joint4"),
         DeclareLaunchArgument("elastic_stiffness", default_value="1260,790,20"),
@@ -48,7 +48,7 @@ def generate_launch_description():
     ]
 
     sim = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(os.path.join(arm_base_motion_share, "launch", "base_ff_sim.launch.py")),
+        PythonLaunchDescriptionSource(os.path.join(arm_base_motion_share, "launch", "idel_ff_sim.launch.py")),
         launch_arguments={
             "gain": LaunchConfiguration("gain"),
             "controller_overlay": LaunchConfiguration("controller_overlay"),
@@ -65,7 +65,7 @@ def generate_launch_description():
 
     evaluator = Node(
         package="arm_base_motion",
-        executable="base_ff_eval.py",
+        executable="idel_ff_eval.py",
         output="screen",
         parameters=[{"use_sim_time": True}],
         arguments=[
@@ -87,8 +87,8 @@ def generate_launch_description():
         OnProcessExit(
             target_action=evaluator,
             on_exit=[
-                LogInfo(msg="[base_ff_ab] evaluator finished, shutting down the simulation"),
-                EmitEvent(event=Shutdown(reason="base_ff_eval finished")),
+                LogInfo(msg="[idel_ff_ab] evaluator finished, shutting down the simulation"),
+                EmitEvent(event=Shutdown(reason="idel_ff_eval finished")),
             ],
         )
     )

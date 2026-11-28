@@ -141,6 +141,12 @@ public:
         return (state == fsm_map.end()) ? nullptr : state->second.get();
     }
 
+    /// 是否存在已注册状态名；供 exp_state 参数校验使用，避免未知状态触发 Fatal。
+    bool has_state(const std::string& name) const {
+        const auto state = fsm_map.find(name);
+        return state != fsm_map.end() && state->second != nullptr;
+    }
+
 private:
     bool first_run{true};
     bool state_switch{false};

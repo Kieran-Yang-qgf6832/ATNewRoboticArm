@@ -22,7 +22,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/WaypointTrajCmd.msg"
   "msg/BaseMotionState.msg"
   "msg/InertialHoldStatus.msg"
-  "msg/BaseFfHoldStatus.msg"
+  "msg/IdelStatus.msg"
   "msg/CartTrajStatus.msg"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs sensor_msgs
 )

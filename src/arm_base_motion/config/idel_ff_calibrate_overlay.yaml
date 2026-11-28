@@ -1,4 +1,4 @@
-# base_ff_hold 的扫频标定配置：控制器停在 idel 保持折叠位形，基座做 x 向 chirp。
+# idel_ff 的扫频标定配置：控制器停在 idel 保持折叠位形，基座做 x 向 chirp。
 #
 # 扫频只用于「确认柔性对象真的有 8 Hz 附近的共振峰」并出标定报告；它不写回 K/D，
 # 也不改变 A/B 的参数。K/D 由柔性 MJCF 生成参数给定（见 generate_float_mjcf.py）。
@@ -13,11 +13,11 @@ arm_controller:
     # 降到 ζ≈0.1，让弹簧模态在余振里露出来；K/D 本身不改，A/B 仍用基础配置。
     default_kd: [2.0, 2.0, 2.0, 0.05, 0.01, 0.005]
 
-    base_ff_gain: 0.0
-    base_ff_joint_mask: [2, 3, 4]
-    base_ff_torque_limit: 1.0
-    base_ff_transition_ramp_s: 0.1
-    base_ff_max_resonance_hz: 30.0
+    idel_ff_gain: 0.0
+    idel_ff_joint_mask: [2, 3, 4]
+    idel_ff_torque_limit: 1.0
+    idel_ff_transition_ramp_s: 0.1
+    idel_ff_max_resonance_hz: 30.0
 
     base_motion_topic: /base_motion_state
     base_state_timeout: 0.1

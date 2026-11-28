@@ -30,7 +30,7 @@ uint32 ik_failure_count
 uint32 limit_reject_count
 
 # ---- 力矩通道 ----
-# 本拍生效的前馈通道：0 = 无，1 = base_ff_hold，2 = 运动态
+# 本拍生效的前馈通道：0 = 无，1 = idel，2 = 运动态
 uint8 base_ff_channel
 # 基座加速度前馈（N·m，已乘增益与掩码）
 float64[] feedforward_torque

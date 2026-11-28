@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""比较 base_ff_hold 两轮 A/B 的四项指标，输出 Markdown 报告。
+"""比较 idel_ff 两轮 A/B 的四项指标，输出 Markdown 报告。
 
 判据：位置峰值 / 位置 RMS / 姿态峰值 / 姿态 RMS 的相对改善都 >= 50% 才 PASS。
 绝对值和相对改善都写进报告，避免「基线很小、改善百分比好看」的误读。
@@ -43,7 +43,7 @@ def compare(baseline_path, feedforward_path, output_path, threshold=0.5):
     label1 = "前馈 (gain=%.2f)" % gain1 if gain1 is not None else "前馈 (gain=1)"
 
     lines = [
-        "# base_ff_hold A/B 验收报告",
+        "# idel_ff A/B 验收报告",
         "",
         "- baseline: `%s`" % baseline_path,
         "- feedforward: `%s`" % feedforward_path,
@@ -87,7 +87,7 @@ def compare(baseline_path, feedforward_path, output_path, threshold=0.5):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare base_ff_hold A/B summaries")
+    parser = argparse.ArgumentParser(description="Compare idel_ff A/B summaries")
     parser.add_argument("--baseline", required=True, help="gain=0 的 summary json")
     parser.add_argument("--feedforward", required=True, help="gain=1 的 summary json")
     parser.add_argument("--output", default="", help="Markdown 报告路径")

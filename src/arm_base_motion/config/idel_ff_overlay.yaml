@@ -1,14 +1,14 @@
-# base_ff_hold（基座运动前馈保持）叠加配置。
+# idel_ff（基座运动前馈保持）叠加配置。
 #
 # 用法：与 inertial_hold_overlay.yaml 同一套机制，由 launch 通过 ParameterFile
 # 叠加到 launch_pack/config/ros2_controller.yaml 之上（后一个覆盖前一个）。
 #
-# A/B 两轮只改 base_ff_gain（0 = 关闭，1 = 开启）；launch 会再生成一个只含
-# base_ff_gain 的小文件覆盖本文件，因此本文件里的值只是交互 demo 的默认值。
+# A/B 两轮只改 idel_ff_gain（0 = 关闭，1 = 开启）；launch 会再生成一个只含
+# idel_ff_gain 的小文件覆盖本文件，因此本文件里的值只是交互 demo 的默认值。
 
 arm_controller:
   ros__parameters:
-    # 上电先复位到折叠位形，再由 launch 的定时器切到 base_ff_hold。
+    # 上电先复位到折叠位形，再由 launch 的定时器切到 idel。
     exp_state: reset
     reset_joint_pos: [0.0, 0.0, 2.0, -1.0, 0.0, 0.0]
 
@@ -17,17 +17,17 @@ arm_controller:
     default_kp: [200.0, 200.0, 200.0, 10.0, 10.0, 1.0]
     default_kd: [8.0, 8.0, 8.0, 0.4, 0.2, 0.05]
 
-    # ---- base_ff_hold ----
+    # ---- idel_ff ----
     # 前馈总增益：0 = 关闭（A/B 基线），1 = 正常，负值 = 符号验证。
-    base_ff_gain: 1.0
+    idel_ff_gain: 1.0
     # 参与前馈/串联弹性的关节（1-based），必须与生成的柔性 MJCF 一致。
-    base_ff_joint_mask: [2, 3, 4]
+    idel_ff_joint_mask: [2, 3, 4]
     # 出口逐关节总力矩限幅 = 该比例 × URDF effort（50 N·m）。
-    base_ff_torque_limit: 1.0
+    idel_ff_torque_limit: 1.0
     # 前馈通道进入/退出的一阶斜坡时间常数（秒）。
-    base_ff_transition_ramp_s: 0.1
+    idel_ff_transition_ramp_s: 0.1
     # 声明的可补偿共振上限（Hz），只用于诊断/报告。
-    base_ff_max_resonance_hz: 30.0
+    idel_ff_max_resonance_hz: 30.0
 
     # 基座状态话题必须写绝对名：插件发布在 mujoco_ros2_control_node 的子命名空间下。
     base_motion_topic: /base_motion_state
@@ -40,7 +40,7 @@ mujoco_ros2_control_node:
       base_motion_plugin:
         type: arm_base_motion/BaseMotionPlugin
         body: base_link
-        # 基座状态：world 系位姿/速度/加速度，控制器 base_ff_hold 订阅。
+        # 基座状态：world 系位姿/速度/加速度，控制器 idel_ff 订阅。
         topic: /base_motion_state
         # 末端真值：ee_site 相对 base_link 的位姿，评测脚本用它算振荡。
         publish_tip: true
@@ -50,7 +50,7 @@ mujoco_ros2_control_node:
         # mocap 基座本身没有加速度状态，必须把 -m·a_com 的等效惯性载荷注入连杆，
         # 柔性关节才会被基座起停真正激励（否则连杆侧几乎不动，A/B 无从谈起）。
         inject_inertial_loads: true
-        # 给「控制器激活 → 复位 → 切 base_ff_hold → 锁存目标」留出时间。
+        # 给「控制器激活 → 复位 → 切 idel_ff → 锁存目标」留出时间。
         # 本机 headless 启动到控制器激活约 10 s（墙钟），复位 3 s；17 s 才开始动。
         start_delay: 17.0
         # 起停梯形：x/y 平移 + yaw 转向各一次往复，每次运动后停顿 3 s 观察余振。

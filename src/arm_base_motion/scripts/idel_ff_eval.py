@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""base_ff_hold 的 A/B 记录与扫频标定脚本。
+"""idel_ff 的 A/B 记录与扫频标定脚本。
 
 为什么不用控制器话题算误差：
   串联弹性把形变放在电机侧之后，控制器只测得到电机侧关节角；用它做正解看不到
@@ -13,8 +13,8 @@
              找共振峰并输出报告；无峰/多峰/越界时 verdict=FAIL。
 
 用法（通常由 launch 拉起，也可单独 ros2 run）：
-  ros2 run arm_base_motion base_ff_eval.py --mode ab --duration 26 \
-      --output-dir /tmp/base_ff_ab --run-id gain0
+  ros2 run arm_base_motion idel_ff_eval.py --mode ab --duration 26 \
+      --output-dir /tmp/idel_ff_ab --run-id gain0
 """
 
 import argparse
@@ -31,7 +31,7 @@ from rclpy.node import Node
 from rclpy.utilities import remove_ros_args
 
 from geometry_msgs.msg import PoseStamped
-from robot_msgs.msg import BaseFfHoldStatus, BaseMotionState
+from robot_msgs.msg import IdelStatus, BaseMotionState
 from sensor_msgs.msg import JointState
 
 
@@ -80,7 +80,7 @@ def quat_average(quats):
 
 class Evaluator(Node):
     def __init__(self, args):
-        super().__init__("base_ff_evaluator")
+        super().__init__("idel_ff_evaluator")
         self.args = args
         self.pre_motion = deque()  # (stamp_ns, position, quaternion)
         self.samples = []
@@ -95,7 +95,7 @@ class Evaluator(Node):
 
         self.create_subscription(PoseStamped, args.tip_topic, self.on_tip, 100)
         self.create_subscription(BaseMotionState, args.base_topic, self.on_base, 20)
-        self.create_subscription(BaseFfHoldStatus, args.status_topic, self.on_status, 20)
+        self.create_subscription(IdelStatus, args.status_topic, self.on_status, 20)
         self.create_subscription(JointState, args.elastic_topic, self.on_elastic, 20)
 
     def on_status(self, message):
@@ -292,7 +292,7 @@ class Evaluator(Node):
         axes[1].set_ylabel("orientation error [deg]")
         axes[1].set_xlabel("time since base motion start [s]")
         axes[1].grid(True)
-        figure.suptitle("base_ff_hold: tip error relative to base (MuJoCo truth)")
+        figure.suptitle("idel_ff: tip error relative to base (MuJoCo truth)")
         figure.tight_layout()
         path = stem + ".png"
         figure.savefig(path, dpi=140)
@@ -400,7 +400,7 @@ class Evaluator(Node):
             json.dump(result, handle, indent=2, ensure_ascii=False)
 
         lines = [
-            "# base_ff_hold 扫频标定报告",
+            "# idel_ff 扫频标定报告",
             "",
             "- run_id: `%s`" % self.args.run_id,
             "- chirp: %.2f → %.2f Hz，%.1f s" % (f0, f1, duration),
@@ -467,24 +467,24 @@ class Evaluator(Node):
         axes.set_ylabel("RMS(deflection) / RMS(a_base)")
         axes.grid(True)
         axes.legend()
-        axes.set_title("base_ff_hold swept-sine calibration (elastic joints)")
+        axes.set_title("idel_ff swept-sine calibration (elastic joints)")
         figure.tight_layout()
         figure.savefig(stem + "_calibration.png", dpi=140)
         print("png                : " + stem + "_calibration.png")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="base_ff_hold A/B + swept-sine evaluator")
+    parser = argparse.ArgumentParser(description="idel_ff A/B + swept-sine evaluator")
     parser.add_argument("--mode", choices=["ab", "calibrate"], default="ab")
     parser.add_argument("--tip-topic", default="/base_ff_tip_state")
     parser.add_argument("--base-topic", default="/base_motion_state")
-    parser.add_argument("--status-topic", default="/arm_controller/base_ff_hold_status")
+    parser.add_argument("--status-topic", default="/arm_controller/idel_status")
     parser.add_argument("--elastic-topic", default="/base_ff_elastic_joints")
     parser.add_argument("--duration", type=float, default=26.0, help="motion window seconds")
     parser.add_argument("--target-window", type=float, default=1.0, help="pre-motion target averaging window")
     parser.add_argument("--output-dir", default=".")
     parser.add_argument("--run-id", default="run")
-    parser.add_argument("--gain", type=float, default=None, help="本轮的 base_ff_gain（写入 summary）")
+    parser.add_argument("--gain", type=float, default=None, help="本轮的 idel_ff_gain（写入 summary）")
     parser.add_argument("--design-hz", type=float, default=8.0, help="串联弹性的设计频率（仅报告）")
     parser.add_argument("--chirp-start-hz", type=float, default=2.0)
     parser.add_argument("--chirp-end-hz", type=float, default=12.0)

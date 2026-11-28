@@ -12,7 +12,7 @@
 | 状态 | 语义 | 基座处理 |
 |---|---|---|
 | `inertial_hold` | 末端钉在 world | 位姿补偿 + 关节速度前馈，不做力矩前馈 |
-| `base_ff_hold` | 关节角相对车体保持 | 基座加速度 → 关节力矩前馈，不做位姿补偿 |
+| `idel`（基座前馈） | 关节角相对车体保持 | 基座加速度 → 关节力矩前馈，不做位姿补偿 |
 
 一旦进入 `joint_traj` / `cart_traj` 等运动态，两者都不生效。目标是「基座边移动、机械臂边抓取 world 系固定物体」的场景下，运动过程中末端目标点必须在 world 里保持不变——这既需要位姿层补偿（运动学），也需要力矩层前馈（动力学），且两者必须共用同一套参考。
 
@@ -41,7 +41,7 @@
 |---|---|---|---|
 | 基座系运动 | base_link | 现有 `cart_traj` / `joint_traj` | 跟随车体 |
 | world 锚定运动 | world（进入时冻结） | 本轮新增，仅 `cart_traj` | 世界中保持路径 |
-| 相对车体保持 | base_link | 现有 `base_ff_hold` | 跟随车体并抑制惯性扰动 |
+| 相对车体保持 | base_link | 现有 `idel` | 跟随车体并抑制惯性扰动 |
 
 `base_comp_enable=true` 时，`cart_traj` 从「基座系运动」切到「world 锚定运动」。**这是行为变更**，默认关闭，需要在新 launch 里显式打开。
 
@@ -130,13 +130,13 @@ residual = measured_torque − model_torque − base_ff_torque
 现在出口把快通道钉死在状态名上（`controller.cpp:1123-1125`），运动态写进去的力馈会被静默丢弃。改为通道枚举：
 
 ```cpp
-enum class BaseFfChannel { kNone, kHold, kMotion };
+enum class BaseFfChannel { kNone, kIdle, kMotion };
 // 由状态机在 enter/exit 时置位，控制器只读
 ```
 
-同时拆两条斜坡（`base_ff_ramped_hold_` / `base_ff_ramped_motion_`）：
+同时拆两条斜坡（`base_ff_ramped_idle_` / `base_ff_ramped_motion_`）：
 
-- hold 通道：`base_ff_transition_ramp_s`，默认 0.1 s，行为不变；
+- hold 通道：`idel_ff_transition_ramp_s`，默认 0.1 s，行为不变；
 - motion 通道：新增 `base_ff_motion_ramp_s`，**默认 0**（直通）。
 
 原因：现有斜坡是**无条件**施加的一阶滤波，tau≈33 ms 对应 4.8 Hz，在 4 Hz 闭环模态处已有 −40° 相移。运动态要真正覆盖 2–12 Hz 抖动，必须绕开它。
@@ -145,7 +145,7 @@ enum class BaseFfChannel { kNone, kHold, kMotion };
 
 ### 4.5 基座状态供给与失效
 
-抽一个 `BaseMotionProvider`，供 `inertial_hold` / `base_ff_hold` / 运动态共用，避免三套订阅与外推实现：
+抽一个 `BaseMotionProvider`，供 `inertial_hold` / `idel` / 运动态共用，避免三套订阅与外推实现：
 
 | 项 | hold 态 | 运动态 |
 |---|---|---|
@@ -202,7 +202,7 @@ geometry_msgs/Pose anchor_pose  # 控制器实际使用的 world 锚点（D21）
 
 验收脚本靠 `comp_active` 与 `world_hold_frozen` 判定样本有效性，不再依赖状态名。
 
-`base_ff_hold` 的诊断话题保持原样（`~/base_ff_hold_status`），两个话题的 `saturation_count` 共用同一组出口计数。
+`idel` 的诊断话题改为 `~/idel_status`（`~/idel_status`），两个话题的 `saturation_count` 共用同一组出口计数。
 
 ## 5. 任务层改造
 
@@ -218,7 +218,7 @@ geometry_msgs/Pose anchor_pose  # 控制器实际使用的 world 锚点（D21）
 
 ## 6. 实机
 
-`state_unavailable_on_real` 只拦截 `inertial_hold` / `base_ff_hold`（`controller.cpp:84-87`）。`cart_traj` 不能被拦截，只能降级：
+`state_unavailable_on_real` 只拦截 `inertial_hold`（`controller.cpp:84-87`）；`idel` 在 `real_mode` 下永久禁用基座前馈。`cart_traj` 不能被拦截，只能降级：
 
 - 启动后若 `/base_motion_state` 从未到达：打一条 INFO，`comp_active=false`、前馈恒零，运动照常；
 - 运行中若基座话题消失，按 4.5 处理（冻结 world 目标；无锚定时退化为基座系锁存）。
@@ -333,9 +333,9 @@ tools/ik_benchmark: p50/p99/max                                   (D16)
 - [ ] 1. `robot_msgs/CartTrajStatus.msg` 新增并编译通过
   - 判据：`colcon build --packages-select robot_msgs` 通过，`ros2 interface show robot_msgs/msg/CartTrajStatus` 字段与本 spec 4.7 一致
 - [ ] 2. `BaseFfChannel` 枚举 + 双 ramp + 参数管线
-  - 判据：`base_ff_hold` 的 A/B 结果与基线一致（复用 `run_base_ff_ab.py` 回归），`base_ff_motion_ramp_s` 可读且默认 0
+  - 判据：`idel_ff` 的 A/B 结果与基线一致（复用 `run_idel_ff_ab.py` 回归），`base_ff_motion_ramp_s` 可读且默认 0
 - [ ] 3. `BaseMotionProvider` 抽取
-  - 判据：`inertial_hold` / `base_ff_hold` 行为等价，`evaluate_inertial_hold.py` 指标不退化
+  - 判据：`inertial_hold` / `idel` 行为等价，`evaluate_inertial_hold.py` 指标不退化
 - [ ] 4. `cart_traj` 位姿补偿 + 补偿后 `task_vel/task_acc` 进 RNEA
   - 判据：基座静止时补偿为恒等变换（`comp_active=false` 或输出与关闭时逐位一致）；基座匀速平移时基座系目标速度 = −v_b
 - [ ] 5. `cart_traj` world 保持子相 + IK 迭代上限 + 冻结退化

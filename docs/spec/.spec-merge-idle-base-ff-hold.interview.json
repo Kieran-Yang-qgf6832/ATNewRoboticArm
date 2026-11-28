@@ -1,0 +1,398 @@
+{
+  "specName": "spec-merge-idle-base-ff-hold",
+  "timestamp": "2026-11-27",
+  "status": "completed",
+  "capturedAtCommit": "011d733",
+  "previewUrl": null,
+  "sourceIssue": null,
+  "feedbackRounds": [],
+  "coverageMap": {
+    "Problem": "done",
+    "Users": "done",
+    "Technical Approach": "done",
+    "Behavior & Degradation": "done",
+    "Config/API Compatibility": "done",
+    "Diagnostics": "done",
+    "Tasks & Tooling": "done",
+    "Risks & Tests": "done",
+    "Red Team": "done"
+  },
+  "baseline": {
+    "derivedFrom": "interview-me Phase 1 codebase analysis",
+    "capturedAtCommit": "011d733",
+    "claims": [
+      {
+        "area": "fsm",
+        "claim": "idel 与 base_ff_hold 都注册在 FSMArmControlFactory，idel 是初始态和失败回退态。",
+        "evidence": [
+          "src/arm_controller/arm/arm_fsm_factory.hpp:96-107"
+        ]
+      },
+      {
+        "area": "sharedBehavior",
+        "claim": "两者核心锁位控制律相同：锁存当前关节角、velocity=0、重力前馈、default kp/kd、ki=0。",
+        "evidence": [
+          "src/arm_controller/arm/arm_fsm.cpp:249-268",
+          "src/arm_controller/arm/arm_fsm.cpp:494-503",
+          "src/arm_controller/arm/arm_fsm.cpp:3759-3772"
+        ]
+      },
+      {
+        "area": "extraInBaseFfHold",
+        "claim": "base_ff_hold 独有基座状态、外推、world→base 加速度变换、base_motion_torque、gain/mask、kHold 快通道、base_ff_hold_status、real_mode 拒绝。",
+        "evidence": [
+          "src/arm_controller/arm/arm_fsm.cpp:3668-3728",
+          "src/arm_controller/arm/arm_fsm.cpp:3748-3777",
+          "src/arm_controller/arm/arm_fsm.cpp:3592-3595"
+        ]
+      },
+      {
+        "area": "callSites",
+        "claim": "直接切换 base_ff_hold 主要在 arm_base_motion launch；tasks 未直接引用该状态，但 stop/失败路径依赖 idel。",
+        "evidence": [
+          "src/arm_base_motion/launch/base_ff_sim.launch.py:152-159",
+          "src/arm_controller/arm/arm_fsm.cpp:1289-1294",
+          "src/arm_controller/arm/arm_fsm.cpp:2259-2263"
+        ]
+      },
+      {
+        "area": "tooling",
+        "claim": "A/B、标定、评测脚本和文档强依赖 base_ff_hold 状态名、参数名、诊断话题和消息名。",
+        "evidence": [
+          "src/arm_base_motion/scripts/base_ff_eval.py:34,481",
+          "src/arm_base_motion/scripts/run_base_ff_ab.py:24-39,84-91",
+          "src/robot_msgs/msg/BaseFfHoldStatus.msg",
+          "docs/execute/11-基座运动前馈.md"
+        ]
+      }
+    ]
+  },
+  "qaLog": [
+    {
+      "id": "Q1",
+      "area": "Behavior & Degradation",
+      "question": "融合后，idel 里的基座加速度前馈应该在什么条件下启用？",
+      "answer": "基座状态可用即启用；静止时加速度为 0 自然等同纯重力锁位，无源/超时静默关闭前馈并保留重力锁位。",
+      "decisionId": "D1"
+    },
+    {
+      "id": "Q2",
+      "area": "Config/API Compatibility",
+      "question": "删除独立 FSM 状态后，旧的 exp_state=base_ff_hold 和 base_ff_* 参数是否要保留兼容层？",
+      "answer": "完全硬删除；状态名、参数名、话题/消息和 launch/脚本/文档全部迁移。",
+      "decisionId": "D2"
+    },
+    {
+      "id": "Q3",
+      "area": "Diagnostics",
+      "question": "硬删除旧接口后，融合进 idel 的基座前馈参数和诊断应该迁移成什么形态？",
+      "answer": "新建 idel_ff_* 参数与 IdelStatus.msg / ~/idel_status，删除 BaseFfHoldStatus.msg。",
+      "decisionId": "D3"
+    },
+    {
+      "id": "Q4",
+      "area": "Tasks & Tooling",
+      "question": "旧 A/B、标定、评测工具和文档产物要如何迁移？",
+      "answer": "全面重命名为 idel_ff_*；launch 内切 exp_state=idel；历史报告归档 legacy/base_ff_hold。",
+      "decisionId": "D4"
+    },
+    {
+      "id": "Q5",
+      "area": "Technical Approach",
+      "question": "融合后，idel 的一次性力矩脉冲自检与基座前馈如何共存？",
+      "answer": "允许叠加但在日志/诊断标明；由操作者选择静止基座做符号自检。",
+      "decisionId": "D5"
+    },
+    {
+      "id": "Q6",
+      "area": "Technical Approach",
+      "question": "内部前馈通道枚举 BaseFfChannel::kHold 是否也要硬改名？",
+      "answer": "改为 kNone/kIdle/kMotion；CartTrajStatus 注释同步为 0 无 / 1 idle / 2 motion。",
+      "decisionId": "D6"
+    },
+    {
+      "id": "Q7",
+      "area": "Config/API Compatibility",
+      "question": "idel_ff_* 参数集合最终保留哪些？",
+      "answer": "保留全套并只改前缀，包括 idel_ff_max_resonance_hz。",
+      "decisionId": "D7"
+    },
+    {
+      "id": "Q8",
+      "area": "Risks & Tests",
+      "question": "这次融合的验收门禁怎么定？",
+      "answer": "双重回归：无基座源时 idel 与旧纯重力锁位一致；新 idel_ff A/B 四项 ≥50% 改善；无旧名残留。",
+      "decisionId": "D8"
+    },
+    {
+      "id": "R1",
+      "area": "Failure Modes",
+      "question": "从故障/冻结/stop 切回 idel 后，idel 的基座 FF 应该怎么恢复？",
+      "answer": "进入 idel 时先清 FF 通道并做一拍纯重力保持；连续 N 拍基座状态有效且加速度低于阈值后才重新启用。",
+      "decisionId": "D9"
+    },
+    {
+      "id": "R2",
+      "area": "Data Integrity",
+      "question": "idel 切往其它状态时，FF 三件套的清零责任怎么定？",
+      "answer": "双保险：IDELState::exit 显式清三件套；控制器出口按当前状态 gate 通道并检测不一致。",
+      "decisionId": "D10"
+    },
+    {
+      "id": "R3",
+      "area": "Failure Modes",
+      "question": "对遗留 exp_state=base_ff_hold 应如何安全处理？",
+      "answer": "参数回调和初始参数做已注册状态白名单校验；未知值拒绝并回退 idel + WARN，避免 Fatal。",
+      "decisionId": "D11"
+    },
+    {
+      "id": "R4",
+      "area": "Contradictory Decisions",
+      "question": "融合后 idel_ff 在 real_mode 下如何门控？",
+      "answer": "real_mode 下永久禁用，无论是否有基座状态；实机 idel 只做重力锁位。",
+      "decisionId": "D12"
+    },
+    {
+      "id": "R5",
+      "area": "Contradictory Decisions",
+      "question": "test_torque 符号自检到底验证哪个对象？",
+      "answer": "只验证 test_torque 单独符号；基座 FF 仅作背景诊断，不参与判据。",
+      "decisionId": "D13"
+    },
+    {
+      "id": "R6",
+      "area": "Wildcard",
+      "question": "test_torque 短脉冲被 torque_slew_rate 削减的问题怎么处理？",
+      "answer": "idel 加入 state_owns_torque_feedforward 豁免；基座 FF 仍走独立快通道。",
+      "decisionId": "D14"
+    },
+    {
+      "id": "R7",
+      "area": "Operational Concerns",
+      "question": "无基座源/断流时 idel 的日志策略怎么定？",
+      "answer": "区分从未配置/从未收到与曾收到后断流；前者启动一条 INFO 后静默，后者低频 WARN/ERROR。",
+      "decisionId": "D15"
+    },
+    {
+      "id": "R8",
+      "area": "Dependency Risks",
+      "question": "IdelStatus.msg 字段名和 A/B 脚本怎么对齐？",
+      "answer": "消息类型/话题改名，字段沿用旧 BaseFfHoldStatus 字段名，保留线/角加速度两个模长字段。",
+      "decisionId": "D16"
+    },
+    {
+      "id": "R9",
+      "area": "Minor Findings",
+      "question": "剩余 4 个 minor 红队发现是否批量接受并记录为已知未解决？",
+      "answer": "全部接受并记录；本轮不增加短路、兼容话题或 test_torque 诊断字段。",
+      "decisionId": "D17"
+    },
+    {
+      "id": "G1",
+      "area": "Scope",
+      "question": "是否全量实现规格 1-9？",
+      "answer": "全量实现代码、消息、工具链、文档和验收。",
+      "decisionId": "D18"
+    },
+    {
+      "id": "G2",
+      "area": "Baseline",
+      "question": "在哪个工作区实现？",
+      "answer": "直接在当前工作区实现，不提交、stash 或新建 worktree。",
+      "decisionId": "D19"
+    },
+    {
+      "id": "G3",
+      "area": "Behavior & Degradation",
+      "question": "重启用门禁是否区分入口？",
+      "answer": "正常入口只看 N 拍有效样本；安全回退额外要求低加速度。",
+      "decisionId": "D20"
+    },
+    {
+      "id": "G4",
+      "area": "Technical Approach",
+      "question": "如何识别安全回退入口？",
+      "answer": "工厂新增一次性 pending_safe_idel_entry，由 apply_safe_hold_and_idel 置位、IDELState::enter 消费。",
+      "decisionId": "D21"
+    },
+    {
+      "id": "G5",
+      "area": "Technical Approach",
+      "question": "N 与低加速度阈值取什么值？",
+      "answer": "内部常量 N=3、线/角加速度阈值 0.05，不新增 ROS 参数。",
+      "decisionId": "D22"
+    },
+    {
+      "id": "G6",
+      "area": "Technical Approach",
+      "question": "用户主动 stop 是否算安全回退？",
+      "answer": "不算；正常 stop 不设置 pending_safe_idel_entry。",
+      "decisionId": "D23"
+    },
+    {
+      "id": "G7",
+      "area": "Config/API Compatibility",
+      "question": "命名扫描是否保留 base_ff_gain 字段例外？",
+      "answer": "保留 IdelStatus.base_ff_gain 字段例外；禁止参数/状态/话题/消息类型旧名。",
+      "decisionId": "D24"
+    },
+    {
+      "id": "G8",
+      "area": "Config/API Compatibility",
+      "question": "运行时未知 exp_state 的失败语义？",
+      "answer": "返回 result.successful=false + reason，同时内部回退 idel + WARN；启动未知值 WARN 后设为 idel。",
+      "decisionId": "D25"
+    },
+    {
+      "id": "G9",
+      "area": "Technical Approach",
+      "question": "控制器出口 gate 行为？",
+      "answer": "idel 只认 kIdle，运动态只认 kMotion，非法组合清三件套并 WARN。",
+      "decisionId": "D26"
+    },
+    {
+      "id": "G10",
+      "area": "Documentation",
+      "question": "是否先回填规格再改代码？",
+      "answer": "先回填 Markdown 和 interview JSON。",
+      "decisionId": "D27"
+    },
+    {
+      "id": "G11",
+      "area": "Diagnostics",
+      "question": "仿真真值话题是否改名？",
+      "answer": "保留 /base_ff_tip_state 和 /base_ff_elastic_joints。",
+      "decisionId": "D28"
+    },
+    {
+      "id": "G12",
+      "area": "Risks & Tests",
+      "question": "验收执行深度？",
+      "answer": "实际执行构建、命名扫描、无源回归和 headless A/B；失败则报告阻塞。",
+      "decisionId": "D29"
+    },
+    {
+      "id": "G13",
+      "area": "Documentation",
+      "question": "活跃文档范围？",
+      "answer": "同步 execute/11、execute/12、spec-base-motion-feedforward；ADR/bug/legacy 保留。",
+      "decisionId": "D30"
+    },
+    {
+      "id": "G14",
+      "area": "Config/API Compatibility",
+      "question": "基座样本参数是否沿用？",
+      "answer": "沿用 base_motion_topic、base_state_timeout、inertial_hold_max_extrapolation。",
+      "decisionId": "D31"
+    },
+    {
+      "id": "G15",
+      "area": "Config/API Compatibility",
+      "question": "命名扫描例外如何定义？",
+      "answer": "精确匹配旧 hold 参数/状态/话题/消息类型，豁免 base_ff_motion_*、真值话题和 IdelStatus.base_ff_gain 字段。",
+      "decisionId": "D32"
+    },
+    {
+      "id": "G16",
+      "area": "Implementation Order",
+      "question": "实施顺序？",
+      "answer": "消息 → 控制器/参数/通道 → FSM → launch/config/scripts → 文档，最后统一构建。",
+      "decisionId": "D33"
+    }
+  ],
+  "driftLedger": [],
+  "redTeamStatus": "completed",
+  "redTeamFindings": [
+    {
+      "dimension": "Failure Modes",
+      "severity": "critical",
+      "title": "idel 作为故障安全落点会重新注入基座 FF",
+      "resolution": "resolved",
+      "decisionId": "D9"
+    },
+    {
+      "dimension": "Data Integrity",
+      "severity": "critical",
+      "title": "IDELState::exit 不清理 FF 三件套",
+      "resolution": "resolved",
+      "decisionId": "D10"
+    },
+    {
+      "dimension": "Failure Modes",
+      "severity": "major",
+      "title": "遗留 exp_state=base_ff_hold 会触发 Fatal 停链",
+      "resolution": "resolved",
+      "decisionId": "D11"
+    },
+    {
+      "dimension": "Contradictory Decisions",
+      "severity": "major",
+      "title": "D1 与 real_mode 硬门控冲突",
+      "resolution": "resolved",
+      "decisionId": "D12"
+    },
+    {
+      "dimension": "Contradictory Decisions",
+      "severity": "major",
+      "title": "静止基座符号自检无法验证 FF 叠加",
+      "resolution": "resolved",
+      "decisionId": "D13"
+    },
+    {
+      "dimension": "Operational Concerns",
+      "severity": "major",
+      "title": "无基座源正常基线持续 ERROR",
+      "resolution": "resolved",
+      "decisionId": "D15"
+    },
+    {
+      "dimension": "Dependency Risks",
+      "severity": "major",
+      "title": "IdelStatus 字段与 A/B 脚本不一致",
+      "resolution": "resolved",
+      "decisionId": "D16"
+    },
+    {
+      "dimension": "Wildcard",
+      "severity": "major",
+      "title": "test_torque 短脉冲被 slew 削减",
+      "resolution": "resolved",
+      "decisionId": "D14"
+    },
+    {
+      "dimension": "Security Gaps",
+      "severity": "minor",
+      "title": "passed",
+      "resolution": "passed",
+      "decisionId": null
+    },
+    {
+      "dimension": "Scaling Cliffs",
+      "severity": "minor",
+      "title": "idel 常驻 RNEA/诊断开销",
+      "resolution": "accepted",
+      "decisionId": "D17"
+    },
+    {
+      "dimension": "Operational Concerns",
+      "severity": "minor",
+      "title": "历史 rosbag/外部监控不兼容",
+      "resolution": "accepted",
+      "decisionId": "D17"
+    },
+    {
+      "dimension": "Data Integrity",
+      "severity": "minor",
+      "title": "IdelStatus 未记录 test_torque 分量",
+      "resolution": "accepted",
+      "decisionId": "D17"
+    },
+    {
+      "dimension": "Dependency Risks",
+      "severity": "minor",
+      "title": "文件重命名需同步 CMake/launch/ros2 run",
+      "resolution": "accepted",
+      "decisionId": "D17"
+    }
+  ]
+}

@@ -208,7 +208,7 @@ private:
      * 由控制器统一计算而不是让每个状态各写一份：`joint_traj` / `cart_traj` /
      * `servo` / `admittance` 都能自动获得，新增状态只要加进白名单。
      * 结果写进工厂的独立通道 `base_ff_torque_` 并置 `base_ff_channel_ = kMotion`；
-     * 基座状态不可用时清零并置 `kNone`（不会覆盖 `base_ff_hold` 的 `kHold`）。
+     * 基座状态不可用时清零并置 `kNone`（不会覆盖 `idel` 的 `kIdle`）。
      *
      * @note 只写独立通道，`command_.torque`（慢通道）保持不变。
      */
@@ -313,14 +313,14 @@ private:
     std::vector<double> last_effort_;
 
     /**
-     * @brief base_ff_hold 的出口限幅比例（相对 URDF effort）
+     * @brief idel 基座前馈的出口限幅比例（相对 URDF effort）
      *
-     * 来自 controller YAML 的 @c base_ff_torque_limit，构造阶段夹到 [0, 1]。
+     * 来自 controller YAML 的 @c idel_ff_torque_limit，构造阶段夹到 [0, 1]。
      * 出口对「重力/轨迹前馈 + 基座加速度前馈」逐关节 clamp，并累计饱和拍数。
      */
     double base_ff_torque_limit_{1.0};
     /**
-     * @brief 基座前馈通道的一阶斜坡时间常数（秒），来自 @c base_ff_transition_ramp_s
+     * @brief 基座前馈通道的一阶斜坡时间常数（秒），来自 @c idel_ff_transition_ramp_s
      * @note 实际滤波系数 alpha = 1 - exp(-dt / (tau/3))，3τ 约等于参数值；0 = 直接跟随。
      */
     double base_ff_transition_ramp_s_{0.1};
@@ -330,10 +330,10 @@ private:
     /**
      * @brief 运动态（joint_traj / cart_traj / servo / admittance）的基座加速度前馈
      *
-     * 与 base_ff_hold 分开一条通道：
-     * - 开关、增益、掩码各自独立：hold 的 1.5 / [2,3,4] 是折叠位形下的经验值，
+     * 与 idel 基座前馈分开一条通道：
+     * - 开关、增益、掩码各自独立：idel 的 1.5 / [2,3,4] 是折叠位形下的经验值，
      *   轨迹态位形大范围变化，直接复用没有依据；
-     * - 斜坡时间常数独立：hold 需要进出平滑（0.1 s），运动态要覆盖 2–12 Hz 抖动，
+     * - 斜坡时间常数独立：idel 需要进出平滑（0.1 s），运动态要覆盖 2–12 Hz 抖动，
      *   必须直通（默认 0），否则一阶滤波在 4 Hz 模态处会带来约 −40° 相移。
      */
     bool base_ff_motion_enable_{false};
@@ -344,7 +344,7 @@ private:
     std::vector<double> base_ff_motion_ramped_;
     /// 运动态前馈输出缓冲（实时线程复用，避免每拍分配）
     std::vector<double> base_ff_motion_torque_;
-    /// 基座状态超时（ns），与 base_ff_hold 共用 base_state_timeout
+    /// 基座状态超时（ns），与 idel 基座前馈共用 base_state_timeout
     int64_t base_state_timeout_ns_{100'000'000};
     /// 运动态外推上限（ns），参数 base_comp_extrapolation_s
     int64_t base_comp_extrapolation_ns_{5'000'000};
@@ -354,7 +354,7 @@ private:
     /// 运动态前馈用的最近一帧基座样本（锁竞争时沿用）
     arm_controller::BaseMotionSample last_base_;
 
-    /// 逐关节出口力矩上限（on_configure 由 URDF effort × base_ff_torque_limit 得到）
+    /// 逐关节出口力矩上限（on_configure 由 URDF effort × idel_ff_torque_limit 得到）
     std::vector<double> effort_limit_;
     /// 状态机实际状态名的话题发布器（~/state，transient_local）
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_pub_;

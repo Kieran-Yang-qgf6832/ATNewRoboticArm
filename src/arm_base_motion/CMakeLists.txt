@@ -62,9 +62,9 @@ install(DIRECTORY launch config
 install(PROGRAMS
   scripts/generate_float_mjcf.py
   scripts/evaluate_inertial_hold.py
-  scripts/base_ff_eval.py
-  scripts/compare_base_ff_ab.py
-  scripts/run_base_ff_ab.py
+  scripts/idel_ff_eval.py
+  scripts/compare_idel_ff_ab.py
+  scripts/run_idel_ff_ab.py
   scripts/base_comp_smoke.py
   scripts/run_base_comp_ab.py
   DESTINATION lib/${PROJECT_NAME}

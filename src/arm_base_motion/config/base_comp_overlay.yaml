@@ -1,6 +1,6 @@
 # 运动态基座前馈 + world 系目标保持（cart_traj 位姿补偿）的叠加配置。
 #
-# 用法与 base_ff_overlay.yaml 完全一致：launch 通过 ParameterFile 叠加到
+# 用法与 idel_ff_overlay.yaml 完全一致：launch 通过 ParameterFile 叠加到
 # launch_pack/config/ros2_controller.yaml 之上（后一个覆盖前一个）。
 #
 # 两个开关在主配置里默认都是 false，本文件把它们打开。所有参数都是构造期读取，
@@ -34,9 +34,9 @@ arm_controller:
 
     # ---- 运动态基座加速度力矩前馈 ----
     # 覆盖 joint_traj / cart_traj / servo / admittance（多路点落在这两个状态内部）。
-    # base_ff_hold 走自己的通道与参数，不受影响。
+    # idel_ff 走自己的通道与参数，不受影响。
     base_ff_motion_enable: true
-    # 与 base_ff_hold 的 1.5 / [2,3,4] **解耦**：轨迹态经过的位形与折叠保持位形完全不同，
+    # 与 idel_ff 的 1.5 / [2,3,4] **解耦**：轨迹态经过的位形与折叠保持位形完全不同，
     # 那套值是折叠位形下标定的经验值。从 1.0 起步，按 A/B 再调。
     base_ff_motion_gain: 1.0
     # 不写 base_ff_motion_mask 即「全部关节参与」。写成 1-based 数组时只有列出的关节出力。
@@ -44,7 +44,7 @@ arm_controller:
     # 2–12 Hz 的抖动补偿会被削成反相激励，因此不要沿用 hold 的 0.1 s。
     base_ff_motion_ramp_s: 0.0
     # 出口逐关节总力矩限幅 = 该比例 × URDF effort；与 hold 共用。
-    base_ff_torque_limit: 1.0
+    idel_ff_torque_limit: 1.0
 
     # 基座状态话题必须写绝对名：插件发布在 mujoco_ros2_control_node 的子命名空间下。
     base_motion_topic: /base_motion_state
