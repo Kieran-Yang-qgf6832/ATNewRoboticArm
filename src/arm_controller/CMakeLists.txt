@@ -56,6 +56,8 @@ if(BUILD_TESTING)
   # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+  add_test(NAME waypoint_planner_test COMMAND waypoint_planner_test)
+  add_test(NAME base_compensator_test COMMAND base_compensator_test)
 endif()
 
 pluginlib_export_plugin_description_file(controller_interface arm_ctrl_plugin.xml)
