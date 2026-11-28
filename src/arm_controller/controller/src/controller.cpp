@@ -52,6 +52,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <limits>
 #include <string>
@@ -487,19 +488,33 @@ controller_interface::CallbackReturn ArmController::on_init() {
      * @return rcl_interfaces::msg::SetParametersResult 校验结果；
      *         当存在非法值时 @c successful 置为 @c false 并通过 @c reason 说明原因。
      *
-     * @note 本回调只做基本合法性检查，不会修改除 @c exp_state 以外的运行态数据；
-     *       一旦返回失败，整批参数更新都会被参数服务拒绝。
+     * @note 本回调先校验整批参数、再写入运行态；只有整批通过才提交延迟写入，
+     *       未知状态名的 idel 安全回退除外（该回退属于故障保护，必须立即生效）。
      * @warning 回调运行于参数服务线程，不应执行耗时或阻塞操作。
      * @see ArmController::on_init
      */
     param_cb_ = node->add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter>& params) {
         rcl_interfaces::msg::SetParametersResult result;
         result.successful = true;
-        // 逐项校验，任一参数不合法即整体拒绝。
+        // 校验阶段只记录待写入值，整批通过后再一次性提交，避免被拒批次留下副作用。
+        struct PendingWrites {
+            bool exp_state = false;
+            std::string exp_state_name;
+            bool idel_fallback = false;
+            bool torque_slew_rate = false;
+            double torque_slew_rate_value = 0.0;
+            bool test_torque_joint = false;
+            int test_torque_joint_value = 0;
+            std::int64_t test_torque_armed_ns = 0;
+            bool test_torque_value = false;
+            double test_torque_value_value = 0.0;
+            bool test_torque_duration = false;
+            double test_torque_duration_value = 0.0;
+        } pending;
         for (const auto& param : params) {
             auto name = param.get_name();
             if (name == "exp_state") {
-                // 期望状态名允许热更新，直接写入状态机工厂，由各状态的 check_switch() 消费。
+                // 期望状态名允许热更新，但先记录待写入值，由各状态的 check_switch() 在提交后消费。
                 const std::string requested = param.as_string();
                 if (real_mode_ && state_unavailable_on_real(requested)) {
                     // 物理上不成立的状态：拒绝而不是"进去但行为不对"。
@@ -516,12 +531,14 @@ controller_interface::CallbackReturn ArmController::on_init() {
                     RCLCPP_WARN(get_node()->get_logger(),
                                 "exp_state=%s is not registered; rejecting the update and falling back to idel",
                                 requested.c_str());
+                    // 安全回退必须立即生效，不受整批拒绝影响。
                     if (fsm_factory != nullptr) {
-                        fsm_factory->exp_state_name = "idel";
+                        pending.idel_fallback = true;
                     }
                     return result;
                 }
-                fsm_factory->exp_state_name = requested;
+                pending.exp_state      = true;
+                pending.exp_state_name = requested;
             } else if (name == "joints" || name == "command_interface_prefix" || name == "task_dim" || name == "real_mode"
                        || name == "allow_constrained_traj" || name == "idel_ff_gain" || name == "idel_ff_joint_mask"
                        || name == "idel_ff_torque_limit" || name == "idel_ff_transition_ramp_s"
@@ -601,7 +618,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
                     result.reason     = "torque_slew_rate must be non-negative (0 disables the limiter)";
                     return result;
                 }
-                torque_slew_rate_ = rate;
+                pending.torque_slew_rate       = true;
+                pending.torque_slew_rate_value = rate;
             } else if (name == "test_torque_joint") {
                 // O21：一次性力矩脉冲自检的目标关节。0 = 关闭；1..N = 第几个关节。
                 // 写入即「上膛」：armed_ns 记下本次写入时刻，idel 的 run() 若在 30 s 内
@@ -612,10 +630,10 @@ controller_interface::CallbackReturn ArmController::on_init() {
                     result.reason     = "test_torque_joint must be within [0, joints size]";
                     return result;
                 }
-                // 先写关节号再写时间戳：实时线程看到 joint > 0 时会同时读到时间戳。
-                fsm_factory->test_torque.armed_ns.store(joint > 0 ? get_node()->now().nanoseconds() : 0,
-                                                        std::memory_order_relaxed);
-                fsm_factory->test_torque.joint.store(joint, std::memory_order_relaxed);
+                // 先记录关节号再记录时间戳，提交时保持同一顺序。
+                pending.test_torque_joint       = true;
+                pending.test_torque_joint_value = joint;
+                pending.test_torque_armed_ns    = joint > 0 ? get_node()->now().nanoseconds() : 0;
             } else if (name == "test_torque_value") {
                 // 与 arm_fsm.cpp 的 kMaxTestTorque 一致：直接给臂下力的通道不接受大值。
                 const double value = param.as_double();
@@ -624,7 +642,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
                     result.reason     = "test_torque_value must be finite and |value| <= 5 N·m";
                     return result;
                 }
-                fsm_factory->test_torque.value.store(value, std::memory_order_relaxed);
+                pending.test_torque_value       = true;
+                pending.test_torque_value_value = value;
             } else if (name == "test_torque_duration") {
                 // 与 arm_fsm.cpp 的 kMaxTestPulseDuration 一致：不接受「忘了停」的长脉冲。
                 const double duration = param.as_double();
@@ -633,7 +652,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
                     result.reason     = "test_torque_duration must be within [0, 0.5] s";
                     return result;
                 }
-                fsm_factory->test_torque.duration.store(duration, std::memory_order_relaxed);
+                pending.test_torque_duration       = true;
+                pending.test_torque_duration_value = duration;
             } else if (name == "reset_duration") {
                 // 复位持续时间必须为正。
                 if (param.as_double() <= 0.0) {
@@ -726,6 +746,34 @@ controller_interface::CallbackReturn ArmController::on_init() {
                 }
             } else {
                 // 其余参数不在此处校验。
+            }
+        }
+        // 未知状态名的安全回退必须立即生效；其余写入只在整批校验通过时提交。
+        if (pending.idel_fallback && fsm_factory != nullptr) {
+            fsm_factory->exp_state_name = "idel";
+        }
+        if (result.successful) {
+            if (pending.exp_state && fsm_factory != nullptr) {
+                fsm_factory->exp_state_name = pending.exp_state_name;
+            }
+            if (pending.torque_slew_rate) {
+                torque_slew_rate_ = pending.torque_slew_rate_value;
+            }
+            if (fsm_factory != nullptr) {
+                if (pending.test_torque_joint) {
+                    fsm_factory->test_torque.armed_ns.store(pending.test_torque_armed_ns,
+                                                            std::memory_order_relaxed);
+                    fsm_factory->test_torque.joint.store(pending.test_torque_joint_value,
+                                                         std::memory_order_relaxed);
+                }
+                if (pending.test_torque_value) {
+                    fsm_factory->test_torque.value.store(pending.test_torque_value_value,
+                                                         std::memory_order_relaxed);
+                }
+                if (pending.test_torque_duration) {
+                    fsm_factory->test_torque.duration.store(pending.test_torque_duration_value,
+                                                            std::memory_order_relaxed);
+                }
             }
         }
         return result;
