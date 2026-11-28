@@ -18,6 +18,7 @@
 from pathlib import Path
 
 import yaml
+from robot_contracts import PARAMS, TOPICS
 from ament_index_python.packages import get_package_prefix
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
@@ -73,7 +74,7 @@ def _make_nodes(context):
 
     translation, rotation, parameters = _load_calibration(resolved)
     parent = (values.get('base_frame') or parameters.get('robot_base_frame')
-              or 'base_link')
+              or PARAMS['base_frame'])
     child = (values.get('camera_frame') or parameters.get('tracking_base_frame')
              or 'camera_link')
     calibration_type = parameters.get('calibration_type') or '?'

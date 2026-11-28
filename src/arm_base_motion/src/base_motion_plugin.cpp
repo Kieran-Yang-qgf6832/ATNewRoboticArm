@@ -193,7 +193,7 @@ bool BaseMotionPlugin::init(rclcpp::Node::SharedPtr node, const mjModel* model, 
         }
     }
 
-    const std::string topic = declare_or_get<std::string>(node_, "topic", "base_motion_state");
+    const std::string topic = declare_or_get<std::string>(node_, "topic", robot_msgs::contracts::kBaseMotionStateTopic);
     publisher_ = std::make_unique<realtime_tools::RealtimePublisher<robot_msgs::msg::BaseMotionState>>(
         node_->create_publisher<robot_msgs::msg::BaseMotionState>(topic, rclcpp::QoS(rclcpp::KeepLast(5))));
 
@@ -201,7 +201,7 @@ bool BaseMotionPlugin::init(rclcpp::Node::SharedPtr node, const mjModel* model, 
     publish_tip_      = declare_or_get<bool>(node_, "publish_tip", true);
     tip_topic_        = declare_or_get<std::string>(node_, "tip_topic", "/base_ff_tip_state");
     tip_site_name_    = declare_or_get<std::string>(node_, "tip_site", "ee_site");
-    base_body_name_   = declare_or_get<std::string>(node_, "base_body", "base_link");
+    base_body_name_   = declare_or_get<std::string>(node_, "base_body", robot_msgs::contracts::kBaseFrame);
     if (publish_tip_) {
         tip_site_id_ = mj_name2id(model_, mjOBJ_SITE, tip_site_name_.c_str());
         if (tip_site_id_ < 0) {

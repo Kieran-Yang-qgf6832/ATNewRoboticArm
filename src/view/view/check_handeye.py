@@ -25,6 +25,7 @@ from geometry_msgs.msg import TransformStamped
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from robot_contracts import PARAMS, TOPICS
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 
@@ -70,7 +71,7 @@ class HandeyeVerifier(Node):
 
     def __init__(self):
         super().__init__('handeye_verifier')
-        self.declare_parameter('base_frame', 'base_link')
+        self.declare_parameter('base_frame', PARAMS['base_frame'])
         self.declare_parameter('marker_frame', 'calib_board')
         self.declare_parameter('gap_s', 1.0)
         self.declare_parameter('groups', 5)

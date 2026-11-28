@@ -32,6 +32,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/admittance_cmd.hpp>
 #include <robot_msgs/msg/cart_traj_cmd.hpp>
 #include <robot_msgs/msg/cart_traj_status.hpp>
@@ -51,16 +52,16 @@ public:
      * @brief 上下文配置
      */
     struct Options {
-        std::string controller_node{"arm_controller"}; ///< 控制器节点名，用于拼接参数服务名
+        std::string controller_node{robot_msgs::contracts::kControllerNodeName}; ///< 控制器节点名，用于拼接参数服务名
         std::vector<std::string> joints{                 ///< 关节顺序，需与 ros2_controller.yaml 一致
             "joint1", "joint2", "joint3", "joint4", "joint5", "joint6"};
-        std::string cart_traj_topic{"arm_cart_traj"};     ///< 笛卡尔轨迹话题
-        std::string joint_traj_topic{"arm_joint_traj"};   ///< 关节轨迹话题
+        std::string cart_traj_topic{robot_msgs::contracts::kArmCartTrajTopic};     ///< 笛卡尔轨迹话题
+        std::string joint_traj_topic{robot_msgs::contracts::kArmJointTrajTopic};   ///< 关节轨迹话题
         std::string admittance_topic{"arm_admittance"};   ///< 导纳期望轨迹话题
-        std::string base_frame{"base_link"};              ///< 末端位姿参考系
+        std::string base_frame{robot_msgs::contracts::kBaseFrame};                 ///< 末端位姿参考系
         std::string world_frame{"world"};                 ///< world 参考系（位姿补偿开启时的验收参考）
-        std::string ee_frame{"link6"};                    ///< 末端执行器坐标系
-        std::string target_face_topic{"target_face"};     ///< 视觉目标面消息（TargetFace）
+        std::string ee_frame{robot_msgs::contracts::kEndEffectorFrame};            ///< 末端执行器坐标系
+        std::string target_face_topic{robot_msgs::contracts::kTargetFaceTopic};    ///< 视觉目标面消息（TargetFace）
         double controller_idle_timeout{0.5};              ///< 切入新任务前等待控制器进入 idel 的最长时间（秒）
     };
 

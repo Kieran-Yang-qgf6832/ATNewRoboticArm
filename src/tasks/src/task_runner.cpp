@@ -43,6 +43,7 @@
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <robot_msgs/contracts.hpp>
 #include <std_msgs/msg/string.hpp>
 
 #include "task_context.hpp"
@@ -107,14 +108,14 @@ class TaskRunner : public rclcpp::Node {
 public:
     TaskRunner()
         : rclcpp::Node("task_runner") {
-        controller_node_         = declare_parameter<std::string>("controller_node", "arm_controller");
+        controller_node_         = declare_parameter<std::string>("controller_node", robot_msgs::contracts::kControllerNodeName);
         joints_                  = declare_parameter<std::vector<std::string>>("joints", kDefaultJoints);
-        cart_traj_topic_         = declare_parameter<std::string>("cart_traj_topic", "arm_cart_traj");
-        joint_traj_topic_        = declare_parameter<std::string>("joint_traj_topic", "arm_joint_traj");
+        cart_traj_topic_         = declare_parameter<std::string>("cart_traj_topic", robot_msgs::contracts::kArmCartTrajTopic);
+        joint_traj_topic_        = declare_parameter<std::string>("joint_traj_topic", robot_msgs::contracts::kArmJointTrajTopic);
         admittance_topic_        = declare_parameter<std::string>("admittance_topic", "arm_admittance");
-        base_frame_              = declare_parameter<std::string>("base_frame", "base_link");
-        ee_frame_                = declare_parameter<std::string>("ee_frame", "link6");
-        target_face_topic_       = declare_parameter<std::string>("target_face_topic", "target_face");
+        base_frame_              = declare_parameter<std::string>("base_frame", robot_msgs::contracts::kBaseFrame);
+        ee_frame_                = declare_parameter<std::string>("ee_frame", robot_msgs::contracts::kEndEffectorFrame);
+        target_face_topic_       = declare_parameter<std::string>("target_face_topic", robot_msgs::contracts::kTargetFaceTopic);
         tasks_config_            = declare_parameter<std::string>("tasks_config", default_tasks_config());
         task_sequence_           = declare_parameter<std::string>("task_sequence", "");
         startup_timeout_         = declare_parameter<double>("startup_timeout", 10.0);

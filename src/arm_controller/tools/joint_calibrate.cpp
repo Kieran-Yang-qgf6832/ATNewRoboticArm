@@ -27,6 +27,7 @@
  * - 本工具不安装（与 fk_dump / ik_solve 一样留在 build/arm_controller/ 下）。
  */
 
+#include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/joint_traj_cmd.hpp>
 #include <robot_msgs/msg/vector.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -72,7 +73,7 @@ int main(int argc, char** argv) {
     const double duration  = node->declare_parameter<double>("duration", 2.0);    // s
     const double dwell     = node->declare_parameter<double>("dwell", 1.0);       // s
     const int steps        = node->declare_parameter<int>("steps", 1);            // 连续走几步
-    const std::string ctrl = node->declare_parameter<std::string>("controller", "arm_controller");
+    const std::string ctrl = node->declare_parameter<std::string>("controller", robot_msgs::contracts::kControllerNodeName);
     // 只打印标定片段，不切换状态、不运动。要求机械臂已人工摆到 URDF 零位。
     const bool print_zero = node->declare_parameter<bool>("print_zero", false);
     // 当前标定文件；为空时用 arm_controller share 下的 config/joint_calibration.yaml。
@@ -104,7 +105,7 @@ int main(int argc, char** argv) {
             has_state.store(true);
         });
 
-    auto traj_pub = node->create_publisher<robot_msgs::msg::JointTrajCmd>("arm_joint_traj", 10);
+    auto traj_pub = node->create_publisher<robot_msgs::msg::JointTrajCmd>(robot_msgs::contracts::kArmJointTrajTopic, 10);
     auto param_cli = node->create_client<rcl_interfaces::srv::SetParameters>("/" + ctrl + "/set_parameters");
 
     const auto set_state = [&](const std::string& state) {
@@ -113,7 +114,7 @@ int main(int argc, char** argv) {
             return false;
         }
         rcl_interfaces::msg::Parameter param;
-        param.name                          = "exp_state";
+        param.name                          = robot_msgs::contracts::kExpStateParam;
         param.value.type                    = rcl_interfaces::msg::ParameterType::PARAMETER_STRING;
         param.value.string_value            = state;
         auto request                        = std::make_shared<rcl_interfaces::srv::SetParameters::Request>();

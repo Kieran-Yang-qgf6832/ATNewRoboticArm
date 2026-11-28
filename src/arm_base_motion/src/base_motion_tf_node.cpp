@@ -5,6 +5,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/transform_broadcaster.hpp>
 
+#include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/base_motion_state.hpp>
 
 namespace arm_base_motion
@@ -32,9 +33,9 @@ public:
   BaseMotionTfNode()
     : rclcpp::Node("base_motion_tf")
   {
-    topic_ = declare_parameter<std::string>("topic", "base_motion_state");
+    topic_ = declare_parameter<std::string>("topic", robot_msgs::contracts::kBaseMotionStateTopic);
     world_frame_ = declare_parameter<std::string>("world_frame", "world");
-    base_frame_ = declare_parameter<std::string>("base_frame", "base_link");
+    base_frame_ = declare_parameter<std::string>("base_frame", robot_msgs::contracts::kBaseFrame);
     const double tf_rate = declare_parameter<double>("tf_rate", 100.0);
     min_period_ = tf_rate > 0.0 ? rclcpp::Duration::from_seconds(1.0 / tf_rate) : rclcpp::Duration::from_seconds(0.0);
 

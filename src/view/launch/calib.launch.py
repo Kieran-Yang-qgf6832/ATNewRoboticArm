@@ -28,6 +28,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from robot_contracts import PARAMS, TOPICS
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
@@ -60,9 +61,9 @@ def generate_launch_description():
                               description='相机基准帧；不要填光学帧，会被驱动静态 TF 抢父帧'),
         DeclareLaunchArgument('tracking_marker_frame', default_value='calib_board',
                               description='标靶帧，必须与检测节点的 child_frame_id 一致'),
-        DeclareLaunchArgument('robot_base_frame', default_value='base_link',
+        DeclareLaunchArgument('robot_base_frame', default_value=PARAMS['base_frame'],
                               description='机器人基座帧'),
-        DeclareLaunchArgument('robot_effector_frame', default_value='link6',
+        DeclareLaunchArgument('robot_effector_frame', default_value=PARAMS['ee_frame'],
                               description='末端帧'),
         # 版面参数与 PDF 一致；换板时改这四个数即可
         DeclareLaunchArgument('squares_x', default_value='11',

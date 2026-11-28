@@ -40,6 +40,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from robot_msgs.msg import BaseMotionState, CartTrajCmd, Vector
+from robot_contracts import PARAMS, TOPICS
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
@@ -80,16 +81,16 @@ class Probe(Node):
         self.set_parameters([rclpy.parameter.Parameter('use_sim_time', rclpy.Parameter.Type.BOOL, True)])
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        self.pub = self.create_publisher(CartTrajCmd, 'arm_cart_traj', 10)
+        self.pub = self.create_publisher(CartTrajCmd, TOPICS['arm_cart_traj'], 10)
 
         state_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state = None
-        self.create_subscription(String, '/arm_controller/state', self._on_state, state_qos)
+        self.create_subscription(String, TOPICS['controller_state_absolute'], self._on_state, state_qos)
 
         self.base_pose = None
         self.base_origin = None
-        self.create_subscription(BaseMotionState, '/base_motion_state', self._on_base, 10)
+        self.create_subscription(BaseMotionState, TOPICS['base_motion_state_absolute'], self._on_base, 10)
 
     def _on_state(self, msg):
         self.state = msg.data
@@ -117,7 +118,7 @@ class Probe(Node):
 
     def world_tip(self):
         try:
-            tf = self.tf_buffer.lookup_transform('world', 'link6', Time())
+            tf = self.tf_buffer.lookup_transform('world', PARAMS['ee_frame'], Time())
         except Exception:
             return None
         t = tf.transform.translation
@@ -164,7 +165,7 @@ class Probe(Node):
     def lookup_base_tip(self):
         """末端位姿（基座系），与控制器规划用的参考系一致。"""
         try:
-            tf = self.tf_buffer.lookup_transform('base_link', 'link6', Time())
+            tf = self.tf_buffer.lookup_transform(PARAMS['base_frame'], PARAMS['ee_frame'], Time())
         except Exception:
             return None
         t = tf.transform.translation

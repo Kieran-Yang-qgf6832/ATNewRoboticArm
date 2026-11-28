@@ -31,6 +31,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from robot_msgs.msg import TargetFace
+from robot_contracts import PARAMS, TOPICS
 from tf2_ros import Buffer, TransformException, TransformListener
 
 
@@ -80,8 +81,8 @@ class SimVisionCheck(Node):
 
     def __init__(self):
         super().__init__('check_sim_vision')
-        self.declare_parameter('target_topic', 'target_face')
-        self.declare_parameter('parent_frame', 'base_link')
+        self.declare_parameter('target_topic', TOPICS['target_face'])
+        self.declare_parameter('parent_frame', PARAMS['base_frame'])
         self.declare_parameter('box_center', [0.8, 0.0, 0.175])
         self.declare_parameter('box_size', 0.35)
         self.declare_parameter('box_yaw_deg', 31.0)

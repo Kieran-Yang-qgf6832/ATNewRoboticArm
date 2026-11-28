@@ -12,6 +12,7 @@
 #include <rclcpp/duration.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/vector.hpp>
 
 namespace {
@@ -1041,7 +1042,7 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
     status_snapshot_.feedforward.setZero(static_cast<Eigen::Index>(joint_count_));
     status_snapshot_.slow.setZero(static_cast<Eigen::Index>(joint_count_));
 
-    status_pub_   = factory->node_->create_publisher<robot_msgs::msg::CartTrajStatus>("~/cart_traj_status", rclcpp::QoS(10));
+    status_pub_   = factory->node_->create_publisher<robot_msgs::msg::CartTrajStatus>(robot_msgs::contracts::kCartTrajStatusTopicLocal, rclcpp::QoS(10));
     status_timer_ = factory->node_->create_wall_timer(std::chrono::milliseconds(5), [this]() { publish_status(); });
 
     RCLCPP_INFO(
@@ -1109,7 +1110,7 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
         allow_constrained_traj_ ? "true" : "false (position-constrained trajectories disabled)");
 
     cart_traj_cmd_sub_ = factory->node_->create_subscription<robot_msgs::msg::CartTrajCmd>(
-        "arm_cart_traj", rclcpp::QoS(10), [this](const robot_msgs::msg::CartTrajCmd& msg) {
+        robot_msgs::contracts::kArmCartTrajTopic, rclcpp::QoS(10), [this](const robot_msgs::msg::CartTrajCmd& msg) {
             // HOLD 相也接受新轨迹：world 保持期间收到下一条目标即重新锚定并执行。
             if (state != TrajPhase::STOP && state != TrajPhase::HOLD) {
                 RCLCPP_WARN(
@@ -2238,7 +2239,7 @@ void CartTrajState::publish_status() {
     }
 
     status_msg_.header.stamp    = rclcpp::Time(snapshot.stamp_ns);
-    status_msg_.header.frame_id = "base_link";
+    status_msg_.header.frame_id = robot_msgs::contracts::kBaseFrame;
     status_msg_.comp_enabled    = snapshot.comp_enabled;
     status_msg_.comp_active     = snapshot.comp_active;
     status_msg_.base_state_valid = snapshot.base_state_valid;
@@ -2306,7 +2307,7 @@ JointTrajState::JointTrajState(const std::string& name, std::any ctx)
     waypoint_duration_pub_ = factory->node_->create_publisher<std_msgs::msg::Float64>("arm_waypoints_duration", rclcpp::QoS(10));
 
     joint_trajectory_cmd_sub_ = factory->node_->create_subscription<robot_msgs::msg::JointTrajCmd>(
-        "arm_joint_traj", rclcpp::QoS(10), [this](const robot_msgs::msg::JointTrajCmd& msg) {
+        robot_msgs::contracts::kArmJointTrajTopic, rclcpp::QoS(10), [this](const robot_msgs::msg::JointTrajCmd& msg) {
             if (state != TrajPhase::STOP || !load_trajectory_from_message(msg.position, msg.seconds, joint_count_, &traj)) {
                 return;
             }
@@ -2595,7 +2596,7 @@ ServoState::ServoState(const std::string& name, std::any ctx)
     load_default_gains(factory, joint_count_, &default_kp_param_, &default_kd_param_, &default_kp_, &default_kd_);
 
     servo_ctrl_cmd_sub_ = factory->node_->create_subscription<robot_msgs::msg::ServoCtrlCmd>(
-        "arm_servo", rclcpp::QoS(10), [this](const robot_msgs::msg::ServoCtrlCmd& msg) {
+        robot_msgs::contracts::kArmServoTopic, rclcpp::QoS(10), [this](const robot_msgs::msg::ServoCtrlCmd& msg) {
             // Vector.pos 承载该命令分量的数值，vel/acc 为轨迹点导数，伺服为单条控制指令只读取 pos。
             if (msg.velocity.pos.size() != task_dof_) {
                 return;

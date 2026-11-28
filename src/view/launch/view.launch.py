@@ -34,6 +34,7 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from robot_contracts import PARAMS, TOPICS
 
 
 def generate_launch_description():
@@ -74,10 +75,10 @@ def generate_launch_description():
             'parent_frame_fallback', default_value='camera_color_optical_frame',
             description='彩色消息头没有 frame_id 时的兜底父帧'),
         DeclareLaunchArgument(
-            'child_frame_id', default_value='target_face',
+            'child_frame_id', default_value=TOPICS['target_face'],
             description='目标面 TF 的子帧名'),
         DeclareLaunchArgument(
-            'target_topic', default_value='target_face',
+            'target_topic', default_value=TOPICS['target_face'],
             description='TargetFace 消息话题名'),
         DeclareLaunchArgument(
             'camera_axis', default_value='optical',

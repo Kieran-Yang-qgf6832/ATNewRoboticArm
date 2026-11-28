@@ -28,6 +28,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
 from robot_msgs.msg import JointTrajCmd, ServoCtrlCmd, Vector
+from robot_contracts import PARAMS, TOPICS
 
 STATE_QOS = QoSProfile(
     depth=1,
@@ -41,9 +42,9 @@ class ServoTrackTest(Node):
     def __init__(self):
         super().__init__('servo_track_test')
 
-        self.controller_node = self.declare_parameter('controller_node', 'arm_controller').value
-        self.base_frame = self.declare_parameter('base_frame', 'base_link').value
-        self.ee_frame = self.declare_parameter('ee_frame', 'link6').value
+        self.controller_node = self.declare_parameter('controller_node', PARAMS['controller_node']).value
+        self.base_frame = self.declare_parameter('base_frame', PARAMS['base_frame']).value
+        self.ee_frame = self.declare_parameter('ee_frame', PARAMS['ee_frame']).value
         self.joint_names = list(self.declare_parameter(
             'joints', ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']).value)
         self.ready_joints = [float(v) for v in self.declare_parameter(
@@ -67,12 +68,12 @@ class ServoTrackTest(Node):
 
         self.create_subscription(
             String, '/%s/state' % self.controller_node, self._on_state, STATE_QOS)
-        self.create_subscription(JointState, '/joint_states', self._on_joint_state, qos_profile_sensor_data)
+        self.create_subscription(JointState, TOPICS['joint_states'], self._on_joint_state, qos_profile_sensor_data)
         self.create_subscription(PoseStamped, '/servo_demo/ball_pose', self._on_ball_pose, 10)
         self.create_subscription(TwistStamped, '/servo_demo/ball_velocity', self._on_ball_velocity, 10)
 
-        self.servo_pub = self.create_publisher(ServoCtrlCmd, '/arm_servo', 10)
-        self.joint_traj_pub = self.create_publisher(JointTrajCmd, '/arm_joint_traj', 10)
+        self.servo_pub = self.create_publisher(ServoCtrlCmd, TOPICS['arm_servo_absolute'], 10)
+        self.joint_traj_pub = self.create_publisher(JointTrajCmd, TOPICS['arm_joint_traj_absolute'], 10)
         self.set_param_cli = self.create_client(
             SetParameters, '/%s/set_parameters' % self.controller_node)
 
@@ -130,7 +131,7 @@ class ServoTrackTest(Node):
             return False
         request = SetParameters.Request()
         parameter = ParameterMsg()
-        parameter.name = 'exp_state'
+        parameter.name = PARAMS['exp_state']
         parameter.value = ParameterValue(type=ParameterType.PARAMETER_STRING, string_value=state_name)
         request.parameters = [parameter]
         future = self.set_param_cli.call_async(request)
@@ -403,7 +404,7 @@ class ServoTrackTest(Node):
             self.in_servo = False
 
     def run(self):
-        if not self.wait_for(lambda: bool(self.joint_positions), 20.0, '/joint_states'):
+        if not self.wait_for(lambda: bool(self.joint_positions), 20.0, TOPICS['joint_states']):
             return 1
         # 仿真启动初期机械臂会从初始位形塌到限位，必须等它静止再摆位，
         # 否则关节轨迹的起点会取在剧烈运动的中途。

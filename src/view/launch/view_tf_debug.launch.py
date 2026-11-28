@@ -14,6 +14,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from robot_contracts import PARAMS, TOPICS
 
 
 def generate_launch_description():
@@ -30,10 +31,10 @@ def generate_launch_description():
             'parent_frame_fallback', default_value='camera_color_optical_frame',
             description='彩色消息头没有 frame_id 时的兜底父帧'),
         DeclareLaunchArgument(
-            'child_frame_id', default_value='target_face',
+            'child_frame_id', default_value=TOPICS['target_face'],
             description='目标面 TF 的子帧名'),
         DeclareLaunchArgument(
-            'target_topic', default_value='target_face',
+            'target_topic', default_value=TOPICS['target_face'],
             description='TargetFace 消息话题名'),
         DeclareLaunchArgument('origin_x', default_value='0.5',
                               description='占位外参平移 x（米）'),
@@ -60,7 +61,7 @@ def generate_launch_description():
             '--roll', LaunchConfiguration('camera_roll'),
             '--pitch', LaunchConfiguration('camera_pitch'),
             '--yaw', LaunchConfiguration('camera_yaw'),
-            '--frame-id', 'base_link',
+            '--frame-id', PARAMS['base_frame'],
             '--child-frame-id', camera_frame,
         ],
     )

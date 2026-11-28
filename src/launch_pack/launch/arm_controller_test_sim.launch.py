@@ -43,6 +43,7 @@
 import os
 
 from ament_index_python.packages import get_package_share_directory
+from robot_contracts import PARAMS, TOPICS
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -257,7 +258,7 @@ def generate_launch_description():
             LaunchConfiguration("service_call_timeout"),
             "--activate-as-group",
             "sim_pid_controller",
-            "arm_controller",
+            PARAMS['controller_node'],
         ],
         output="screen",
     )

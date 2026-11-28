@@ -31,6 +31,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from robot_msgs.msg import BaseMotionState, CartTrajCmd, CartTrajStatus, Vector
+from robot_contracts import PARAMS, TOPICS
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
@@ -60,7 +61,7 @@ class Smoke(Node):
         self.set_parameters([rclpy.parameter.Parameter('use_sim_time', rclpy.Parameter.Type.BOOL, True)])
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        self.pub = self.create_publisher(CartTrajCmd, 'arm_cart_traj', 10)
+        self.pub = self.create_publisher(CartTrajCmd, TOPICS['arm_cart_traj'], 10)
         self.state_msg = None
         # /arm_controller/state 是 transient_local 且只在状态变化时发布：
         # 用默认的 volatile 订阅会错过订阅之前的那一次，永远等不到。
@@ -69,13 +70,13 @@ class Smoke(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
-        self.state_sub = self.create_subscription(String, '/arm_controller/state', self._on_state, state_qos)
+        self.state_sub = self.create_subscription(String, TOPICS['controller_state_absolute'], self._on_state, state_qos)
         self.statuses = []
         self.status_sub = self.create_subscription(
-            CartTrajStatus, '/arm_controller/cart_traj_status', self._on_status, 50)
+            CartTrajStatus, TOPICS['cart_traj_status_absolute'], self._on_status, 50)
         self.motion_active = False
         self.base_sub = self.create_subscription(
-            BaseMotionState, '/base_motion_state', self._on_base, 10)
+            BaseMotionState, TOPICS['base_motion_state_absolute'], self._on_base, 10)
 
     def _on_state(self, msg):
         self.state_msg = msg.data
@@ -103,7 +104,7 @@ class Smoke(Node):
         while rclpy.ok() and time.monotonic() < deadline:
             rclpy.spin_once(self, timeout_sec=0.1)
             try:
-                tf = self.tf_buffer.lookup_transform('base_link', 'link6', Time())
+                tf = self.tf_buffer.lookup_transform(PARAMS['base_frame'], PARAMS['ee_frame'], Time())
                 return tf.transform
             except Exception:
                 continue

@@ -57,6 +57,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from robot_contracts import PARAMS, TOPICS
 
 import matplotlib
 
@@ -67,9 +68,9 @@ import rosbag2_py  # noqa: E402
 from rclpy.serialization import deserialize_message  # noqa: E402
 from rosidl_runtime_py.utilities import get_message  # noqa: E402
 
-TOPIC_FEEDBACK = "/joint_states"
+TOPIC_FEEDBACK = TOPICS['joint_states']
 TOPIC_COMMAND = "/arm_controller/joint_command"
-TOPIC_STATE = "/arm_controller/state"
+TOPIC_STATE = TOPICS['controller_state_absolute']
 
 # 中文字体候选：按优先级探测，找不到就退回英文标签（绝不画成方块）。
 CJK_FONT_CANDIDATES = (

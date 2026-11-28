@@ -33,6 +33,7 @@
 
 #include <memory>
 #include <rclcpp/qos.hpp>
+#include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/detail/joint_traj_cmd__struct.hpp>
 #include <string>
 #include <vector>
@@ -80,7 +81,7 @@ public:
      */
     FSMArmControlFactory(rclcpp_lifecycle::LifecycleNode::SharedPtr node) {
         node_      = node;
-        model_     = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), "link6");
+        model_     = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), robot_msgs::contracts::kEndEffectorFrame);
         task_map_  = std::make_shared<Default6DofTaskSpaceMapping>();
         arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_);         // 加载机器人模型
 

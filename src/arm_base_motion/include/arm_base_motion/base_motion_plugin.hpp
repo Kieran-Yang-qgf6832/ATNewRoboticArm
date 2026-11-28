@@ -11,6 +11,7 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 
 #include <mujoco_ros2_control_plugins/mujoco_ros2_control_plugins_base.hpp>
+#include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/base_motion_state.hpp>
 
 namespace arm_base_motion
@@ -185,7 +186,7 @@ private:
   bool publish_tip_{ true };
   std::string tip_topic_{ "/base_ff_tip_state" };
   std::string tip_site_name_{ "ee_site" };
-  std::string base_body_name_{ "base_link" };
+  std::string base_body_name_{ robot_msgs::contracts::kBaseFrame };
 
   /// 是否注入基座加速度的等效惯性载荷（柔性场景必须打开，否则柔性关节不会被激励）
   bool inject_inertial_loads_{ false };

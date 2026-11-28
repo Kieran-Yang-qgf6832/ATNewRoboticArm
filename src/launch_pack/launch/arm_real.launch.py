@@ -50,6 +50,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
+from robot_contracts import PARAMS, TOPICS
 
 
 def generate_launch_description():
@@ -177,7 +178,7 @@ def generate_launch_description():
             LaunchConfiguration("switch_timeout"),
             "--service-call-timeout",
             LaunchConfiguration("service_call_timeout"),
-            "arm_controller",
+            PARAMS['controller_node'],
         ],
         output="screen",
     )

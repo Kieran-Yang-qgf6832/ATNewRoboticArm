@@ -186,7 +186,7 @@ bool TaskContext::wait_for_controller(double timeout_sec) const {
 bool TaskContext::set_exp_state(const std::string& state_name, double timeout_sec) {
     auto request = std::make_shared<rcl_interfaces::srv::SetParameters::Request>();
     rcl_interfaces::msg::Parameter param;
-    param.name               = "exp_state";
+    param.name               = robot_msgs::contracts::kExpStateParam;
     param.value.type         = rcl_interfaces::msg::ParameterType::PARAMETER_STRING;
     param.value.string_value = state_name;
     request->parameters.push_back(param);

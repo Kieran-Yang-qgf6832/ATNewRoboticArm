@@ -27,6 +27,7 @@ from launch.substitutions import Command, FindExecutable, LaunchConfiguration, P
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue, ParameterFile
 from ament_index_python.packages import get_package_share_directory
+from robot_contracts import PARAMS, TOPICS
 import os
 
 
@@ -102,7 +103,7 @@ def generate_launch_description():
     arm_controller = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["arm_controller", "--controller-manager", "/controller_manager"],
+        arguments=[PARAMS['controller_node'], "--controller-manager", "/controller_manager"],
         output="screen",
     )
 

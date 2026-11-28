@@ -30,6 +30,7 @@ from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
 from robot_msgs.msg import JointTrajCmd, ServoCtrlCmd, Vector
+from robot_contracts import PARAMS, TOPICS
 
 # 状态话题由控制器的 500 ms 墙钟定时器发布，并带 transient_local，
 # 晚加入的订阅者也能立刻拿到当前状态。
@@ -50,9 +51,9 @@ class ServoTrackDemo(Node):
         # ------------------------------------------------------------------
         # 参数
         # ------------------------------------------------------------------
-        self.controller_node = self.declare_parameter('controller_node', 'arm_controller').value
-        self.base_frame = self.declare_parameter('base_frame', 'base_link').value
-        self.ee_frame = self.declare_parameter('ee_frame', 'link6').value
+        self.controller_node = self.declare_parameter('controller_node', PARAMS['controller_node']).value
+        self.base_frame = self.declare_parameter('base_frame', PARAMS['base_frame']).value
+        self.ee_frame = self.declare_parameter('ee_frame', PARAMS['ee_frame']).value
         self.joint_names = list(self.declare_parameter(
             'joints', ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']).value)
         self.ready_joints = [float(v) for v in self.declare_parameter(
@@ -83,11 +84,11 @@ class ServoTrackDemo(Node):
         self.create_subscription(String, state_topic, self._on_state, STATE_QOS)
         # 用 SensorDataQoS（best effort）：对 reliable 与 best-effort 两种发布端都兼容，
         # 避免因 QoS 不匹配而收不到 /joint_states。
-        self.create_subscription(JointState, '/joint_states', self._on_joint_state, qos_profile_sensor_data)
+        self.create_subscription(JointState, TOPICS['joint_states'], self._on_joint_state, qos_profile_sensor_data)
 
-        self.servo_pub = self.create_publisher(ServoCtrlCmd, '/arm_servo', 10)
+        self.servo_pub = self.create_publisher(ServoCtrlCmd, TOPICS['arm_servo_absolute'], 10)
         # 关节轨迹话题是控制器节点内的相对名，控制器的节点命名空间为根命名空间。
-        self.joint_traj_pub = self.create_publisher(JointTrajCmd, '/arm_joint_traj', 10)
+        self.joint_traj_pub = self.create_publisher(JointTrajCmd, TOPICS['arm_joint_traj_absolute'], 10)
         # RViz 的 MarkerArray 显示已在默认配置里启用，这里直接复用该话题。
         self.marker_pub = self.create_publisher(MarkerArray, '/visualization_marker_array', 10)
         self.ball_pose_pub = self.create_publisher(PoseStamped, '/servo_demo/ball_pose', 10)
@@ -143,7 +144,7 @@ class ServoTrackDemo(Node):
 
         request = SetParameters.Request()
         parameter = ParameterMsg()
-        parameter.name = 'exp_state'
+        parameter.name = PARAMS['exp_state']
         parameter.value = ParameterValue(type=ParameterType.PARAMETER_STRING, string_value=state_name)
         request.parameters = [parameter]
 
@@ -182,7 +183,7 @@ class ServoTrackDemo(Node):
     # 流程
     # ----------------------------------------------------------------------
     def wait_ready(self):
-        if not self.wait_for(lambda: bool(self.joint_positions), 20.0, '/joint_states'):
+        if not self.wait_for(lambda: bool(self.joint_positions), 20.0, TOPICS['joint_states']):
             return False
         # 先空转半秒，让 TF 监听器攒到第一帧（仿真启动初期 /clock 与 TF 都还没就绪）。
         self.spin_for(0.5)

@@ -43,6 +43,7 @@
 #include <memory>
 #include <pluginlib/class_list_macros.hpp>
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
+#include <robot_msgs/contracts.hpp>
 #include <std_msgs/msg/string.hpp>
 
 #include <pinocchio/multibody/model.hpp>
@@ -216,7 +217,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<std::vector<double>>("inertial_hold_kp", {});
     auto_declare<std::vector<double>>("inertial_hold_kd", {});
     // 基座状态话题（robot_msgs/msg/BaseMotionState），由仿真侧基座驱动插件发布。
-    auto_declare<std::string>("base_motion_topic", "base_motion_state");
+    auto_declare<std::string>("base_motion_topic", robot_msgs::contracts::kBaseMotionStateTopic);
     // 基座状态超过该时长未更新即冻结关节指令（秒）。
     auto_declare<double>("base_state_timeout", 0.1);
     // 用 v/a 按时间戳外推的最大时长（秒）：超过它不再外推，避免断流时无声发散。
@@ -294,7 +295,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<bool>("allow_constrained_traj", false);
     auto_declare<std::vector<std::string>>("joints", {});
     auto_declare<std::string>("urdf_path", "");
-    auto_declare<std::string>("exp_state", "idel");
+    auto_declare<std::string>(robot_msgs::contracts::kExpStateParam, "idel");
     auto_declare<std::string>("command_interface_prefix", "");
     auto_declare<std::string>("current_state", "unknown");
 
@@ -458,7 +459,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
 
     // 状态可观测性：~/state 话题 + current_state 参数，发布状态机「实际」所处的状态。
     // 用 wall timer 而非在 update() 里发布，避免在实时线程做 ROS 通信与参数写入。
-    state_pub_   = node->create_publisher<std_msgs::msg::String>("~/state", rclcpp::QoS(1).transient_local());
+    state_pub_   = node->create_publisher<std_msgs::msg::String>(robot_msgs::contracts::kControllerStateTopicLocal, rclcpp::QoS(1).transient_local());
     state_timer_ = node->create_wall_timer(std::chrono::milliseconds(500), [this]() { publish_current_state(); });
 
     // 命令可观测性：~/joint_command 发布上位机每周期下发的关节命令。
@@ -513,7 +514,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
         } pending;
         for (const auto& param : params) {
             auto name = param.get_name();
-            if (name == "exp_state") {
+            if (name == robot_msgs::contracts::kExpStateParam) {
                 // 期望状态名允许热更新，但先记录待写入值，由各状态的 check_switch() 在提交后消费。
                 const std::string requested = param.as_string();
                 if (real_mode_ && state_unavailable_on_real(requested)) {
@@ -796,7 +797,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
 
     // 读取初始期望状态并写入状态机工厂，作为状态机启动后的目标状态。
     std::string exp_state;
-    node->get_parameter("exp_state", exp_state);
+    node->get_parameter(robot_msgs::contracts::kExpStateParam, exp_state);
     if (real_mode_ && state_unavailable_on_real(exp_state)) {
         // YAML 里配错时不能静默降级成别的行为，直接拒绝并把期望状态拉回 idel。
         RCLCPP_ERROR(

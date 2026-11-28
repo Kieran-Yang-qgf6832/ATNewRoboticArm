@@ -1,0 +1,23 @@
+# 跨包接口契约：C++ 侧见 include/robot_msgs/contracts.hpp，取值必须保持一致。
+# 这些名称是对外契约，修改前先确认实机、launch 与 rosbag 回放不受影响。
+
+topics:
+  arm_cart_traj: arm_cart_traj
+  arm_joint_traj: arm_joint_traj
+  arm_joint_traj_absolute: /arm_joint_traj
+  arm_servo: arm_servo
+  arm_servo_absolute: /arm_servo
+  base_motion_state: base_motion_state
+  base_motion_state_absolute: /base_motion_state
+  target_face: target_face
+  joint_states: /joint_states
+  controller_state_local: ~/state
+  controller_state_absolute: /arm_controller/state
+  cart_traj_status_local: ~/cart_traj_status
+  cart_traj_status_absolute: /arm_controller/cart_traj_status
+
+params:
+  exp_state: exp_state
+  controller_node: arm_controller
+  base_frame: base_link
+  ee_frame: link6

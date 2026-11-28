@@ -51,6 +51,7 @@ from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import Header
 from geometry_msgs.msg import Point, Quaternion, TransformStamped, Vector3
 from robot_msgs.msg import TargetFace
+from robot_contracts import PARAMS, TOPICS
 from tf2_ros import TransformBroadcaster
 
 from view import codec, render, target, vision
@@ -110,8 +111,8 @@ class RedQuadDetector(Node):
                                DEFAULT_NS + '/aligned_depth_to_color/image_raw')
         # 帧名、话题名与轴向约定是启动后固定的字符串参数，不进 FIELDS
         self.declare_parameter('parent_frame_fallback', 'camera_color_optical_frame')
-        self.declare_parameter('child_frame_id', 'target_face')
-        self.declare_parameter('target_topic', 'target_face')
+        self.declare_parameter('child_frame_id', TOPICS['target_face'])
+        self.declare_parameter('target_topic', TOPICS['target_face'])
         self.declare_parameter('camera_axis', 'optical')
         # 仿真里必须为 true：图像的 header.stamp 本身就是仿真时间，直接拿它发 TF，
         # 不要依赖 use_sim_time。原因：mujoco_ros2_control 以**物理频率（500 Hz）**

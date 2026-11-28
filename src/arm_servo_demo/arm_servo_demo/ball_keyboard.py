@@ -30,6 +30,7 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 from rclpy.time import Time
 from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
+from robot_contracts import PARAMS, TOPICS
 
 KEY_DIRECTIONS = {
     'w': (1.0, 0.0, 0.0),
@@ -77,9 +78,9 @@ class BallKeyboard(Node):
     def __init__(self):
         super().__init__('ball_keyboard')
 
-        self.controller_node = self.declare_parameter('controller_node', 'arm_controller').value
-        self.base_frame = self.declare_parameter('base_frame', 'base_link').value
-        self.ee_frame = self.declare_parameter('ee_frame', 'link6').value
+        self.controller_node = self.declare_parameter('controller_node', PARAMS['controller_node']).value
+        self.base_frame = self.declare_parameter('base_frame', PARAMS['base_frame']).value
+        self.ee_frame = self.declare_parameter('ee_frame', PARAMS['ee_frame']).value
         self.key_speed = float(self.declare_parameter('key_speed', 0.06).value)
         self.key_accel = float(self.declare_parameter('key_accel', 0.30).value)
         self.release_timeout = float(self.declare_parameter('release_timeout', 0.15).value)

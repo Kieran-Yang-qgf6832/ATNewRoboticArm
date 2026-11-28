@@ -66,6 +66,7 @@ import os
 import tempfile
 
 import yaml
+from robot_contracts import PARAMS, TOPICS
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -109,7 +110,7 @@ def _write_controller_override_file(context):
     不会把它转给控制器——见文件头 2026-10-12 的说明。
     """
     overrides = {
-        "arm_controller": {
+        PARAMS['controller_node']: {
             "ros__parameters": {
                 "urdf_path": context.perform_substitution(LaunchConfiguration("controller_urdf_path")),
                 "measure_csv_file_path": context.perform_substitution(LaunchConfiguration("csv_file_path")),
@@ -226,7 +227,7 @@ def _launch_setup(context):
             LaunchConfiguration("service_call_timeout"),
             "--activate-as-group",
             "sim_pid_controller",
-            "arm_controller",
+            PARAMS['controller_node'],
         ],
         output="screen",
     )
