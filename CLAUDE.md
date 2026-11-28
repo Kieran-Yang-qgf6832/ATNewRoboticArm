@@ -8,7 +8,7 @@ AI 助手的工作规则。项目概况与快速开始见 [README.md](README.md)
 
 | 需要什么 | 去哪里 |
 | --- | --- |
-| 构建、仿真/实机运行、标定、任务层、辨识、排错 | [docs/execute/README.md](docs/execute/README.md)（按 01–09 顺序） |
+| 构建、仿真/实机运行、标定、任务层、辨识、排错 | [docs/execute/README.md](docs/execute/README.md)（按 01–12 顺序） |
 | 开发约定（分层 / 实时 / 参数 / 引用规则） | [08-开发约定](docs/execute/08-开发约定.md) |
 | 设计约束 C1–C10 | [ADR](docs/adr/2026-11-13/1928-设计约束C1-C10.md) |
 | 缺陷的发现/分析/修复/验证 | [缺陷索引](docs/bugs/README.md) |
