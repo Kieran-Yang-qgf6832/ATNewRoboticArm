@@ -38,7 +38,6 @@
 
 #include "../inc/controller.hpp"
 
-#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <controller_interface/controller_interface.hpp>
 #include <memory>
 #include <pluginlib/class_list_macros.hpp>
@@ -132,7 +131,7 @@ ArmController::ArmController() {
  * 完成控制器运行所需的全部非实时初始化工作，顺序如下：
  * -# 声明并注册所有 ROS 参数及其默认值，供 controller YAML/命令行覆盖；
  * -# 读取 @c joints 与 @c command_interface_prefix 这两个初始化后不可修改的参数；
- * -# 解析 URDF 路径：若 @c urdf_path 为空，则回退到 @c arm_model 功能包的默认模型并回写参数；
+ * -# 解析 URDF 路径：必须由 launch 注入，为空即初始化失败；
  * -# 构造状态机工厂 @ref FSMArmControlFactory，加载模型并注册全部控制状态；
  * -# 注册参数在线更新回调 @ref param_cb_，对可热更新参数做合法性校验；
  * -# 读取并缓存默认阻抗增益 @c default_kp / @c default_kd（不足部分补 0）；
@@ -144,10 +143,10 @@ ArmController::ArmController() {
  * @retval SUCCESS 初始化成功，控制器可继续进入 configure；
  * @retval ERROR   URDF 定位失败或状态机工厂构造失败。
  *
- * @note 本函数内部捕获 @c get_package_share_directory 与 @ref FSMArmControlFactory
- *       构造抛出的 @c std::exception，记录错误日志后返回 @c ERROR，不向调用方传播异常。
- * @note 参数回调中若发现非法值会拒绝该次更新（@c successful=false），但不会回滚
- *       同一批次中已通过校验的其他参数。
+ * @note 本函数内部捕获 @ref FSMArmControlFactory 构造抛出的 @c std::exception，
+ *       记录错误日志后返回 @c ERROR，不向调用方传播异常。
+ * @note 参数回调先校验整批参数，只有全部通过才提交运行态写入；未知状态的
+ *       idel 安全回退除外，它必须立即生效。
  * @warning @c joints 与 @c command_interface_prefix 初始化完成后禁止修改，
  *          否则会与已建立的接口配置不一致，因此回调中直接拒绝其变更。
  * @see ArmController::on_configure
@@ -303,18 +302,12 @@ controller_interface::CallbackReturn ArmController::on_init() {
     node->get_parameter<std::vector<std::string>>("joints", joints_name);
     node->get_parameter<std::string>("command_interface_prefix", command_interface_prefix_);
 
-    // 解析 URDF 路径：为空时回退到 arm_model 功能包内置模型，并回写参数便于后续复用。
+    // URDF 路径必须由 launch 注入：控制器不反向依赖 arm_model 包。
     std::string urdf_path;
     node->get_parameter<std::string>("urdf_path", urdf_path);
     if (urdf_path.empty()) {
-        try {
-            urdf_path = ament_index_cpp::get_package_share_directory("arm_model") + "/model/robotic_arm.urdf";
-            node->set_parameter(rclcpp::Parameter("urdf_path", urdf_path));
-        } catch (const std::exception& error) {
-            // 无法定位默认模型时初始化失败，避免后续以空路径构造机器人模型。
-            RCLCPP_ERROR(node->get_logger(), "Failed to locate default arm_model URDF: %s", error.what());
-            return controller_interface::CallbackReturn::ERROR;
-        }
+        RCLCPP_ERROR(node->get_logger(), "urdf_path must be provided by launch; refusing to initialize");
+        return controller_interface::CallbackReturn::ERROR;
     }
 
     // 构造状态机工厂：内部加载 URDF 模型、构建求解器并注册全部控制状态。

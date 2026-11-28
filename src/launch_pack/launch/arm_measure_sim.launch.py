@@ -186,6 +186,8 @@ def _launch_setup(context):
             robot_description,
             {"use_sim_time": use_sim_time},
             ParameterFile(controller_yaml),
+            # 默认注入被控对象 URDF；下面的 measure override 会用 controller_urdf_path 覆盖。
+            {PARAMS['controller_node']: {"ros__parameters": {"urdf_path": plant_urdf_path}}},
             ParameterFile(controller_override_yaml),
         ],
         remappings=robot_description_remap,

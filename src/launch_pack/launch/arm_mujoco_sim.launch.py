@@ -34,6 +34,7 @@ import os
 def generate_launch_description():
     arm_model_share = get_package_share_directory("arm_model")
     launch_pack_share = get_package_share_directory("launch_pack")
+    urdf_path = os.path.join(arm_model_share, "model", "robotic_arm.urdf")
 
     controller_yaml = os.path.join(launch_pack_share, "config", "ros2_controller.yaml")
     rviz_path = os.path.join(launch_pack_share, "rviz", "display_config.rviz")
@@ -81,6 +82,8 @@ def generate_launch_description():
             robot_description,
             {"use_sim_time": True},
             ParameterFile(controller_yaml),
+            # 控制器内部模型路径由 launch 注入，避免控制器反向依赖 arm_model 包名。
+            {PARAMS['controller_node']: {"ros__parameters": {"urdf_path": urdf_path}}},
         ],
         remappings=robot_description_remap,
         on_exit=Shutdown(),

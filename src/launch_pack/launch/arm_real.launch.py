@@ -133,6 +133,8 @@ def generate_launch_description():
             # 先加载仿真默认值，再用实机差异覆盖；后一个文件里的同名参数生效。
             ParameterFile(controller_yaml),
             ParameterFile(real_yaml),
+            # 控制器内部模型路径由 launch 注入，避免控制器反向依赖 arm_model 包名。
+            {PARAMS['controller_node']: {"ros__parameters": {"urdf_path": urdf_path}}},
         ],
         remappings=robot_description_remap,
         on_exit=Shutdown(),

@@ -207,6 +207,8 @@ def generate_launch_description():
             {"use_sim_time": use_sim_time},
             ParameterFile(controller_yaml),
             ParameterFile(LaunchConfiguration("controller_overlay")),
+            # 控制器内部模型路径由 launch 注入；overlay 仍可按需覆盖。
+            {PARAMS['controller_node']: {"ros__parameters": {"urdf_path": urdf_path}}},
         ],
         remappings=robot_description_remap,
         on_exit=Shutdown(),
