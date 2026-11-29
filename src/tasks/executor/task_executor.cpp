@@ -372,6 +372,226 @@ std::vector<std::string> TaskExecutor::sequence_names() const {
     return names;
 }
 
+bool fail_message(std::string* error, const std::string& message) {
+    if (error != nullptr) {
+        *error = message;
+    }
+    return false;
+}
+
+bool parse_tool_section(
+    const YAML::Node& root, std::string* name, std::string* on, std::string* off, std::string* error) {
+    if (!root["tool"]) {
+        return true;
+    }
+    const YAML::Node& tool = root["tool"];
+    if (!tool.IsMap()) {
+        return fail_message(error, "'tool' must be a mapping");
+    }
+    if (tool["name"]) {
+        *name = tool["name"].as<std::string>();
+    }
+    if (tool["on"]) {
+        *on = tool["on"].as<std::string>();
+    }
+    if (tool["off"]) {
+        *off = tool["off"].as<std::string>();
+    }
+    return true;
+}
+
+bool parse_points_section(
+    const YAML::Node& root, std::map<std::string, std::vector<double>>* points, std::string* error) {
+    if (!root["points"]) {
+        return true;
+    }
+    const YAML::Node& points_node = root["points"];
+    if (!points_node.IsMap()) {
+        return fail_message(error, "'points' must be a mapping of name -> joint values");
+    }
+    for (const auto& entry : points_node) {
+        const std::string name = entry.first.as<std::string>();
+        if (!entry.second.IsSequence()) {
+            return fail_message(error, "point '" + name + "' must be a list of joint values");
+        }
+        (*points)[name] = entry.second.as<std::vector<double>>();
+    }
+    return true;
+}
+
+bool parse_positions_section(
+    const YAML::Node& root, std::map<std::string, std::vector<double>>* positions, std::string* error) {
+    if (!root["positions"]) {
+        return true;
+    }
+    const YAML::Node& positions_node = root["positions"];
+    if (!positions_node.IsMap()) {
+        return fail_message(error, "'positions' must be a mapping of name -> [x, y, z]");
+    }
+    for (const auto& entry : positions_node) {
+        const std::string name = entry.first.as<std::string>();
+        if (!entry.second.IsSequence()) {
+            return fail_message(error, "position '" + name + "' must be a list of 3 coordinates");
+        }
+        const auto values = entry.second.as<std::vector<double>>();
+        if (values.size() != 3) {
+            return fail_message(error, "position '" + name + "' needs 3 coordinates, got " + std::to_string(values.size()));
+        }
+        for (const double value : values) {
+            if (!std::isfinite(value)) {
+                return fail_message(error, "position '" + name + "' contains a non-finite value");
+            }
+        }
+        (*positions)[name] = values;
+    }
+    return true;
+}
+
+bool parse_position_move_section(
+    const YAML::Node& root, double* max_drift_deg, double* axis_tolerance_deg, std::string* error) {
+    if (!root["position_move"]) {
+        return true;
+    }
+    const YAML::Node& position_move = root["position_move"];
+    if (!position_move.IsMap()) {
+        return fail_message(error, "'position_move' must be a mapping");
+    }
+    if (position_move["max_drift_deg"]) {
+        if (!position_move["max_drift_deg"].IsScalar()) {
+            return fail_message(error, "'position_move.max_drift_deg' must be a number");
+        }
+        const double value = position_move["max_drift_deg"].as<double>();
+        if (value < 0.0) {
+            return fail_message(error, "'position_move.max_drift_deg' must be non-negative");
+        }
+        *max_drift_deg = value;
+    }
+    // 必须与控制器 pos_move_axis_tolerance_deg 保持一致：控制器用它做 IK 收敛，
+    // 任务层用它做最终验收；一侧严一侧宽会出现无法解释的失败。
+    if (position_move["axis_tolerance_deg"]) {
+        if (!position_move["axis_tolerance_deg"].IsScalar()) {
+            return fail_message(error, "'position_move.axis_tolerance_deg' must be a number");
+        }
+        const double value = position_move["axis_tolerance_deg"].as<double>();
+        if (!(value > 0.0)) {
+            return fail_message(error, "'position_move.axis_tolerance_deg' must be positive");
+        }
+        *axis_tolerance_deg = value;
+    }
+    return true;
+}
+
+bool parse_box_move_section(
+    const YAML::Node& root, std::string* frame, double* tool_offset, double* target_timeout, double* max_age,
+    std::string* error) {
+    if (!root["box_move"]) {
+        return true;
+    }
+    const YAML::Node& box_move = root["box_move"];
+    if (!box_move.IsMap()) {
+        return fail_message(error, "'box_move' must be a mapping");
+    }
+    if (box_move["frame"]) {
+        if (!box_move["frame"].IsScalar()) {
+            return fail_message(error, "'box_move.frame' must be a frame name");
+        }
+        *frame = box_move["frame"].as<std::string>();
+        if (frame->empty()) {
+            return fail_message(error, "'box_move.frame' must not be empty");
+        }
+    }
+    if (box_move["tool_offset"]) {
+        if (!box_move["tool_offset"].IsScalar()) {
+            return fail_message(error, "'box_move.tool_offset' must be a number");
+        }
+        const double value = box_move["tool_offset"].as<double>();
+        if (!std::isfinite(value) || value < 0.0) {
+            return fail_message(error, "'box_move.tool_offset' must be a finite non-negative number");
+        }
+        *tool_offset = value;
+    }
+    if (box_move["target_timeout"]) {
+        if (!box_move["target_timeout"].IsScalar()) {
+            return fail_message(error, "'box_move.target_timeout' must be a number");
+        }
+        const double value = box_move["target_timeout"].as<double>();
+        if (!(value > 0.0)) {
+            return fail_message(error, "'box_move.target_timeout' must be positive");
+        }
+        *target_timeout = value;
+    }
+    if (box_move["max_age"]) {
+        if (!box_move["max_age"].IsScalar()) {
+            return fail_message(error, "'box_move.max_age' must be a number");
+        }
+        const double value = box_move["max_age"].as<double>();
+        if (!(value > 0.0)) {
+            return fail_message(error, "'box_move.max_age' must be positive");
+        }
+        *max_age = value;
+    }
+    return true;
+}
+
+bool parse_joint_limits_section(
+    const YAML::Node& root, const std::vector<std::string>& joints, double* max_step,
+    std::vector<double>* joint_min, std::vector<double>* joint_max, std::string* error) {
+    const std::size_t joint_count = joints.size();
+    *max_step                    = 0.0;
+    joint_min->assign(joint_count, -std::numeric_limits<double>::infinity());
+    joint_max->assign(joint_count, std::numeric_limits<double>::infinity());
+
+    if (!root["joint_limits"]) {
+        return true;
+    }
+    const YAML::Node& limits = root["joint_limits"];
+    if (!limits.IsMap()) {
+        return fail_message(error, "'joint_limits' must be a mapping");
+    }
+    for (const auto& entry : limits) {
+        const std::string key = entry.first.as<std::string>();
+        if (key == "max_step_deg") {
+            if (!entry.second.IsScalar()) {
+                return fail_message(error, "'joint_limits.max_step_deg' must be a number");
+            }
+            const double max_step_deg = entry.second.as<double>();
+            if (max_step_deg < 0.0) {
+                return fail_message(error, "'joint_limits.max_step_deg' must be non-negative");
+            }
+            *max_step = max_step_deg * kDegToRad;
+            continue;
+        }
+        if (key != "joints") {
+            return fail_message(
+                error, "unknown field '" + key + "' in 'joint_limits' (expected 'max_step_deg' or 'joints')");
+        }
+        if (!entry.second.IsMap()) {
+            return fail_message(error, "'joint_limits.joints' must be a mapping of joint name -> {min, max}");
+        }
+        for (const auto& joint_entry : entry.second) {
+            const std::string joint_name = joint_entry.first.as<std::string>();
+            const auto it = std::find(joints.begin(), joints.end(), joint_name);
+            if (it == joints.end()) {
+                return fail_message(
+                    error, "'joint_limits' refers to unknown joint '" + joint_name + "'; known joints: " + join(joints));
+            }
+            const auto index        = static_cast<std::size_t>(std::distance(joints.begin(), it));
+            const YAML::Node& range = joint_entry.second;
+            if (!range.IsMap() || !range["min"] || !range["max"]) {
+                return fail_message(error, "joint limit '" + joint_name + "' must be a mapping with 'min' and 'max'");
+            }
+            const double min_deg = range["min"].as<double>();
+            const double max_deg = range["max"].as<double>();
+            if (!(min_deg < max_deg)) {
+                return fail_message(error, "joint limit '" + joint_name + "' requires min < max");
+            }
+            (*joint_min)[index] = min_deg * kDegToRad;
+            (*joint_max)[index] = max_deg * kDegToRad;
+        }
+    }
+    return true;
+}
+
 bool TaskExecutor::load_config(const std::string& path, std::string* error) {
     const auto fail = [error](const std::string& message) {
         if (error != nullptr) {
@@ -400,193 +620,30 @@ bool TaskExecutor::load_config(const std::string& path, std::string* error) {
     tool_off_              = "off";
 
     try {
-        // ---- tool：当前末端执行器的语义名（只影响 tool 步骤的 action 与日志）----
-        if (root["tool"]) {
-            const YAML::Node& tool = root["tool"];
-            if (!tool.IsMap()) {
-                return fail("'tool' must be a mapping");
-            }
-            if (tool["name"]) {
-                tool_name_ = tool["name"].as<std::string>();
-            }
-            if (tool["on"]) {
-                tool_on_ = tool["on"].as<std::string>();
-            }
-            if (tool["off"]) {
-                tool_off_ = tool["off"].as<std::string>();
-            }
+        if (!parse_tool_section(root, &tool_name_, &tool_on_, &tool_off_, error)) {
+            return false;
         }
 
-        // ---- points：命名目标点 ----
-        if (root["points"]) {
-            const YAML::Node& points = root["points"];
-            if (!points.IsMap()) {
-                return fail("'points' must be a mapping of name -> joint values");
-            }
-            for (const auto& entry : points) {
-                const std::string name = entry.first.as<std::string>();
-                if (!entry.second.IsSequence()) {
-                    return fail("point '" + name + "' must be a list of joint values");
-                }
-                points_[name] = entry.second.as<std::vector<double>>();
-            }
+        if (!parse_points_section(root, &points_, error)) {
+            return false;
         }
 
-        // ---- positions：基座系绝对目标点（pos_move 专用，3 维）----
-        if (root["positions"]) {
-            const YAML::Node& positions = root["positions"];
-            if (!positions.IsMap()) {
-                return fail("'positions' must be a mapping of name -> [x, y, z]");
-            }
-            for (const auto& entry : positions) {
-                const std::string name = entry.first.as<std::string>();
-                if (!entry.second.IsSequence()) {
-                    return fail("position '" + name + "' must be a list of 3 coordinates");
-                }
-                const auto values = entry.second.as<std::vector<double>>();
-                if (values.size() != 3) {
-                    return fail("position '" + name + "' needs 3 coordinates, got " + std::to_string(values.size()));
-                }
-                for (const double value : values) {
-                    if (!std::isfinite(value)) {
-                        return fail("position '" + name + "' contains a non-finite value");
-                    }
-                }
-                positions_[name] = values;
-            }
+        if (!parse_positions_section(root, &positions_, error)) {
+            return false;
         }
 
-        // ---- position_move：pos_move 的默认姿态漂移告警阈值与工具轴角容差 ----
-        if (root["position_move"]) {
-            const YAML::Node& position_move = root["position_move"];
-            if (!position_move.IsMap()) {
-                return fail("'position_move' must be a mapping");
-            }
-            if (position_move["max_drift_deg"]) {
-                if (!position_move["max_drift_deg"].IsScalar()) {
-                    return fail("'position_move.max_drift_deg' must be a number");
-                }
-                const double value = position_move["max_drift_deg"].as<double>();
-                if (value < 0.0) {
-                    return fail("'position_move.max_drift_deg' must be non-negative");
-                }
-                default_max_drift_deg_ = value;
-            }
-            // 必须与控制器 pos_move_axis_tolerance_deg 保持一致：控制器用它做 IK 收敛，
-            // 任务层用它做最终验收；一侧严一侧宽会出现无法解释的失败。
-            if (position_move["axis_tolerance_deg"]) {
-                if (!position_move["axis_tolerance_deg"].IsScalar()) {
-                    return fail("'position_move.axis_tolerance_deg' must be a number");
-                }
-                const double value = position_move["axis_tolerance_deg"].as<double>();
-                if (!(value > 0.0)) {
-                    return fail("'position_move.axis_tolerance_deg' must be positive");
-                }
-                default_axis_tolerance_deg_ = value;
-            }
+        if (!parse_position_move_section(root, &default_max_drift_deg_, &default_axis_tolerance_deg_, error)) {
+            return false;
         }
 
-        // ---- box_move：视觉目标面移动的全局默认 ----
-        if (root["box_move"]) {
-            const YAML::Node& box_move = root["box_move"];
-            if (!box_move.IsMap()) {
-                return fail("'box_move' must be a mapping");
-            }
-            if (box_move["frame"]) {
-                if (!box_move["frame"].IsScalar()) {
-                    return fail("'box_move.frame' must be a frame name");
-                }
-                box_frame_ = box_move["frame"].as<std::string>();
-                if (box_frame_.empty()) {
-                    return fail("'box_move.frame' must not be empty");
-                }
-            }
-            if (box_move["tool_offset"]) {
-                if (!box_move["tool_offset"].IsScalar()) {
-                    return fail("'box_move.tool_offset' must be a number");
-                }
-                const double value = box_move["tool_offset"].as<double>();
-                if (!std::isfinite(value) || value < 0.0) {
-                    return fail("'box_move.tool_offset' must be a finite non-negative number");
-                }
-                box_tool_offset_ = value;
-            }
-            if (box_move["target_timeout"]) {
-                if (!box_move["target_timeout"].IsScalar()) {
-                    return fail("'box_move.target_timeout' must be a number");
-                }
-                const double value = box_move["target_timeout"].as<double>();
-                if (!(value > 0.0)) {
-                    return fail("'box_move.target_timeout' must be positive");
-                }
-                box_target_timeout_ = value;
-            }
-            if (box_move["max_age"]) {
-                if (!box_move["max_age"].IsScalar()) {
-                    return fail("'box_move.max_age' must be a number");
-                }
-                const double value = box_move["max_age"].as<double>();
-                if (!(value > 0.0)) {
-                    return fail("'box_move.max_age' must be positive");
-                }
-                box_max_age_ = value;
-            }
+        if (!parse_box_move_section(
+                root, &box_frame_, &box_tool_offset_, &box_target_timeout_, &box_max_age_, error)) {
+            return false;
         }
 
-        // ---- joint_limits：joint_console 的输入门禁（整段可省略 = 不检查）----
-        //
-        // 控制器 joint_traj 只校验点数与维度，不查关节限位：手滑把 30 输成 300 会真的
-        // 整条下发。这里在任务层先挡一道，超限只提示重输，不影响序列状态。
-        const std::size_t joint_count = ctx_->options().joints.size();
-        console_max_step_             = 0.0;
-        joint_min_.assign(joint_count, -std::numeric_limits<double>::infinity());
-        joint_max_.assign(joint_count, std::numeric_limits<double>::infinity());
-
-        if (root["joint_limits"]) {
-            const YAML::Node& limits = root["joint_limits"];
-            if (!limits.IsMap()) {
-                return fail("'joint_limits' must be a mapping");
-            }
-            for (const auto& entry : limits) {
-                const std::string key = entry.first.as<std::string>();
-                if (key == "max_step_deg") {
-                    if (!entry.second.IsScalar()) {
-                        return fail("'joint_limits.max_step_deg' must be a number");
-                    }
-                    const double max_step_deg = entry.second.as<double>();
-                    if (max_step_deg < 0.0) {
-                        return fail("'joint_limits.max_step_deg' must be non-negative");
-                    }
-                    console_max_step_ = max_step_deg * kDegToRad;
-                    continue;
-                }
-                if (key != "joints") {
-                    return fail("unknown field '" + key + "' in 'joint_limits' (expected 'max_step_deg' or 'joints')");
-                }
-                if (!entry.second.IsMap()) {
-                    return fail("'joint_limits.joints' must be a mapping of joint name -> {min, max}");
-                }
-                for (const auto& joint_entry : entry.second) {
-                    const std::string joint_name = joint_entry.first.as<std::string>();
-                    const auto it                = std::find(ctx_->options().joints.begin(), ctx_->options().joints.end(), joint_name);
-                    if (it == ctx_->options().joints.end()) {
-                        return fail(
-                            "'joint_limits' refers to unknown joint '" + joint_name + "'; known joints: " + join(ctx_->options().joints));
-                    }
-                    const auto index        = static_cast<std::size_t>(std::distance(ctx_->options().joints.begin(), it));
-                    const YAML::Node& range = joint_entry.second;
-                    if (!range.IsMap() || !range["min"] || !range["max"]) {
-                        return fail("joint limit '" + joint_name + "' must be a mapping with 'min' and 'max'");
-                    }
-                    const double min_deg = range["min"].as<double>();
-                    const double max_deg = range["max"].as<double>();
-                    if (!(min_deg < max_deg)) {
-                        return fail("joint limit '" + joint_name + "' requires min < max");
-                    }
-                    joint_min_[index] = min_deg * kDegToRad;
-                    joint_max_[index] = max_deg * kDegToRad;
-                }
-            }
+        if (!parse_joint_limits_section(
+                root, ctx_->options().joints, &console_max_step_, &joint_min_, &joint_max_, error)) {
+            return false;
         }
 
         // ---- sequences：序列 -> 步骤列表 ----
