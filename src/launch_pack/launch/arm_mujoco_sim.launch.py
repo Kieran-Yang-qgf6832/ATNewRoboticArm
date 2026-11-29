@@ -29,6 +29,17 @@ from launch_ros.parameter_descriptions import ParameterValue, ParameterFile
 from ament_index_python.packages import get_package_share_directory
 from robot_contracts import PARAMS, TOPICS
 import os
+import tempfile
+
+import yaml
+
+
+def _controller_urdf_override(urdf_path):
+    """生成带节点键的参数文件，让 controller_manager 把 urdf_path 转给 arm_controller。"""
+    handle, path = tempfile.mkstemp(prefix="arm_controller_urdf_", suffix=".yaml")
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        yaml.safe_dump({PARAMS['controller_node']: {"ros__parameters": {"urdf_path": urdf_path}}}, stream, allow_unicode=True)
+    return path
 
 
 def generate_launch_description():
@@ -83,7 +94,7 @@ def generate_launch_description():
             {"use_sim_time": True},
             ParameterFile(controller_yaml),
             # 控制器内部模型路径由 launch 注入，避免控制器反向依赖 arm_model 包名。
-            {PARAMS['controller_node']: {"ros__parameters": {"urdf_path": urdf_path}}},
+            ParameterFile(_controller_urdf_override(urdf_path)),
         ],
         remappings=robot_description_remap,
         on_exit=Shutdown(),

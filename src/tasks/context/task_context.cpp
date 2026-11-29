@@ -331,12 +331,18 @@ bool TaskContext::lookup_frame_pose_in(const std::string& parent, const std::str
         return false;
     }
 
-    if (!tf_buffer_->canTransform(parent, frame, tf2::TimePointZero,
-                                  tf2::durationFromSec(kTfLookupTimeoutSeconds))) {
-        RCLCPP_WARN_THROTTLE(
-            node_->get_logger(), *node_->get_clock(), kTfWarnThrottleMs,
-            "TF %s -> %s unavailable within %.3fs", parent.c_str(), frame.c_str(), kTfLookupTimeoutSeconds);
-        return false;
+    // 本节点的 TF listener 没有专用线程（spin_thread=false），不能给 canTransform 传非零 timeout；
+    // 这里用零超时非阻塞探测 + 自旋泵回调实现等价的 0.5 s 等待。
+    const auto tf_deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(kTfLookupTimeoutSeconds);
+    while (!tf_buffer_->canTransform(parent, frame, tf2::TimePointZero)) {
+        if (std::chrono::steady_clock::now() >= tf_deadline) {
+            RCLCPP_WARN_THROTTLE(
+                node_->get_logger(), *node_->get_clock(), kTfWarnThrottleMs,
+                "TF %s -> %s unavailable within %.3fs", parent.c_str(), frame.c_str(), kTfLookupTimeoutSeconds);
+            return false;
+        }
+        rclcpp::spin_some(node_);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 
     try {
