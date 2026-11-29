@@ -29,6 +29,12 @@ constexpr std::size_t kCartWaypointDof = 7;
 /// 控制器空闲状态名；切入任何新任务前要求控制器处于该状态。
 const char kControllerIdleState[] = "idel";
 
+/// TF 查询最长等待时间，避免 lookupTransform(TimePointZero) 静默使用缓存旧变换。
+constexpr double kTfLookupTimeoutSeconds = 0.5;
+
+/// TF 不可用日志的节流周期（毫秒）。
+constexpr int kTfWarnThrottleMs = 1000;
+
 /**
  * @brief 把轨迹点填充为 *TrajCmd 消息
  * @tparam MessageT 消息类型（CartTrajCmd / JointTrajCmd，字段布局一致）
@@ -322,6 +328,14 @@ bool TaskContext::lookup_frame_pose(const std::string& frame, std::vector<double
 bool TaskContext::lookup_frame_pose_in(const std::string& parent, const std::string& frame, std::vector<double>* pose,
                                        std::vector<double>* quaternion, rclcpp::Time* stamp) const {
     if (pose == nullptr && quaternion == nullptr && stamp == nullptr) {
+        return false;
+    }
+
+    if (!tf_buffer_->canTransform(parent, frame, tf2::TimePointZero,
+                                  tf2::durationFromSec(kTfLookupTimeoutSeconds))) {
+        RCLCPP_WARN_THROTTLE(
+            node_->get_logger(), *node_->get_clock(), kTfWarnThrottleMs,
+            "TF %s -> %s unavailable within %.3fs", parent.c_str(), frame.c_str(), kTfLookupTimeoutSeconds);
         return false;
     }
 

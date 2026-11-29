@@ -40,6 +40,8 @@
 #include "log_throttle.hpp"
 
 #include <controller_interface/controller_interface.hpp>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <pluginlib/class_list_macros.hpp>
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
@@ -308,6 +310,24 @@ controller_interface::CallbackReturn ArmController::on_init() {
     node->get_parameter<std::string>("urdf_path", urdf_path);
     if (urdf_path.empty()) {
         RCLCPP_ERROR(node->get_logger(), "urdf_path must be provided by launch; refusing to initialize");
+        return controller_interface::CallbackReturn::ERROR;
+    }
+
+    const std::filesystem::path urdf_file(urdf_path);
+    std::error_code fs_error;
+    if (!std::filesystem::is_regular_file(urdf_file, fs_error) || fs_error) {
+        RCLCPP_ERROR(node->get_logger(), "urdf_path '%s' is not a readable regular file: %s",
+                     urdf_path.c_str(), fs_error.message().c_str());
+        return controller_interface::CallbackReturn::ERROR;
+    }
+    const std::string extension = urdf_file.extension().string();
+    if (extension != ".urdf" && extension != ".xacro") {
+        RCLCPP_ERROR(node->get_logger(), "urdf_path '%s' must end with .urdf or .xacro", urdf_path.c_str());
+        return controller_interface::CallbackReturn::ERROR;
+    }
+    std::ifstream urdf_probe(urdf_file);
+    if (!urdf_probe.good()) {
+        RCLCPP_ERROR(node->get_logger(), "urdf_path '%s' cannot be opened for reading", urdf_path.c_str());
         return controller_interface::CallbackReturn::ERROR;
     }
 
