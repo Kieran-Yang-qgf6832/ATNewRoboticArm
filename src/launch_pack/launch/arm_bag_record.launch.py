@@ -14,7 +14,7 @@
 
 输出目录：`<bag_dir>/<bag_name>_<YYYYmmdd-HHMMSS>/`（mcap）。
 `bag_dir` 默认取 **项目根的 `.ros/ros2bags`**（`.ros` 已在 .gitignore 里），
-即 `~/MyProjects/2027ATRobotArm_LowerAndUpper/ATNewRoboticArm_Upper/.ros/ros2bags/arm_sim_<时间戳>`。
+即 `<项目根>/.ros/ros2bags/arm_sim_<时间戳>`。
 
 用法（一般不需要直接启动，由 arm_real.launch.py 与 arm_controller_test_sim.launch.py 拉起）：
   ros2 launch launch_pack arm_bag_record.launch.py
@@ -39,7 +39,7 @@
 import os
 import time
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
@@ -63,27 +63,11 @@ _TRUTHY = {"1", "true", "yes", "on"}
 
 
 def _project_root():
-    """向上找项目根：同时存在 src/launch_pack 与 install/ 的目录。
-
-    判据与 arm_measure_sim.launch.py 里的 _project_root() 一致，这样无论 launch 是从
-    源码树还是 install/ 里解析，都能落回项目根；找不到时退回当前工作目录。
-    """
-    starts = [
-        os.path.dirname(os.path.realpath(__file__)),
-        os.path.dirname(os.path.realpath(get_package_share_directory("launch_pack"))),
-    ]
-    for start in starts:
-        current = start
-        for _ in range(8):
-            if os.path.isdir(os.path.join(current, "src", "launch_pack")) and os.path.isdir(
-                os.path.join(current, "install")
-            ):
-                return current
-            parent = os.path.dirname(current)
-            if parent == current:
-                break
-            current = parent
-    return os.getcwd()
+    """用 launch_pack 安装前缀推导工作区根，失败退回当前工作目录。"""
+    try:
+        return os.path.dirname(os.path.dirname(get_package_prefix("launch_pack")))
+    except Exception:
+        return os.getcwd()
 
 
 def _launch_setup(context):

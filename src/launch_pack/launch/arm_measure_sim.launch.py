@@ -68,7 +68,7 @@ import tempfile
 import yaml
 from robot_contracts import PARAMS, TOPICS
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, RegisterEventHandler, Shutdown
 from launch.conditions import IfCondition
@@ -79,28 +79,11 @@ from launch_ros.parameter_descriptions import ParameterValue, ParameterFile
 
 
 def _workspace_root():
-    """定位项目根目录：同时含有 src/ 与 install/ 的那一层。
-
-    先看本 launch 文件自身——在 --symlink-install 下它是指向 src/ 的软链，realpath
-    之后直接往上找即可；再退到 launch_pack 的安装目录，最后退回当前工作目录。
-    这样 CSV 一定落在项目根目录，而不取决于启动时人在哪个目录。
-    """
-    starts = [
-        os.path.dirname(os.path.realpath(__file__)),
-        os.path.dirname(os.path.realpath(get_package_share_directory("launch_pack"))),
-    ]
-    for start in starts:
-        current = start
-        for _ in range(8):
-            if os.path.isdir(os.path.join(current, "src", "launch_pack")) and os.path.isdir(
-                os.path.join(current, "install")
-            ):
-                return current
-            parent = os.path.dirname(current)
-            if parent == current:
-                break
-            current = parent
-    return os.getcwd()
+    """用 launch_pack 安装前缀推导工作区根，失败退回当前工作目录。"""
+    try:
+        return os.path.dirname(os.path.dirname(get_package_prefix("launch_pack")))
+    except Exception:
+        return os.getcwd()
 
 
 def _write_controller_override_file(context):

@@ -48,12 +48,9 @@ add_subdirectory(
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  # comment the line when a copyright and license is added to all source files
+  # 有意跳过 copyright/cpplint：源码尚未统一版权头，且 cpplint 在本环境依赖 git 元数据；
+  # 贸然开启会产生大量既有失败。见 docs/quality/2026-11-28/工程原则符合性审计.md EQ-6。
   set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  # comment the line when this package is in a git repo and when
-  # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
   add_test(NAME waypoint_planner_test COMMAND waypoint_planner_test)

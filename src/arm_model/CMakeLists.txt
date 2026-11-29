@@ -18,12 +18,9 @@ install(DIRECTORY model
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  # comment the line when a copyright and license is added to all source files
+  # 有意跳过 copyright/cpplint：模型包内容是 URDF/MJCF/STL，没有源码版权头；
+  # 保持与工程原则审计 EQ-6 的记录一致。
   set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  # comment the line when this package is in a git repo and when
-  # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 endif()
