@@ -192,7 +192,7 @@ hardware_interface::CallbackReturn ArmRealInterfaces::on_configure(const rclcpp_
     }
 
     cdc_ = std::make_unique<CDCTrans>();
-    cdc_->regeiser_recv_cb([this](const uint8_t* data, int size) {
+    cdc_->register_recv_cb([this](const uint8_t* data, int size) {
         on_pack_praser(data, size);
     });
 

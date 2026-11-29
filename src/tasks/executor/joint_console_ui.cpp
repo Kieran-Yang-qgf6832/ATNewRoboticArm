@@ -21,7 +21,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <utility>
 
 namespace {
@@ -87,7 +86,9 @@ JointConsoleUi::~JointConsoleUi() {
     // 在 ros2 launch 的管道 stdin 环境下，Qt5 的 xcb 清理线程可能在析构时卡住，
     // 导致序列已经结束后 task_runner 不退出、launch 一直挂着。窗口此时已经 hide，
     // 进程退出后由操作系统回收即可。
-    std::fprintf(stderr, "[JointConsoleUi] destructor: leaving Qt objects to process exit\n");
+    if (line_sink_) {
+        line_sink_("[JointConsoleUi] destructor: leaving Qt objects to process exit");
+    }
     window_.release();
     app_.release();
 }

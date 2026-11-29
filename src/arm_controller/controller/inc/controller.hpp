@@ -32,6 +32,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <../arm/arm_fsm_factory.hpp>
 #include <../arm/arm_fsm.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -173,6 +174,9 @@ public:
     controller_interface::InterfaceConfiguration state_interface_configuration() const override;
 
 private:
+    /// 每关节在 ros2_control 中注册的命令接口数：position/velocity/effort/kp/kd/ki。
+    static constexpr std::size_t kCommandInterfacesPerJoint = 6;
+
     /**
      * @brief 把状态机当前实际所处的状态名对外发布（话题 + 参数）
      *

@@ -23,7 +23,7 @@ public:
 
     int send(const uint8_t* data, int size, unsigned int time_out=5); // 异步发送数据包
 
-    void regeiser_recv_cb(
+    void register_recv_cb(
         std::function<void(const uint8_t* data, int size)> recv_cb);      // 注册数据包接收回调
 
     template <typename T>

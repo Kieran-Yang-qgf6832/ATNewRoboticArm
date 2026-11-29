@@ -37,6 +37,7 @@
  */
 
 #include "../inc/controller.hpp"
+#include "log_throttle.hpp"
 
 #include <controller_interface/controller_interface.hpp>
 #include <memory>
@@ -866,9 +867,9 @@ void ArmController::cache_joint_command_snapshot(const rclcpp::Time& time) {
 
     // 命令接口布局与 update() 里的写入顺序一致：position/velocity/effort/kp/kd/ki。
     for (std::size_t i = 0; i < joint_count; ++i) {
-        joint_command_snapshot_.position[i] = command_interfaces_[i * 6 + 0].get_value();
-        joint_command_snapshot_.velocity[i] = command_interfaces_[i * 6 + 1].get_value();
-        joint_command_snapshot_.effort[i]   = command_interfaces_[i * 6 + 2].get_value();
+        joint_command_snapshot_.position[i] = command_interfaces_[i * kCommandInterfacesPerJoint + 0].get_value();
+        joint_command_snapshot_.velocity[i] = command_interfaces_[i * kCommandInterfacesPerJoint + 1].get_value();
+        joint_command_snapshot_.effort[i]   = command_interfaces_[i * kCommandInterfacesPerJoint + 2].get_value();
     }
     joint_command_snapshot_.stamp_ns = time.nanoseconds();
     joint_command_snapshot_.valid    = true;
@@ -1116,12 +1117,12 @@ void ArmController::apply_safe_hold_and_idel(const char* reason, double dt) {
         // 否则故障前最后一次的数十 N·m 会在一帧内消失。
         const double hold_torque = limit_effort_slew(i, 0.0, dt);
 
-        command_interfaces_[i * 6 + 0].set_value(hold_position);
-        command_interfaces_[i * 6 + 1].set_value(0.0);
-        command_interfaces_[i * 6 + 2].set_value(hold_torque);
-        command_interfaces_[i * 6 + 3].set_value(hold_kp);
-        command_interfaces_[i * 6 + 4].set_value(hold_kd);
-        command_interfaces_[i * 6 + 5].set_value(0.0);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 0].set_value(hold_position);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 1].set_value(0.0);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 2].set_value(hold_torque);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 3].set_value(hold_kp);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 4].set_value(hold_kd);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 5].set_value(0.0);
     }
 
     if (fsm_factory) {
@@ -1142,7 +1143,7 @@ void ArmController::apply_safe_hold_and_idel(const char* reason, double dt) {
     }
 
     RCLCPP_ERROR_THROTTLE(
-        get_node()->get_logger(), *get_node()->get_clock(), 2000,
+        get_node()->get_logger(), *get_node()->get_clock(), arm_log::kThrottleSlow,
         "safety hold (%s) in state '%s'%s%s; holding the current joint position and switching to idel", reason,
         fsm_factory ? fsm_factory->current_state_name().c_str() : "<unknown>", stage != nullptr ? " at stage: " : "",
         stage != nullptr ? stage : "");
@@ -1227,7 +1228,7 @@ void ArmController::update_motion_base_feedforward(const rclcpp::Time& time) {
             && state_accepts_motion_ff(current_state));
     if (!channel_ok) {
         RCLCPP_WARN_THROTTLE(
-            get_node()->get_logger(), *get_node()->get_clock(), 2000,
+            get_node()->get_logger(), *get_node()->get_clock(), arm_log::kThrottleSlow,
             "base FF channel %d is not allowed in state '%s'; clearing feedforward channel",
             static_cast<int>(channel_now), current_state.c_str());
         std::fill(base_ff_motion_torque_.begin(), base_ff_motion_torque_.end(), 0.0);
@@ -1341,7 +1342,7 @@ controller_interface::return_type ArmController::update(const rclcpp::Time& time
     const int violated_joint = first_joint_limit_violation();
     if (violated_joint >= 0) {
         RCLCPP_ERROR_THROTTLE(
-            get_node()->get_logger(), *get_node()->get_clock(), 2000,
+            get_node()->get_logger(), *get_node()->get_clock(), arm_log::kThrottleSlow,
             "joint%zu is outside its model limit (%.4f rad); check the model limits and the commanded motion",
             static_cast<std::size_t>(violated_joint) + 1,
             static_cast<double>(fsm_factory->state_[static_cast<std::size_t>(violated_joint)].position));
@@ -1397,8 +1398,8 @@ controller_interface::return_type ArmController::update(const rclcpp::Time& time
 
     // 状态机运行正常：下发每关节 6 个命令，顺序为 position/velocity/effort/kp/kd/ki。
     for (std::size_t i = 0; i < joints_name.size(); i++) {
-        command_interfaces_[i * 6 + 0].set_value(static_cast<double>(fsm_factory->command_[i].position));
-        command_interfaces_[i * 6 + 1].set_value(static_cast<double>(fsm_factory->command_[i].velocity));
+        command_interfaces_[i * kCommandInterfacesPerJoint + 0].set_value(static_cast<double>(fsm_factory->command_[i].position));
+        command_interfaces_[i * kCommandInterfacesPerJoint + 1].set_value(static_cast<double>(fsm_factory->command_[i].velocity));
 
         const double slow =
             limit_effort_slew(i, static_cast<double>(fsm_factory->command_[i].torque), slew_dt);
@@ -1424,11 +1425,11 @@ controller_interface::return_type ArmController::update(const rclcpp::Time& time
                 fsm_factory->base_ff_saturation_count_[i].fetch_add(1, std::memory_order_relaxed);
             }
         }
-        command_interfaces_[i * 6 + 2].set_value(total);
+        command_interfaces_[i * kCommandInterfacesPerJoint + 2].set_value(total);
 
-        command_interfaces_[i * 6 + 3].set_value(static_cast<double>(fsm_factory->command_[i].kp));
-        command_interfaces_[i * 6 + 4].set_value(static_cast<double>(fsm_factory->command_[i].kd));
-        command_interfaces_[i * 6 + 5].set_value(static_cast<double>(fsm_factory->command_[i].ki));
+        command_interfaces_[i * kCommandInterfacesPerJoint + 3].set_value(static_cast<double>(fsm_factory->command_[i].kp));
+        command_interfaces_[i * kCommandInterfacesPerJoint + 4].set_value(static_cast<double>(fsm_factory->command_[i].kd));
+        command_interfaces_[i * kCommandInterfacesPerJoint + 5].set_value(static_cast<double>(fsm_factory->command_[i].ki));
     }
 
     // 录下真正写进接口的命令（含故障保持路径），供 rosbag 与 /joint_states 一起录制。

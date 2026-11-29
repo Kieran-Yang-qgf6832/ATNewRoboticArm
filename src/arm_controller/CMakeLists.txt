@@ -73,7 +73,7 @@ add_library(arm_controller SHARED
   arm/model_from_urdf.cpp
   lib/calculate/arm.cpp
   lib/calculate/base_compensator.cpp
-  lib/calculate/kinamic.cpp
+  lib/calculate/kinematic.cpp
   lib/calculate/trajectory.cpp
   lib/calculate/waypoint_trajectory.cpp
   lib/cdc_trans/cdc_trans.cpp

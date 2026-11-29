@@ -1,7 +1,15 @@
 #include "arm.hpp"
 
-#include <sstream>
-#include <stdexcept>
+#include <string>
+
+namespace {
+bool fail_with_error(std::string* error, const char* message) {
+    if (error != nullptr) {
+        *error = message;
+    }
+    return false;
+}
+}  // namespace
 
 ArmSolve::ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping> task_mapping)
     : model_(model) {
@@ -26,7 +34,7 @@ ArmSolve::ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping
     workspace_.static_force_solver.compute(workspace_.jacobian_transpose);
 }
 
-bool ArmSolve::inverse_kinamic(const Eigen::VectorXd& task_pos, Eigen::VectorXd* joint_pos) {
+bool ArmSolve::inverse_kinematic(const Eigen::VectorXd& task_pos, Eigen::VectorXd* joint_pos) {
     if (joint_pos == nullptr) {
         return false;
     }
@@ -71,7 +79,7 @@ IKSolver::SolveResult ArmSolve::last_ik_result() const {
     return ik_solver_ != nullptr ? ik_solver_->last_result() : IKSolver::SolveResult::Failed;
 }
 
-bool ArmSolve::forward_kinamic(const Eigen::VectorXd& joint_pos, Eigen::VectorXd* task_pos) {
+bool ArmSolve::forward_kinematic(const Eigen::VectorXd& joint_pos, Eigen::VectorXd* task_pos) {
     return ik_solver_->task_position(joint_pos, task_pos);
 }
 
@@ -101,19 +109,21 @@ int ArmSolve::last_ik_iterations() const {
 
 bool ArmSolve::inverse_dynamic(
     const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& task_vel, const Eigen::VectorXd& task_acc, const Eigen::VectorXd& task_force,
-    Eigen::VectorXd* joint_torque) {
+    Eigen::VectorXd* joint_torque, std::string* error) {
     if (joint_torque == nullptr) {
-        return false;
+        return fail_with_error(error, "joint_torque output is null");
     }
 
     const int joint_count = model_->dof();
     if (joint_pos.size() != joint_count) {
-        std::ostringstream message;
-        message << "Invalid joint position size: expected " << joint_count << ", got " << joint_pos.size();
-        throw std::invalid_argument(message.str());
+        if (error != nullptr) {
+            *error = "Invalid joint position size: expected " + std::to_string(joint_count)
+                     + ", got " + std::to_string(joint_pos.size());
+        }
+        return false;
     }
     if (!joint_pos.allFinite()) {
-        throw std::invalid_argument("Joint position contains non-finite values");
+        return fail_with_error(error, "Joint position contains non-finite values");
     }
 
     constexpr double kJacobianDifferenceStep = 1e-6;
@@ -122,22 +132,28 @@ bool ArmSolve::inverse_dynamic(
         return false;
     }
     if (task_vel.size() != workspace_.jacobian.rows()) {
-        std::ostringstream message;
-        message << "Invalid task velocity size: expected " << workspace_.jacobian.rows() << ", got " << task_vel.size();
-        throw std::invalid_argument(message.str());
+        if (error != nullptr) {
+            *error = "Invalid task velocity size: expected "
+                     + std::to_string(workspace_.jacobian.rows()) + ", got " + std::to_string(task_vel.size());
+        }
+        return false;
     }
     if (task_acc.size() != workspace_.jacobian.rows()) {
-        std::ostringstream message;
-        message << "Invalid task acceleration size: expected " << workspace_.jacobian.rows() << ", got " << task_acc.size();
-        throw std::invalid_argument(message.str());
+        if (error != nullptr) {
+            *error = "Invalid task acceleration size: expected "
+                     + std::to_string(workspace_.jacobian.rows()) + ", got " + std::to_string(task_acc.size());
+        }
+        return false;
     }
     if (task_force.size() != workspace_.jacobian.rows()) {
-        std::ostringstream message;
-        message << "Invalid task force size: expected " << workspace_.jacobian.rows() << ", got " << task_force.size();
-        throw std::invalid_argument(message.str());
+        if (error != nullptr) {
+            *error = "Invalid task force size: expected "
+                     + std::to_string(workspace_.jacobian.rows()) + ", got " + std::to_string(task_force.size());
+        }
+        return false;
     }
     if (joint_torque->size() != joint_count) {
-        throw std::invalid_argument("Invalid joint torque output size");
+        return fail_with_error(error, "Invalid joint torque output size");
     }
     workspace_.jacobian_solver.compute(workspace_.jacobian);
 
@@ -172,23 +188,24 @@ bool ArmSolve::inverse_dynamic(
     return joint_torque->allFinite();
 }
 
-bool ArmSolve::inverse_velocity(const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& task_vel, Eigen::VectorXd* joint_vel) {
+bool ArmSolve::inverse_velocity(const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& task_vel,
+                                Eigen::VectorXd* joint_vel, std::string* error) {
     if (joint_vel == nullptr) {
-        return false;
+        return fail_with_error(error, "joint_vel output is null");
     }
 
     const int joint_count = model_->dof();
     if (joint_pos.size() != joint_count) {
-        throw std::invalid_argument("Invalid joint position size");
+        return fail_with_error(error, "Invalid joint position size");
     }
     if (!joint_pos.allFinite()) {
-        throw std::invalid_argument("Joint position contains non-finite values");
+        return fail_with_error(error, "Joint position contains non-finite values");
     }
     if (!ik_solver_->jacobian(joint_pos, &workspace_.jacobian)) {
         return false;
     }
     if (task_vel.size() != workspace_.jacobian.rows()) {
-        throw std::invalid_argument("Invalid task velocity size");
+        return fail_with_error(error, "Invalid task velocity size");
     }
 
     workspace_.jacobian_solver.compute(workspace_.jacobian);
@@ -203,22 +220,25 @@ bool ArmSolve::inverse_velocity(const Eigen::VectorXd& joint_pos, const Eigen::V
     return true;
 }
 
-bool ArmSolve::static_force(const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& joint_torque_residual, Eigen::VectorXd* task_force) {
+bool ArmSolve::static_force(const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& joint_torque_residual,
+                            Eigen::VectorXd* task_force, std::string* error) {
     if (task_force == nullptr) {
-        return false;
+        return fail_with_error(error, "task_force output is null");
     }
 
     const int joint_count = model_->dof();
     if (joint_pos.size() != joint_count) {
-        throw std::invalid_argument("Invalid joint position size");
+        return fail_with_error(error, "Invalid joint position size");
     }
     if (joint_torque_residual.size() != joint_count) {
-        std::ostringstream message;
-        message << "Invalid joint torque residual size: expected " << joint_count << ", got " << joint_torque_residual.size();
-        throw std::invalid_argument(message.str());
+        if (error != nullptr) {
+            *error = "Invalid joint torque residual size: expected " + std::to_string(joint_count)
+                     + ", got " + std::to_string(joint_torque_residual.size());
+        }
+        return false;
     }
     if (task_force->size() != 6) {
-        throw std::invalid_argument("Invalid task force output size");
+        return fail_with_error(error, "Invalid task force output size");
     }
 
     if (!ik_solver_->jacobian(joint_pos, &workspace_.jacobian)) {

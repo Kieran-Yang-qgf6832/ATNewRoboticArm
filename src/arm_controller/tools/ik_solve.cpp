@@ -18,7 +18,7 @@
  */
 
 #include "default6dof_task.hpp"
-#include "kinamic.hpp"
+#include "kinematic.hpp"
 #include "model_from_urdf.hpp"
 
 #include <chrono>

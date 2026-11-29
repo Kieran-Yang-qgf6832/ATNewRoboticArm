@@ -1,4 +1,4 @@
-#include "kinamic.hpp"
+#include "kinematic.hpp"
 
 #include <algorithm>
 #include <cmath>

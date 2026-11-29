@@ -1,6 +1,7 @@
 #include "arm_fsm.hpp"
 
 #include "arm_fsm_factory.hpp"
+#include "log_throttle.hpp"
 #include "trajectory.hpp"
 
 #include <algorithm>
@@ -103,20 +104,20 @@ bool compute_gravity_torque(
         // dq = ddq = 0 时 RNEA 退化为纯重力力矩。
         if (!factory->model_->inverse_dynamic(*joint_pos, zero, zero, gravity_torque)) {
             RCLCPP_WARN_THROTTLE(
-                factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+                factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
                 "%s: 重力补偿求解失败，本次退回纯 kp 保持（会有重力静差）", state_name);
             return false;
         }
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000, "%s: 重力补偿抛出异常：%s，本次退回纯 kp 保持", state_name,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow, "%s: 重力补偿抛出异常：%s，本次退回纯 kp 保持", state_name,
             error.what());
         return false;
     }
 
     if (!gravity_torque->allFinite()) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000, "%s: 重力补偿结果非有限值，本次退回纯 kp 保持", state_name);
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow, "%s: 重力补偿结果非有限值，本次退回纯 kp 保持", state_name);
         return false;
     }
 
@@ -627,7 +628,7 @@ bool IDELState::run(const rclcpp::Time& time) {
 
     const int64_t age_ns = now_ns - sample.stamp_ns;
     if (age_ns > timeout_ns_ || age_ns < -timeout_ns_) {
-        RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+        RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
                              "idel: base state stale %.1f ms (timeout %.0f ms); feedforward off, gravity hold continues",
                              static_cast<double>(age_ns) / 1e6, static_cast<double>(timeout_ns_) / 1e6);
         ff_enabled_  = false;
@@ -643,7 +644,7 @@ bool IDELState::run(const rclcpp::Time& time) {
     const Eigen::Vector3d angular_vel   = rotation_world_to_base * state.angular_velocity;
     const Eigen::Vector3d angular_accel = rotation_world_to_base * state.angular_acceleration;
     if (!linear_accel.allFinite() || !angular_vel.allFinite() || !angular_accel.allFinite()) {
-        RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+        RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
                              "idel: base motion sample contains non-finite values; feedforward off this cycle");
         ff_enabled_  = false;
         rearm_count_ = 0;
@@ -672,7 +673,7 @@ bool IDELState::run(const rclcpp::Time& time) {
             measured_, linear_accel, angular_vel, angular_accel, &base_ff_torque_);
         if (!ff_ok) {
             base_ff_torque_.setZero();
-            RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
                                  "idel: base motion torque solve failed; feedforward off this cycle");
         } else {
             for (Eigen::Index i = 0; i < base_ff_torque_.size(); ++i) {
@@ -1215,7 +1216,7 @@ bool CartTrajState::check_target_reachable(const Eigen::VectorXd& target, double
     }
 
     precheck_solution_ = precheck_seed_;
-    if (!factory->arm_solve_->inverse_kinamic(target, &precheck_solution_) || !precheck_solution_.allFinite()) {
+    if (!factory->arm_solve_->inverse_kinematic(target, &precheck_solution_) || !precheck_solution_.allFinite()) {
         *residual = factory->arm_solve_->last_ik_error_norm();
         return false;
     }
@@ -1329,7 +1330,7 @@ void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& 
             target(5) = rotation(2);
 
             Eigen::VectorXd solution = seed;
-            if (!factory->arm_solve_->inverse_kinamic(target, &solution) || solution.size() != odo || !solution.allFinite()) {
+            if (!factory->arm_solve_->inverse_kinematic(target, &solution) || solution.size() != odo || !solution.allFinite()) {
                 waypoint_plan_failed_ = true;
                 RCLCPP_ERROR(
                     logger,
@@ -1426,7 +1427,7 @@ bool CartTrajState::run_waypoint_motion(const rclcpp::Time& time) {
         }
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "waypoint trajectory inverse dynamics failed: %s",
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "waypoint trajectory inverse dynamics failed: %s",
             error.what());
         waypoint_active_ = false;
         state            = TrajPhase::STOP;
@@ -1779,14 +1780,14 @@ bool CartTrajState::run(const rclcpp::Time& time) {
     }
 
     try {
-        if (!factory->arm_solve_->inverse_kinamic(*target_pose, &joint_pos_)
+        if (!factory->arm_solve_->inverse_kinematic(*target_pose, &joint_pos_)
             || joint_pos_.size() != static_cast<Eigen::Index>(joint_count_) || !joint_pos_.allFinite()) {
             if (comp_active_) {
                 // 补偿开启时不中止整段轨迹：冻结在最后一个有效 world 参考并计数，
                 // 超过阈值时由 freeze_command 转成可恢复故障（切 idel）。
                 ++ik_failure_count_;
                 RCLCPP_WARN_THROTTLE(
-                    factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                    factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
                     "cart_traj: 位姿补偿后逆解失败（残余 %.4f m，iters=%d），冻结在上一拍参考（累计 %u 拍）",
                     factory->arm_solve_->last_ik_error_norm(), factory->arm_solve_->last_ik_iterations(), ik_failure_count_);
                 if (!freeze_command(time)) {
@@ -1807,14 +1808,14 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                 }
                 Eigen::VectorXd measured_task(6);
                 double error_norm = -1.0;
-                if (factory->arm_solve_->forward_kinamic(seed_joints, &measured_task)) {
+                if (factory->arm_solve_->forward_kinematic(seed_joints, &measured_task)) {
                     Eigen::VectorXd task_error(6);
                     if (factory->task_map_->error_map(point.pos, measured_task, &task_error)) {
                         error_norm = task_error.norm();
                     }
                 }
                 RCLCPP_WARN_THROTTLE(
-                    factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                    factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
                     "Cartesian IK failed at t=%.3f s: %s, ik_err=%.3e (iters=%d), tracking_err=%.6f\n"
                     "  target (9dp) = [%.9f, %.9f, %.9f, %.9f, %.9f, %.9f]\n"
                     "  seed   (9dp) = [%.9f, %.9f, %.9f, %.9f, %.9f, %.9f]\n"
@@ -1848,7 +1849,7 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                         || joint_pos_(index) > upper(index) + kCartJointLimitSlack) {
                         ++limit_reject_count_;
                         RCLCPP_WARN_THROTTLE(
-                            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
                             "cart_traj: 补偿后 joint%zu 解出 %.4f rad，超出模型限位 [%.4f, %.4f]，冻结在上一拍参考"
                             "（累计 %u 拍）",
                             i + 1, joint_pos_(index), lower(index), upper(index), limit_reject_count_);
@@ -1877,7 +1878,7 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         }
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "Cartesian trajectory solve failed: %s", error.what());
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "Cartesian trajectory solve failed: %s", error.what());
         if (comp_active_) {
             ++ik_failure_count_;
             if (!freeze_command(time)) {
@@ -2040,7 +2041,7 @@ void CartTrajState::mark_frozen(const rclcpp::Time& time) {
     const int64_t frozen_ns = now_ns - frozen_since_ns_;
     if (frozen_ns > comp_freeze_warn_ns_) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
             "cart_traj: 已冻结 %.0f ms（告警阈值 %.0f ms，故障阈值 %.0f ms）；超过故障阈值将切回 idel",
             static_cast<double>(frozen_ns) / 1e6, static_cast<double>(comp_freeze_warn_ns_) / 1e6,
             static_cast<double>(comp_freeze_fault_ns_) / 1e6);
@@ -2110,10 +2111,10 @@ bool CartTrajState::run_world_hold(const rclcpp::Time& time) {
     }
 
     try {
-        if (!factory->arm_solve_->inverse_kinamic(comp_pose_, &joint_pos_) || !joint_pos_.allFinite()) {
+        if (!factory->arm_solve_->inverse_kinematic(comp_pose_, &joint_pos_) || !joint_pos_.allFinite()) {
             ++ik_failure_count_;
             RCLCPP_WARN_THROTTLE(
-                factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
                 "cart_traj/world-hold: 逆解失败（残余 %.4f m），冻结在上一拍参考（累计 %u 拍）",
                 factory->arm_solve_->last_ik_error_norm(), ik_failure_count_);
             if (!freeze_command(time)) {
@@ -2135,7 +2136,7 @@ bool CartTrajState::run_world_hold(const rclcpp::Time& time) {
                     || joint_pos_(index) > upper(index) + kCartJointLimitSlack) {
                     ++limit_reject_count_;
                     RCLCPP_WARN_THROTTLE(
-                        factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+                        factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
                         "cart_traj/world-hold: joint%zu 解出 %.4f rad，超出模型限位 [%.4f, %.4f]，冻结在上一拍参考"
                         "（累计 %u 拍）",
                         i + 1, joint_pos_(index), lower(index), upper(index), limit_reject_count_);
@@ -2158,7 +2159,7 @@ bool CartTrajState::run_world_hold(const rclcpp::Time& time) {
         }
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "cart_traj/world-hold: solve failed: %s",
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "cart_traj/world-hold: solve failed: %s",
             error.what());
         if (!freeze_command(time)) {
             set_fault_stage("world hold: solve threw (frozen too long)");
@@ -2439,7 +2440,7 @@ bool JointTrajState::run_waypoint_motion(const rclcpp::Time& time) {
         }
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "waypoint trajectory inverse dynamics failed: %s",
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "waypoint trajectory inverse dynamics failed: %s",
             error.what());
         waypoint_active_ = false;
         state            = TrajPhase::STOP;
@@ -2551,7 +2552,7 @@ bool JointTrajState::run(const rclcpp::Time& time) {
             }
         } catch (const std::exception& error) {
             RCLCPP_WARN_THROTTLE(
-                factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "Joint trajectory inverse dynamics failed: %s",
+                factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "Joint trajectory inverse dynamics failed: %s",
                 error.what());
             state = TrajPhase::STOP;
             traj.stop();
@@ -2630,7 +2631,7 @@ bool ServoState::enter(const std::string& last_state, const rclcpp::Time& time) 
         joint_pos_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
     }
     try {
-        if (!factory->arm_solve_->forward_kinamic(joint_pos_, &task_position_)
+        if (!factory->arm_solve_->forward_kinematic(joint_pos_, &task_position_)
             || task_position_.size() != static_cast<Eigen::Index>(task_dof_) || !task_position_.allFinite()) {
             return false;
         }
@@ -2682,7 +2683,7 @@ bool ServoState::run(const rclcpp::Time& time) {
     }
 
     try {
-        if (!factory->arm_solve_->inverse_kinamic(desired_task_position_, &joint_pos_)
+        if (!factory->arm_solve_->inverse_kinematic(desired_task_position_, &joint_pos_)
             || !factory->arm_solve_->inverse_velocity(joint_pos_, desired_task_velocity_, &joint_velocity_)
             || !factory->arm_solve_->inverse_dynamic(
                 joint_pos_, desired_task_velocity_, desired_task_acceleration_, task_force_, &torque_)) {
@@ -2772,7 +2773,7 @@ bool AdmittanceState::enter(const std::string& last_state, const rclcpp::Time& t
         joint_velocity_(static_cast<Eigen::Index>(i)) = factory->state_[i].velocity;
     }
     try {
-        if (!factory->arm_solve_->forward_kinamic(joint_pos_, &task_position_)
+        if (!factory->arm_solve_->forward_kinematic(joint_pos_, &task_position_)
             || task_position_.size() != static_cast<Eigen::Index>(task_dof_) || !task_position_.allFinite()) {
             return false;
         }
@@ -2899,7 +2900,7 @@ bool AdmittanceState::run(const rclcpp::Time& time) {
 
     try {
         task_force_.setZero();
-        if (!factory->arm_solve_->inverse_kinamic(desired_task_position_, &joint_pos_)
+        if (!factory->arm_solve_->inverse_kinematic(desired_task_position_, &joint_pos_)
             || !factory->arm_solve_->inverse_velocity(joint_pos_, desired_task_velocity_, &torque_)
             || !factory->arm_solve_->inverse_dynamic(
                 joint_pos_, desired_task_velocity_, desired_task_acceleration_, task_force_, &model_torque_)) {
@@ -2993,13 +2994,13 @@ bool TeachPendantState::run(const rclcpp::Time& time) {
 
     try {
         if (!factory->arm_solve_->inverse_dynamic(joint_pos_, task_zero_, task_zero_, task_zero_, &gravity_torque_)
-            || !factory->arm_solve_->forward_kinamic(joint_pos_, &end_effector_pose_)) {
-            RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "Teach pendant solve failed");
+            || !factory->arm_solve_->forward_kinematic(joint_pos_, &end_effector_pose_)) {
+            RCLCPP_WARN_THROTTLE(factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "Teach pendant solve failed");
             return false;
         }
     } catch (const std::exception& error) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000, "Teach pendant gravity compensation failed: %s",
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal, "Teach pendant gravity compensation failed: %s",
             error.what());
         return false;
     }
@@ -3007,7 +3008,7 @@ bool TeachPendantState::run(const rclcpp::Time& time) {
     if (gravity_torque_.size() != static_cast<Eigen::Index>(joint_count_) || !gravity_torque_.allFinite() || end_effector_pose_.size() != 6
         || !end_effector_pose_.allFinite()) {
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
             "Teach pendant solve returned invalid result: gravity torque size=%ld, pose size=%ld", gravity_torque_.size(),
             end_effector_pose_.size());
         return false;
@@ -3024,7 +3025,7 @@ bool TeachPendantState::run(const rclcpp::Time& time) {
     }
 
     RCLCPP_INFO_THROTTLE(
-        factory->node_->get_logger(), *factory->node_->get_clock(), 200,
+        factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleFast,
         "Teach pendant end-effector pose: position[x=%.6f, y=%.6f, z=%.6f], "
         "rotation_vector[rx=%.6f, ry=%.6f, rz=%.6f]",
         end_effector_pose_(0), end_effector_pose_(1), end_effector_pose_(2), end_effector_pose_(3), end_effector_pose_(4),
@@ -3576,7 +3577,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
         write_command(true);
         cache_status(world_target_, world_target_, 0.0, 0.0, false, false, now_ns);
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
             "inertial_hold: 尚未收到基座状态（话题 '%s'），指令冻结", base_topic_.c_str());
         return true;
     }
@@ -3588,7 +3589,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
         write_command(true);
         cache_status(world_target_, world_target_, 0.0, 0.0, false, false, now_ns);
         RCLCPP_ERROR_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
             "inertial_hold: 基座状态已 %.1f ms 未更新（超时 %.0f ms），关节指令冻结并等待话题恢复",
             static_cast<double>(age_ns) / 1e6, static_cast<double>(timeout_ns_) / 1e6);
         return true;
@@ -3603,19 +3604,19 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
         write_command(true);
         cache_status(world_target_, world_target_, 0.0, 0.0, true, false, now_ns);
         RCLCPP_ERROR_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
             "inertial_hold: base 系目标位姿含非有限值，指令冻结");
         return true;
     }
 
     // 逆解：种子是上一拍解。基座动得慢，相邻两拍目标只差毫米级，热启动通常 1~3 次收敛。
-    const bool ik_ok = factory->arm_solve_->inverse_kinamic(task_target_, &seed_);
+    const bool ik_ok = factory->arm_solve_->inverse_kinematic(task_target_, &seed_);
     if (!ik_ok) {
         // 沿用上一拍指令：目标已不可达时，宁可停在原地等人看，也不把怪解发出去。
         write_command(true);
         cache_status(world_target_, world_target_, 0.0, 0.0, true, false, now_ns);
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 1000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
             "inertial_hold: 逆解未收敛（目标可能已超出可达集，残余 %.4f m），沿用上一拍指令；"
             "检查基座轨迹幅值或起始位形",
             factory->arm_solve_->last_ik_position_error_norm());
@@ -3634,7 +3635,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     if (!factory->arm_solve_->inverse_velocity(seed_, task_velocity_, &joint_vel_cmd_)) {
         joint_vel_cmd_.setZero();
         RCLCPP_WARN_THROTTLE(
-            factory->node_->get_logger(), *factory->node_->get_clock(), 2000,
+            factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
             "inertial_hold: 速度前馈求解失败，本周期速度前馈置零");
     }
 

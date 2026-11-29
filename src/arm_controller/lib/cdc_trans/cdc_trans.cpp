@@ -184,7 +184,7 @@ void CDCTrans::process_once() {
     }
 }
 
-void CDCTrans::regeiser_recv_cb(std::function<void(const uint8_t* data, int size)> recv_cb) {
+void CDCTrans::register_recv_cb(std::function<void(const uint8_t* data, int size)> recv_cb) {
     cdc_recv_cb = std::move(recv_cb);
 }
 
