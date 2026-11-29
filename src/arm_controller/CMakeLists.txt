@@ -66,6 +66,17 @@ add_library(arm_controller SHARED
   controller/src/sim_pid_controller.cpp
   controller/src/arm_real_interfaces.cpp
   arm/arm_fsm.cpp
+  arm/arm_fsm_helpers.cpp
+  arm/hold_gravity_feedforward.cpp
+  arm/idel_state.cpp
+  arm/reset_state.cpp
+  arm/cart_traj_state.cpp
+  arm/joint_traj_state.cpp
+  arm/servo_state.cpp
+  arm/admittance_state.cpp
+  arm/teach_pendant_state.cpp
+  arm/paramter_measure_state.cpp
+  arm/inertial_hold_state.cpp
   arm/default6dof_task.cpp
   arm/model_from_urdf.cpp
   lib/calculate/arm.cpp
