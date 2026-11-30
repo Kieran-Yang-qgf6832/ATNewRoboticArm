@@ -293,6 +293,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
     // 实机模式：置 true 时拒绝 teach_pendant / measure 这两个物理上不成立的状态
     // （MCU 不接收阻抗增益、不上报加速度，joint6 无电机）。
     auto_declare<bool>("real_mode", false);
+    // 臂型能力声明：四轴 profile 传 false；控制器据此拒绝在四轴上启用基座补偿。
+    auto_declare<bool>("base_motion_capable", true);
     // 位置约束类轨迹（position-only / position-and-axis）与笛卡尔多路点的放行开关。
     // 与 real_mode 解耦：仿真默认 true，实机在 real-compat 仿真验证通过后再显式打开。
     // 默认 false 时这两类轨迹在下发任何运动之前被拒绝并回 idel。
@@ -342,23 +344,30 @@ controller_interface::CallbackReturn ArmController::on_init() {
         return controller_interface::CallbackReturn::ERROR;
     }
 
-    // 任务空间映射由 profile 决定：full_6dof / tool_axis_5d。
-    // 维度取自映射对象；新增四轴时只需在 profile 中换映射，不改这里的白名单。
+    // 任务空间映射由 profile 决定：full_6dof / tool_axis_5d / xyz_q4。
+    // 工厂已在构造时按同一字符串选好映射，这里只做二次校验与日志。
     std::string task_mapping;
     node->get_parameter("task_mapping", task_mapping);
-    if (task_mapping != "full_6dof" && task_mapping != "tool_axis_5d") {
+    if (task_mapping != "full_6dof" && task_mapping != "tool_axis_5d" && task_mapping != "xyz_q4") {
         RCLCPP_ERROR(
-            node->get_logger(), "task_mapping='%s' 非法，只允许 full_6dof 或 tool_axis_5d。", task_mapping.c_str());
+            node->get_logger(), "task_mapping='%s' 非法，只允许 full_6dof、tool_axis_5d 或 xyz_q4。",
+            task_mapping.c_str());
         return controller_interface::CallbackReturn::ERROR;
     }
-    fsm_factory->task_map_->set_roll_free(task_mapping == "tool_axis_5d");
 
     node->get_parameter("real_mode", real_mode_);
     const bool allow_constrained_traj = node->get_parameter("allow_constrained_traj").as_bool();
+    if (!node->get_parameter("base_motion_capable").as_bool() &&
+        (node->get_parameter("base_comp_enable").as_bool() || node->get_parameter("base_ff_motion_enable").as_bool())) {
+        RCLCPP_ERROR(node->get_logger(), "当前臂型不支持基座运动补偿， refuse to enable base compensation");
+        return controller_interface::CallbackReturn::ERROR;
+    }
+    const char* mapping_desc = task_mapping == "tool_axis_5d" ? "位置 + 工具指向，不控滚转"
+                               : task_mapping == "xyz_q4"     ? "位置 + joint4 自转角"
+                                                              : "完整 6 维位姿";
     RCLCPP_INFO(
         node->get_logger(), "task_mapping=%s, task_dim=%d（%s），real_mode=%s，allow_constrained_traj=%s",
-        task_mapping.c_str(), fsm_factory->task_map_->task_dim(),
-        task_mapping == "tool_axis_5d" ? "位置 + 工具指向，不控滚转" : "完整 6 维位姿", real_mode_ ? "true" : "false",
+        task_mapping.c_str(), fsm_factory->task_map_->task_dim(), mapping_desc, real_mode_ ? "true" : "false",
         allow_constrained_traj ? "true" : "false (position-constrained trajectories disabled)");
 
     // O19：力矩前馈斜率限制（0 = 关闭）。这里打出生效值——默认为 300 N·m/s 时，
@@ -560,7 +569,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
                 pending.exp_state      = true;
                 pending.exp_state_name = requested;
             } else if (name == "joints" || name == "command_interface_prefix" || name == "task_mapping"
-                       || name == "end_effector_frame" || name == "real_mode" || name == "allow_constrained_traj"
+                       || name == "end_effector_frame" || name == "base_motion_capable" || name == "real_mode"
+                       || name == "allow_constrained_traj"
                        || name == "idel_ff_gain" || name == "idel_ff_joint_mask" || name == "idel_ff_torque_limit"
                        || name == "idel_ff_transition_ramp_s" || name == "idel_ff_max_resonance_hz") {
                 // 接口、任务空间映射、末端 frame、轨迹放行开关与 idel_ff 的前馈参数在构造阶段读取，

@@ -90,5 +90,6 @@ private:
 
     std::shared_ptr<ModelBase> model_;
     std::shared_ptr<IKSolver> ik_solver_;
+    int task_dim_{6}; ///< 当前任务空间维度，取自 TaskMapping
     Workspace workspace_;
 };

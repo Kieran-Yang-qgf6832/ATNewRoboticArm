@@ -21,6 +21,7 @@
 """
 
 import os
+import tempfile
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -35,23 +36,32 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
+import yaml
 
 
 def _resolve_arm_profile(context):
     arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
-    profile, _, _, _ = resolve_arm_profile(arm_type)
-    return [SetLaunchConfiguration("resolved_ee_frame", profile["end_effector_frame"])]
+    profile, _, mujoco_model, _ = resolve_arm_profile(arm_type)
+    tasks_config = context.perform_substitution(LaunchConfiguration("tasks_config"))
+    if not tasks_config:
+        tasks_config = profile["tasks_config_path"]
+    resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
+    handle, path = tempfile.mkstemp(prefix="task_runner_profile_", suffix=".yaml")
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        yaml.safe_dump({"task_runner": {"ros__parameters": {"joints": profile["joints"]}}}, stream, allow_unicode=True)
+    return [
+        SetLaunchConfiguration("resolved_ee_frame", profile["end_effector_frame"]),
+        SetLaunchConfiguration("resolved_tasks_config", tasks_config),
+        SetLaunchConfiguration("resolved_mujoco_model", resolved_mujoco),
+        SetLaunchConfiguration("resolved_task_profile_override", path),
+    ]
 
 
 def generate_launch_description():
-    arm_model_share = get_package_share_directory("arm_model")
     launch_pack_share = get_package_share_directory("launch_pack")
-    tasks_share = get_package_share_directory("tasks")
 
     sim_launch = os.path.join(launch_pack_share, "launch", "arm_controller_test_sim.launch.py")
-    default_tasks_config = os.path.join(tasks_share, "config", "tasks.yaml")
-    default_mujoco_model = os.path.join(arm_model_share, "model", "scene.xml")
 
     task_sequence_arg = DeclareLaunchArgument(
         "task_sequence",
@@ -60,8 +70,8 @@ def generate_launch_description():
     )
     tasks_config_arg = DeclareLaunchArgument(
         "tasks_config",
-        default_value=default_tasks_config,
-        description="任务 YAML 路径；默认 tasks share 下的 config/tasks.yaml",
+        default_value="",
+        description="任务 YAML 路径；留空时由臂型 profile 选择",
     )
     headless_arg = DeclareLaunchArgument(
         "headless",
@@ -75,8 +85,8 @@ def generate_launch_description():
     )
     mujoco_model_arg = DeclareLaunchArgument(
         "mujoco_model",
-        default_value=default_mujoco_model,
-        description="MuJoCo MJCF 场景；视觉场景可传 scene_vision.xml / scene_vision_raised.xml",
+        default_value="",
+        description="MuJoCo MJCF 场景；留空时由臂型 profile 选择",
     )
     controller_overlay_arg = DeclareLaunchArgument(
         "controller_overlay",
@@ -110,7 +120,7 @@ def generate_launch_description():
             "arm_type": LaunchConfiguration("arm_type"),
             "headless": LaunchConfiguration("headless"),
             "show_rviz": LaunchConfiguration("show_rviz"),
-            "mujoco_model": LaunchConfiguration("mujoco_model"),
+            "mujoco_model": LaunchConfiguration("resolved_mujoco_model"),
             "controller_overlay": LaunchConfiguration("controller_overlay"),
             "record_bag": LaunchConfiguration("record_bag"),
             "bag_dir": LaunchConfiguration("bag_dir"),
@@ -123,9 +133,10 @@ def generate_launch_description():
         name="task_runner",
         output="screen",
         parameters=[
+            ParameterFile(LaunchConfiguration("resolved_task_profile_override")),
             {
                 "use_sim_time": True,
-                "tasks_config": LaunchConfiguration("tasks_config"),
+                "tasks_config": LaunchConfiguration("resolved_tasks_config"),
                 "ee_frame": LaunchConfiguration("resolved_ee_frame"),
                 "task_sequence": LaunchConfiguration("task_sequence"),
                 "exit_when_idle": ParameterValue(LaunchConfiguration("exit_when_idle"), value_type=bool),
@@ -140,12 +151,12 @@ def generate_launch_description():
     return LaunchDescription(
         [
             arm_type_arg(),
+            tasks_config_arg,
+            mujoco_model_arg,
             OpaqueFunction(function=_resolve_arm_profile),
             task_sequence_arg,
-            tasks_config_arg,
             headless_arg,
             show_rviz_arg,
-            mujoco_model_arg,
             controller_overlay_arg,
             exit_when_idle_arg,
             record_bag_arg,

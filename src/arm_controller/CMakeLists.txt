@@ -78,6 +78,7 @@ add_library(arm_controller SHARED
   arm/paramter_measure_state.cpp
   arm/inertial_hold_state.cpp
   arm/default6dof_task.cpp
+  arm/default4dof_task.cpp
   arm/model_from_urdf.cpp
   lib/calculate/arm.cpp
   lib/calculate/base_compensator.cpp

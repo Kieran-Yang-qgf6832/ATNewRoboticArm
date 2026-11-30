@@ -11,6 +11,7 @@
 #include <robot_msgs/msg/vector.hpp>
 
 #include "hold_gravity_feedforward.hpp"
+#include "task.hpp"
 #include "trajectory.hpp"
 
 class FSMArmControlFactory;
@@ -52,6 +53,9 @@ bool trajectory_finished(const Trajectory& traj, const rclcpp::Time& start_time,
 bool load_trajectory_from_message(
     const std::vector<robot_msgs::msg::Vector>& points, const std::vector<float>& seconds, std::size_t dof,
     Trajectory* traj);
+bool load_task_trajectory_from_message(
+    const TaskMapping& mapping, const Eigen::VectorXd& seed, const std::vector<robot_msgs::msg::Vector>& points,
+    const std::vector<float>& seconds, Trajectory* traj, Eigen::VectorXd* task_point, std::string* why);
 Eigen::VectorXd resolve_waypoint_limit(
     FSMArmControlFactory* factory, std::size_t joint_count, const char* name, double fallback,
     const Eigen::VectorXd* model_upper);

@@ -68,19 +68,25 @@ import yaml
 def _resolve_arm_profile(context):
     """把 arm_type 展开为控制器覆盖文件与 URDF 路径，供后续节点 Substitution 使用。"""
     arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
-    _, urdf_path, _, controller_parameters = resolve_arm_profile(arm_type)
-    overrides = {PARAMS['controller_node']: {"ros__parameters": dict(controller_parameters, urdf_path=urdf_path)}}
+    profile, urdf_path, mujoco_model, controller_parameters = resolve_arm_profile(arm_type)
+    overrides = {
+        PARAMS['controller_node']: {"ros__parameters": dict(controller_parameters, urdf_path=urdf_path)},
+        "sim_pid_controller": {
+            "ros__parameters": {"joints": profile.get("sim_pid_joints", profile["joints"])}
+        },
+    }
     handle, path = tempfile.mkstemp(prefix="arm_controller_profile_", suffix=".yaml")
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
         yaml.safe_dump(overrides, stream, allow_unicode=True)
+    resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
     return [
         SetLaunchConfiguration("resolved_urdf_path", urdf_path),
         SetLaunchConfiguration("resolved_profile_override", path),
+        SetLaunchConfiguration("resolved_mujoco_model", resolved_mujoco),
     ]
 
 
 def generate_launch_description():
-    arm_model_share = get_package_share_directory("arm_model")
     launch_pack_share = get_package_share_directory("launch_pack")
 
     controller_yaml = os.path.join(launch_pack_share, "config", "ros2_controller.yaml")
@@ -97,7 +103,7 @@ def generate_launch_description():
             " headless:=",
             LaunchConfiguration("headless"),
             " mujoco_model:=",
-            LaunchConfiguration("mujoco_model"),
+            LaunchConfiguration("resolved_mujoco_model"),
             " floating_base:=",
             LaunchConfiguration("floating_base"),
         ]
@@ -129,7 +135,7 @@ def generate_launch_description():
 
     mujoco_model_arg = DeclareLaunchArgument(
         "mujoco_model",
-        default_value=os.path.join(arm_model_share, "model", "scene.xml"),
+        default_value="",
         description=(
             "MuJoCo 加载的 MJCF 场景。默认 scene.xml（辨识/测量共用）；"
             "视觉验证时传 arm_model/model/scene_vision.xml（含相机与红色目标箱）"
@@ -322,9 +328,9 @@ def generate_launch_description():
     return LaunchDescription(
         [
             arm_type_arg(),
+            mujoco_model_arg,
             OpaqueFunction(function=_resolve_arm_profile),
             headless_arg,
-            mujoco_model_arg,
             floating_base_arg,
             controller_overlay_arg,
             show_rviz_arg,

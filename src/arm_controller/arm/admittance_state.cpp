@@ -16,10 +16,10 @@ void AdmittanceState::load_admittance_parameters(const char* name, const Eigen::
 AdmittanceState::AdmittanceState(const std::string& name, std::any ctx)
     : FSM(name, ctx)
     , factory(std::any_cast<FSMArmControlFactory*>(ctx))
-    , traj(6, static_cast<int>(kMaxArmTrajectoryPoints))
-    , point(6) {
+    , traj(static_cast<int>(factory->task_dof_), static_cast<int>(kMaxArmTrajectoryPoints))
+    , point(static_cast<int>(factory->task_dof_)) {
     joint_count_ = model_dof_from_context(ctx);
-    task_dof_    = 6;
+    task_dof_    = factory->task_dof_;
     joint_pos_.resize(static_cast<Eigen::Index>(joint_count_));
     joint_velocity_.resize(static_cast<Eigen::Index>(joint_count_));
     joint_acceleration_.setZero(static_cast<Eigen::Index>(joint_count_));
@@ -52,6 +52,12 @@ AdmittanceState::AdmittanceState(const std::string& name, std::any ctx)
 
     admittance_cmd_sub_ = factory->node_->create_subscription<robot_msgs::msg::AdmittanceCmd>(
         "arm_admittance", rclcpp::QoS(10), [this](const robot_msgs::msg::AdmittanceCmd& msg) {
+            if (task_dof_ != 6) {
+                RCLCPP_WARN(
+                    factory->node_->get_logger(),
+                    "admittance: 当前任务维度 %zu，导纳轨迹contract仍为 6 维，拒绝装载", task_dof_);
+                return;
+            }
             if (trajectory_active_ || !load_trajectory_from_message(msg.position, msg.seconds, task_dof_, &traj)) {
                 return;
             }

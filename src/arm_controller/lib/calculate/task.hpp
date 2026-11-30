@@ -22,8 +22,15 @@ class TaskMapping {
 public:
     virtual ~TaskMapping() = default;
 
-    /// 任务向量维度；六轴映射保持 6，四轴映射在 profile 中替换为 4。
-    virtual int task_dim() const { return 6; }
+    /**
+     * @brief 任务空间维度；六轴为 6，四轴为 4。
+     *
+     * IKSolver / ArmSolve / FSM 工作区都从这里取维度，不再写死 6。
+     */
+    virtual int task_dim() const = 0;
+
+    /// 任务坐标中属于位置的分量个数（默认 3）。
+    virtual Eigen::Index position_dim() const { return 3; }
 
     // Map the model state to the user-defined task coordinates.
     virtual bool position_map(const Eigen::VectorXd& joint_pos, const Eigen::Isometry3d& pose, Eigen::VectorXd* task_position) = 0;
@@ -67,6 +74,22 @@ public:
      * @return true 计算成功
      */
     virtual bool error_map(const Eigen::VectorXd& target, const Eigen::VectorXd& current, Eigen::VectorXd* error) = 0;
+
+    /**
+     * @brief 6 维位姿指令 -> 当前任务空间的目标坐标
+     *
+     * 消息契约固定为 [x, y, z, rx, ry, rz]，由控制器投影到当前映射的任务空间：
+     * 六轴原样拷贝，四轴取 [x, y, z] + 当前 joint4 自转角。默认实现只做等长拷贝。
+     */
+    virtual bool target_from_pose(
+        const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& pose, Eigen::VectorXd* target) const {
+        (void)joint_pos;
+        if (target == nullptr || pose.size() == 0 || target->size() != pose.size()) {
+            return false;
+        }
+        *target = pose;
+        return target->allFinite();
+    }
 
     /**
      * @brief 切换「是否放弃绕工具轴的姿态控制」（5 维任务）

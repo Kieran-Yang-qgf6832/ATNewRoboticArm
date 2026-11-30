@@ -25,14 +25,17 @@
 #include "arm.hpp"
 #include "arm_fsm.hpp"
 #include "base_motion_provider.hpp"
+#include "default4dof_task.hpp"
 #include "default6dof_task.hpp"
 #include "fsm_factory.hpp"
 #include "model_from_urdf.hpp"
 #include "modelbase.hpp"
 #include "task.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <rclcpp/qos.hpp>
+#include <stdexcept>
 #include <robot_msgs/contracts.hpp>
 #include <robot_msgs/msg/detail/joint_traj_cmd__struct.hpp>
 #include <string>
@@ -83,9 +86,25 @@ public:
         node_ = node;
         const std::string end_effector_frame =
             node->has_parameter("end_effector_frame") ? node->get_parameter("end_effector_frame").as_string() : "link6";
-        model_    = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), end_effector_frame);
-        task_map_ = std::make_shared<Default6DofTaskSpaceMapping>();
-        arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_);         // 加载机器人模型
+        model_ = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), end_effector_frame);
+
+        // 任务空间映射由臂型 profile 的 task_mapping 决定；必须在 ArmSolve 构造前选好，
+        // 否则 IKSolver 会持有错误的映射对象。
+        const std::string task_mapping =
+            node->has_parameter("task_mapping") ? node->get_parameter("task_mapping").as_string() : "full_6dof";
+        if (task_mapping == "full_6dof") {
+            task_map_ = std::make_shared<Default6DofTaskSpaceMapping>();
+        } else if (task_mapping == "tool_axis_5d") {
+            auto mapping = std::make_shared<Default6DofTaskSpaceMapping>();
+            mapping->set_roll_free(true);
+            task_map_ = mapping;
+        } else if (task_mapping == "xyz_q4") {
+            task_map_ = std::make_shared<Default4DofTaskSpaceMapping>();
+        } else {
+            throw std::runtime_error("task_mapping must be full_6dof, tool_axis_5d or xyz_q4");
+        }
+        task_dof_  = static_cast<std::size_t>(task_map_->task_dim());
+        arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_); // 加载机器人模型
 
         // 基座状态只订阅一次，inertial_hold / idel / 运动态共用同一帧。
         // 参数由控制器在构造工厂之前 auto_declare；工具类若直接构造工厂而没有该参数，
@@ -138,6 +157,9 @@ public:
      * @see Default6DofTaskSpaceMapping
      */
     std::shared_ptr<TaskMapping> task_map_;
+
+    /// 当前任务空间维度，取自 task_map_->task_dim()。
+    std::size_t task_dof_{6};
 
     /**
      * @brief 当前关节状态数组

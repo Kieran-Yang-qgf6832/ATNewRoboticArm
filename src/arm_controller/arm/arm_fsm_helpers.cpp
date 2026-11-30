@@ -275,6 +275,69 @@ bool load_trajectory_from_message(
 }
 
 /**
+ * @brief 把消息里的 6 维位姿轨迹投影成当前任务空间的轨迹
+ *
+ * 消息契约固定为 [x, y, z, rx, ry, rz]，由 TaskMapping 投影：六轴原样拷贝，
+ * 四轴取 [x, y, z] + seed 里的 joint4 自转角。在订阅回调（非实时线程）调用。
+ */
+bool load_task_trajectory_from_message(
+    const TaskMapping& mapping, const Eigen::VectorXd& seed, const std::vector<robot_msgs::msg::Vector>& points,
+    const std::vector<float>& seconds, Trajectory* traj, Eigen::VectorXd* task_point, std::string* why) {
+    const auto fail = [why](const std::string& message) {
+        if (why != nullptr) {
+            *why = message;
+        }
+        return false;
+    };
+
+    if (traj == nullptr || task_point == nullptr || points.empty() || seconds.size() != points.size()
+        || points.size() > traj->capacity()) {
+        return fail("trajectory message is empty, too long, or has inconsistent timestamps");
+    }
+
+    const auto task_dim = static_cast<std::size_t>(mapping.task_dim());
+    if (task_dim == 0 || task_point->size() != static_cast<Eigen::Index>(task_dim)) {
+        return fail("task space dimension is not initialized");
+    }
+
+    traj->clear();
+    Eigen::VectorXd pose(6);
+    std::vector<float> position(task_dim);
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (points[i].pos.size() != 6) {
+            return fail("cartesian trajectory points must be 6D poses [x, y, z, rx, ry, rz]");
+        }
+        if (seconds[i] < 0.0f || !std::isfinite(seconds[i])) {
+            return fail("trajectory timestamps must be finite and non-negative");
+        }
+        for (int k = 0; k < 6; ++k) {
+            pose(k) = points[i].pos[k];
+        }
+        if (!mapping.target_from_pose(seed, pose, task_point)) {
+            return fail("failed to project the 6D pose onto the task space");
+        }
+        for (std::size_t k = 0; k < task_dim; ++k) {
+            position[k] = static_cast<float>((*task_point)(static_cast<Eigen::Index>(k)));
+        }
+
+        std::vector<float> velocity;
+        std::vector<float> acceleration;
+        if (!points[i].vel.empty() || !points[i].acc.empty()) {
+            if (task_dim != 6) {
+                return fail("the 4-DOF task space does not accept velocity/acceleration feedforward");
+            }
+            velocity     = points[i].vel;
+            acceleration = points[i].acc;
+        }
+        if (!traj->add_point(
+                position, velocity, acceleration, rclcpp::Duration(std::chrono::duration<double>(seconds[i])))) {
+            return fail("failed to append a trajectory point");
+        }
+    }
+    return !traj->empty();
+}
+
+/**
  * @brief 解析多路点 C3 轨迹的每关节限位（构造阶段调用一次）
  *
  * 长度规则与 controller on_init 的日志口径一致：长度 1 = 全部关节广播，长度 = 关节数

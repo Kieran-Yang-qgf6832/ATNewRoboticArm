@@ -31,9 +31,11 @@ void IKSolver::set_iteration_limit(int limit) {
 }
 
 void IKSolver::record_error(const Eigen::VectorXd& error) {
+    const Eigen::Index position_dim =
+        std::min<Eigen::Index>(task_mapping_->position_dim(), error.size());
     last_error_norm_          = error.norm();
-    last_position_error_norm_ = error.size() >= 6 ? error.head<3>().norm() : last_error_norm_;
-    last_axis_error_norm_     = error.size() >= 6 ? error.tail<3>().norm() : 0.0;
+    last_position_error_norm_ = position_dim > 0 ? error.head(position_dim).norm() : last_error_norm_;
+    last_axis_error_norm_     = error.size() > position_dim ? error.tail(error.size() - position_dim).norm() : 0.0;
 }
 
 void IKSolver::set_posture_reference(const Eigen::VectorXd& reference) {
@@ -57,30 +59,36 @@ IKSolver::IKSolver(std::shared_ptr<ModelBase> robot, std::shared_ptr<TaskMapping
         throw std::invalid_argument("IKSolver requires a TaskMapping");
     }
 
+    task_dim_ = task_mapping_->task_dim();
+    if (task_dim_ <= 0) {
+        throw std::invalid_argument("TaskMapping::task_dim() must be positive");
+    }
+    const Eigen::Index task_dim    = static_cast<Eigen::Index>(task_dim_);
     const Eigen::Index joint_count = robot_->dof();
     workspace_.solution.resize(joint_count);
-    workspace_.current.resize(6);
-    workspace_.error.resize(6);
-    workspace_.zero_error.setZero(6);
+    workspace_.current.resize(task_dim);
+    workspace_.error.resize(task_dim);
+    workspace_.zero_error.setZero(task_dim);
     workspace_.trial.resize(joint_count);
-    workspace_.trial_error.resize(6);
+    workspace_.trial_error.resize(task_dim);
     workspace_.rhs.resize(joint_count);
     workspace_.joint_step.resize(joint_count);
     workspace_.seed.resize(joint_count);
     workspace_.posture_step.resize(joint_count);
-    workspace_.task_posture_step.resize(6);
+    workspace_.task_posture_step.resize(task_dim);
     workspace_.rhs_posture.resize(joint_count);
     workspace_.joint_step_posture.resize(joint_count);
     workspace_.geometric_jacobian.resize(6, joint_count);
     posture_reference_.resize(joint_count);
-    workspace_.task_jacobian.resize(6, joint_count);
+    workspace_.task_jacobian.resize(task_dim, joint_count);
     workspace_.hessian.resize(joint_count, joint_count);
     workspace_.hessian.setZero();
     workspace_.ldlt.compute(workspace_.hessian);
 }
 
 bool IKSolver::task_position(const Eigen::VectorXd& joint_pos, Eigen::VectorXd* task_position) {
-    if (task_position == nullptr || joint_pos.size() != robot_->dof() || task_position->size() != 6) {
+    if (task_position == nullptr || joint_pos.size() != robot_->dof()
+        || task_position->size() != static_cast<Eigen::Index>(task_dim_)) {
         return false;
     }
 
@@ -92,8 +100,9 @@ bool IKSolver::task_position(const Eigen::VectorXd& joint_pos, Eigen::VectorXd* 
 }
 
 bool IKSolver::jacobian(const Eigen::VectorXd& joint_pos, const Eigen::VectorXd& error, Eigen::MatrixXd* task_jacobian) {
-    if (task_jacobian == nullptr || joint_pos.size() != robot_->dof() || task_jacobian->rows() != 6
-        || task_jacobian->cols() != robot_->dof() || error.size() != 6) {
+    if (task_jacobian == nullptr || joint_pos.size() != robot_->dof()
+        || task_jacobian->rows() != static_cast<Eigen::Index>(task_dim_) || task_jacobian->cols() != robot_->dof()
+        || error.size() != static_cast<Eigen::Index>(task_dim_)) {
         return false;
     }
 
@@ -131,11 +140,18 @@ IKSolver::SolveResult IKSolver::solve(const Eigen::VectorXd& target, Eigen::Vect
     // 否则沿用单一误差范数（6 维混合 / position-only 纯位置）。5 维模式下
     // error.tail<3>() 是投影后的旋转误差，其范数即工具 z 轴的角误差（小角度下精确）。
     const auto converged = [this, tolerance](const Eigen::VectorXd& error) {
-        if (error.size() != 6) {
+        if (error.size() != static_cast<Eigen::Index>(task_dim_)) {
             return false;
         }
+        const Eigen::Index position_dim =
+            std::min<Eigen::Index>(task_mapping_->position_dim(), error.size());
+        if (position_dim < 0) {
+            return false;
+        }
+        const double position_norm = error.head(position_dim).norm();
+        const double rotation_norm = error.size() > position_dim ? error.tail(error.size() - position_dim).norm() : 0.0;
         if (axis_tolerance_override_ > 0.0) {
-            return error.head<3>().norm() <= tolerance && error.tail<3>().norm() <= axis_tolerance_override_;
+            return position_norm <= tolerance && rotation_norm <= axis_tolerance_override_;
         }
         return error.norm() < tolerance;
     };
@@ -148,28 +164,35 @@ IKSolver::SolveResult IKSolver::solve(const Eigen::VectorXd& target, Eigen::Vect
         if (converged(error)) {
             return true;
         }
-        // 6 维混合范数不接受放宽：单一范数里位置与姿态混在一起，放松哪一个都说不清。
-        if (error.size() != 6 || tolerance_override_ <= 0.0) {
+        // 完整位姿的混合范数不接受放宽；只有 position-only 模式才按分量放宽。
+        if (error.size() != static_cast<Eigen::Index>(task_dim_) || tolerance_override_ <= 0.0) {
+            return false;
+        }
+        const Eigen::Index position_dim =
+            std::min<Eigen::Index>(task_mapping_->position_dim(), error.size());
+        if (position_dim <= 0) {
             return false;
         }
         const double position_pass = position_accept_tolerance_ > tolerance ? position_accept_tolerance_ : tolerance;
-        if (error.head<3>().norm() > position_pass) {
+        if (error.head(position_dim).norm() > position_pass) {
             return false;
         }
         if (axis_tolerance_override_ > 0.0) {
             const double axis_pass =
                 axis_accept_tolerance_ > axis_tolerance_override_ ? axis_accept_tolerance_ : axis_tolerance_override_;
-            return error.tail<3>().norm() <= axis_pass;
+            return error.tail(error.size() - position_dim).norm() <= axis_pass;
         }
-        return true; // position-only：姿态分量已被映射层置零
+        return true; // position-only：非位置分量已被映射层置零
     };
 
     // 记录这次成功是「严格收敛」还是靠哪一项通过容差兜底，供控制器打 WARN 与诊断。
     const auto record_accept = [this, tolerance, &converged](const Eigen::VectorXd& error) {
         const bool relaxed     = !converged(error);
-        last_relaxed_position_ = relaxed && error.size() == 6 && error.head<3>().norm() > tolerance;
-        last_relaxed_axis_ =
-            relaxed && error.size() == 6 && axis_tolerance_override_ > 0.0 && error.tail<3>().norm() > axis_tolerance_override_;
+        const Eigen::Index position_dim =
+            std::min<Eigen::Index>(task_mapping_->position_dim(), error.size());
+        last_relaxed_position_ = relaxed && position_dim > 0 && error.head(position_dim).norm() > tolerance;
+        last_relaxed_axis_     = relaxed && axis_tolerance_override_ > 0.0 && error.size() > position_dim
+                             && error.tail(error.size() - position_dim).norm() > axis_tolerance_override_;
     };
 
     // 默认按「数值失败」处理：只有确实停滞在局部极小时才升级为「不可达」，
@@ -179,7 +202,7 @@ IKSolver::SolveResult IKSolver::solve(const Eigen::VectorXd& target, Eigen::Vect
     last_relaxed_axis_     = false;
 
     const int joint_count = robot_->dof();
-    if (target.size() != 6 || joint_pos.size() != joint_count) {
+    if (target.size() != static_cast<Eigen::Index>(task_dim_) || joint_pos.size() != joint_count) {
         return SolveResult::Failed;
     }
 

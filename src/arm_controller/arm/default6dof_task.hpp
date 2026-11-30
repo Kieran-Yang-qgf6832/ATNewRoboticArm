@@ -5,6 +5,8 @@ class Default6DofTaskSpaceMapping : public TaskMapping{
 public:
     Default6DofTaskSpaceMapping();
 
+    int task_dim() const override { return 6; }
+
     bool position_map(const Eigen::VectorXd& joint_pos,
                       const Eigen::Isometry3d& pose,
                       Eigen::VectorXd* task_position) override;

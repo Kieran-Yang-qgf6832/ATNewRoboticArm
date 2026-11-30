@@ -1,0 +1,22 @@
+# 四轴机械臂 profile。
+# 路径相对 arm_model / tasks 的 share；joints/frame/mapping 会展开为 arm_controller 参数。
+arm_type: 4dof
+model_dir: model_4dof
+urdf: robotic_arm.urdf
+mujoco_model: scene.xml
+joints: [joint1, joint2, joint3, joint4]
+sim_pid_joints: [joint1, joint2, joint3, joint4]
+end_effector_frame: link4
+task_mapping: xyz_q4
+tasks_config: config/tasks_4dof.yaml
+multi_traj_max_vel: [1.0, 1.0, 1.0, 1.0]
+multi_traj_max_acc: [2.0, 2.0, 2.0, 2.0]
+multi_traj_max_jerk: [10.0, 10.0, 10.0, 10.0]
+default_kp: [15.0, 20.0, 3.0, 3.0]
+default_kd: [1.2, 2.0, 0.1, 0.15]
+reset_joint_pos: [0.0, 0.0, 0.0, 0.0]
+admittance_mass: [1.0, 1.0, 1.0, 0.1]
+admittance_damping: [20.0, 20.0, 20.0, 2.0]
+admittance_stiffness: [0.0, 0.0, 0.0, 0.0]
+capabilities:
+  base_motion: false

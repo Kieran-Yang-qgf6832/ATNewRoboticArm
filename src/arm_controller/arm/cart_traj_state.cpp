@@ -3,11 +3,11 @@
 
 CartTrajState::CartTrajState(const std::string& name, std::any ctx)
     : FSM(name, ctx)
-    , point(6)
-    , traj(6, static_cast<int>(kMaxArmTrajectoryPoints))
+    , point(static_cast<int>(std::any_cast<FSMArmControlFactory*>(ctx)->task_dof_))
+    , traj(static_cast<int>(std::any_cast<FSMArmControlFactory*>(ctx)->task_dof_), static_cast<int>(kMaxArmTrajectoryPoints))
     , factory(std::any_cast<FSMArmControlFactory*>(ctx)) {
     joint_count_ = model_dof_from_context(ctx);
-    task_dof_    = 6;
+    task_dof_    = factory->task_dof_;
     joint_pos_.resize(static_cast<Eigen::Index>(joint_count_));
     torque_.resize(static_cast<Eigen::Index>(joint_count_));
     task_force_.setZero(static_cast<Eigen::Index>(task_dof_));
@@ -127,13 +127,15 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
                     static_cast<int>(state), msg.position.size());
                 return;
             }
-            if (!load_trajectory_from_message(msg.position, msg.seconds, task_dof_, &traj)) {
-                RCLCPP_ERROR(
-                    factory->node_->get_logger(),
-                    "cart_traj: 轨迹装载失败（%zu 点 / %zu 时刻；首点 pos=%zu vel=%zu acc=%zu；任务维=%zu，容量=%zu）",
-                    msg.position.size(), msg.seconds.size(), msg.position.empty() ? 0 : msg.position.front().pos.size(),
-                    msg.position.empty() ? 0 : msg.position.front().vel.size(),
-                    msg.position.empty() ? 0 : msg.position.front().acc.size(), task_dof_, traj.capacity());
+            Eigen::VectorXd seed = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(joint_count_));
+            for (std::size_t i = 0; i < joint_count_ && i < factory->state_.size(); ++i) {
+                seed(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+            }
+            Eigen::VectorXd task_point = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(task_dof_));
+            std::string why;
+            if (!load_task_trajectory_from_message(
+                    *factory->task_map_, seed, msg.position, msg.seconds, &traj, &task_point, &why)) {
+                RCLCPP_ERROR(factory->node_->get_logger(), "cart_traj: 轨迹装载失败：%s", why.c_str());
                 return;
             }
             const bool position_only  = msg.mode == robot_msgs::msg::CartTrajCmd::MODE_POSITION_ONLY;
@@ -174,24 +176,17 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
                 constrained ? position_tolerance_ : 0.0, tool_axis_only ? axis_converge_tolerance_ : 0.0,
                 constrained ? nullspace_weight_ : 0.0, tool_axis_only ? axis_tolerance_ : 0.0, position_pass_tolerance_);
 
-            // 终点沿用 6 维消息契约；投影由映射层按当前模式完成。
-            const auto& final_waypoint = msg.position.back().pos;
-            for (Eigen::Index row = 0; row < precheck_target_.size(); ++row) {
-                precheck_target_(row) = final_waypoint[static_cast<std::size_t>(row)];
-            }
+            // 可达性预检使用已经投影到任务空间的终点。
+            precheck_target_ = traj.back().pos;
 
-            // 位置约束类轨迹的绝对目标可能离起点很远，额外等分采样中间位姿
-            // （6 维一起插值；纯位置模式下旋转分量会被映射层忽略）。
+            // 位置约束类轨迹的绝对目标可能离起点很远，采样也在投影后的任务空间做。
             precheck_count_ = 0;
-            if (constrained && precheck_sample_count_ > 0) {
-                const auto& first_waypoint = msg.position.front().pos;
+            if (constrained && precheck_sample_count_ > 0 && traj.size() >= 2) {
+                const Eigen::VectorXd& first = traj.front().pos;
+                const Eigen::VectorXd& last  = traj.back().pos;
                 for (int i = 0; i < precheck_sample_count_; ++i) {
                     const double s = static_cast<double>(i + 1) / (precheck_sample_count_ + 1);
-                    for (Eigen::Index row = 0; row < precheck_target_.size(); ++row) {
-                        const auto index = static_cast<std::size_t>(row);
-                        precheck_samples_[static_cast<std::size_t>(i)](row) =
-                            first_waypoint[index] + s * (final_waypoint[index] - first_waypoint[index]);
-                    }
+                    precheck_samples_[static_cast<std::size_t>(i)] = first + s * (last - first);
                 }
                 precheck_count_ = precheck_sample_count_;
             }

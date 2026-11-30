@@ -5,5 +5,9 @@ model_dir: model
 urdf: robotic_arm.urdf
 mujoco_model: scene.xml
 joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+sim_pid_joints: [joint1, joint2, joint3, joint4, joint5, joint6]
 end_effector_frame: link6
 task_mapping: full_6dof
+tasks_config: config/tasks.yaml
+capabilities:
+  base_motion: true

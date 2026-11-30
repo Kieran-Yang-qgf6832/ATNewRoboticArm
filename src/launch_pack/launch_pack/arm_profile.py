@@ -15,6 +15,7 @@ REQUIRED_KEYS = (
     'joints',
     'end_effector_frame',
     'task_mapping',
+    'tasks_config',
 )
 
 
@@ -50,12 +51,28 @@ def resolve_arm_profile(arm_type):
     """Return (profile, urdf_path, mujoco_model, controller_parameters)."""
     profile = load_arm_profile(arm_type)
     arm_model_share = Path(get_package_share_directory('arm_model'))
+    tasks_share = Path(get_package_share_directory('tasks'))
     model_dir = arm_model_share / profile['model_dir']
     urdf_path = str(model_dir / profile['urdf'])
     mujoco_model = str(model_dir / profile['mujoco_model'])
+    profile['tasks_config_path'] = str(tasks_share / profile['tasks_config'])
     controller_parameters = {
         'joints': profile['joints'],
         'end_effector_frame': profile['end_effector_frame'],
         'task_mapping': profile['task_mapping'],
+        'base_motion_capable': bool(profile.get('capabilities', {}).get('base_motion', True)),
     }
+    for key in (
+        'multi_traj_max_vel',
+        'multi_traj_max_acc',
+        'multi_traj_max_jerk',
+        'default_kp',
+        'default_kd',
+        'reset_joint_pos',
+        'admittance_mass',
+        'admittance_damping',
+        'admittance_stiffness',
+    ):
+        if key in profile:
+            controller_parameters[key] = profile[key]
     return profile, urdf_path, mujoco_model, controller_parameters

@@ -77,6 +77,9 @@ public:
 
     IKSolver(std::shared_ptr<ModelBase> robot, std::shared_ptr<TaskMapping> task_mapping);
 
+    /// 当前任务空间维度（取自 TaskMapping）。
+    int task_dim() const { return task_dim_; }
+
     /**
      * @brief 求解逆运动学
      * @param target    任务空间目标（6 维）
@@ -217,6 +220,7 @@ private:
 
     std::shared_ptr<ModelBase> robot_;
     std::shared_ptr<TaskMapping> task_mapping_;
+    int task_dim_{6}; ///< 当前任务空间维度，取自 TaskMapping
     Workspace workspace_;
     double last_error_norm_{0.0};
     double last_position_error_norm_{0.0};  ///< 位置分量范数（米）

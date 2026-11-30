@@ -5,7 +5,7 @@ ServoState::ServoState(const std::string& name, std::any ctx)
     : FSM(name, ctx)
     , factory(std::any_cast<FSMArmControlFactory*>(ctx)) {
     joint_count_ = model_dof_from_context(ctx);
-    task_dof_    = 6;
+    task_dof_    = factory->task_dof_;
     joint_pos_.resize(static_cast<Eigen::Index>(joint_count_));
     joint_velocity_.resize(static_cast<Eigen::Index>(joint_count_));
     task_position_.resize(static_cast<Eigen::Index>(task_dof_));
