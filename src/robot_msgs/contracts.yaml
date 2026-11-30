@@ -20,4 +20,5 @@ params:
   exp_state: exp_state
   controller_node: arm_controller
   base_frame: base_link
+  # 六轴历史默认值；四轴由臂型 profile 下发 end_effector_frame/ee_frame 覆盖。
   ee_frame: link6

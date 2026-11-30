@@ -1,0 +1,9 @@
+# 六轴机械臂 profile（默认臂型）。
+# 路径相对 arm_model share；joints/frame/mapping 会展开为 arm_controller 参数。
+arm_type: 6dof
+model_dir: model
+urdf: robotic_arm.urdf
+mujoco_model: scene.xml
+joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+end_effector_frame: link6
+task_mapping: full_6dof

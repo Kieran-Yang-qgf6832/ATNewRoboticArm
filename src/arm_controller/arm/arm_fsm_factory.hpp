@@ -80,9 +80,11 @@ public:
      * @throws std::runtime_error 当 URDF 文件加载失败时可能抛出
      */
     FSMArmControlFactory(rclcpp_lifecycle::LifecycleNode::SharedPtr node) {
-        node_      = node;
-        model_     = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), robot_msgs::contracts::kEndEffectorFrame);
-        task_map_  = std::make_shared<Default6DofTaskSpaceMapping>();
+        node_ = node;
+        const std::string end_effector_frame =
+            node->has_parameter("end_effector_frame") ? node->get_parameter("end_effector_frame").as_string() : "link6";
+        model_    = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), end_effector_frame);
+        task_map_ = std::make_shared<Default6DofTaskSpaceMapping>();
         arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_);         // 加载机器人模型
 
         // 基座状态只订阅一次，inertial_hold / idel / 运动态共用同一帧。

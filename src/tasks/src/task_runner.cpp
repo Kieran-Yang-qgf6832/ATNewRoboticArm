@@ -114,7 +114,7 @@ public:
         joint_traj_topic_        = declare_parameter<std::string>("joint_traj_topic", robot_msgs::contracts::kArmJointTrajTopic);
         admittance_topic_        = declare_parameter<std::string>("admittance_topic", "arm_admittance");
         base_frame_              = declare_parameter<std::string>("base_frame", robot_msgs::contracts::kBaseFrame);
-        ee_frame_                = declare_parameter<std::string>("ee_frame", robot_msgs::contracts::kEndEffectorFrame);
+        ee_frame_                = declare_parameter<std::string>("ee_frame", "link6");
         target_face_topic_       = declare_parameter<std::string>("target_face_topic", robot_msgs::contracts::kTargetFaceTopic);
         tasks_config_            = declare_parameter<std::string>("tasks_config", default_tasks_config());
         task_sequence_           = declare_parameter<std::string>("task_sequence", "");

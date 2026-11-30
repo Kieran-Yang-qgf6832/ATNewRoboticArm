@@ -264,9 +264,11 @@ controller_interface::CallbackReturn ArmController::on_init() {
     // 补偿开启时 cart_traj 的单次 IK 迭代上限（热启动 1~3 次即可收敛；
     // 200 次的极端情况会吃满 2 ms 周期）。进入首拍不受该限制。
     auto_declare<int>("cart_traj_ik_iterations", 10);
-    // 任务空间维度：6 = 完整位姿（仿真）；5 = 位置 3 + 工具指向 2，绕工具轴的滚转不控
-    // （实机 joint6 无电机、机械锁死，实际只有 5 个自由度）。
-    auto_declare<int>("task_dim", 6);
+    // 任务空间映射由臂型 profile 选择：full_6dof = 完整位姿（仿真）；
+    // tool_axis_5d = 位置 3 + 工具指向 2，绕工具轴的滚转不控（实机 joint6 锁死）。
+    // 维度不再由裸参数决定，而是取自 task_map_->task_dim()，见下方构造后校验。
+    auto_declare<std::string>("task_mapping", "full_6dof");
+    auto_declare<std::string>("end_effector_frame", "link6");
     // pos_move / box_move 的求解参数。构造阶段读取，改 yaml 必须重启控制器（C6）。
     //   tolerance：position-only / position-and-axis 的位置收敛判据（米），
     //              与 6 维「米+弧度」混合范数分开；
@@ -340,20 +342,23 @@ controller_interface::CallbackReturn ArmController::on_init() {
         return controller_interface::CallbackReturn::ERROR;
     }
 
-    // 任务空间维度开关：5 维时把绕工具轴的滚转从误差/雅可比里投影掉（见 TaskMapping）。
-    int task_dim = 6;
-    node->get_parameter("task_dim", task_dim);
-    if (task_dim != 5 && task_dim != 6) {
-        RCLCPP_ERROR(node->get_logger(), "task_dim=%d 非法，只允许 5 或 6。", task_dim);
+    // 任务空间映射由 profile 决定：full_6dof / tool_axis_5d。
+    // 维度取自映射对象；新增四轴时只需在 profile 中换映射，不改这里的白名单。
+    std::string task_mapping;
+    node->get_parameter("task_mapping", task_mapping);
+    if (task_mapping != "full_6dof" && task_mapping != "tool_axis_5d") {
+        RCLCPP_ERROR(
+            node->get_logger(), "task_mapping='%s' 非法，只允许 full_6dof 或 tool_axis_5d。", task_mapping.c_str());
         return controller_interface::CallbackReturn::ERROR;
     }
-    fsm_factory->task_map_->set_roll_free(task_dim == 5);
+    fsm_factory->task_map_->set_roll_free(task_mapping == "tool_axis_5d");
 
     node->get_parameter("real_mode", real_mode_);
     const bool allow_constrained_traj = node->get_parameter("allow_constrained_traj").as_bool();
     RCLCPP_INFO(
-        node->get_logger(), "task_dim=%d（%s），real_mode=%s，allow_constrained_traj=%s", task_dim,
-        task_dim == 5 ? "位置 + 工具指向，不控滚转" : "完整 6 维位姿", real_mode_ ? "true" : "false",
+        node->get_logger(), "task_mapping=%s, task_dim=%d（%s），real_mode=%s，allow_constrained_traj=%s",
+        task_mapping.c_str(), fsm_factory->task_map_->task_dim(),
+        task_mapping == "tool_axis_5d" ? "位置 + 工具指向，不控滚转" : "完整 6 维位姿", real_mode_ ? "true" : "false",
         allow_constrained_traj ? "true" : "false (position-constrained trajectories disabled)");
 
     // O19：力矩前馈斜率限制（0 = 关闭）。这里打出生效值——默认为 300 N·m/s 时，
@@ -554,11 +559,11 @@ controller_interface::CallbackReturn ArmController::on_init() {
                 }
                 pending.exp_state      = true;
                 pending.exp_state_name = requested;
-            } else if (name == "joints" || name == "command_interface_prefix" || name == "task_dim" || name == "real_mode"
-                       || name == "allow_constrained_traj" || name == "idel_ff_gain" || name == "idel_ff_joint_mask"
-                       || name == "idel_ff_torque_limit" || name == "idel_ff_transition_ramp_s"
-                       || name == "idel_ff_max_resonance_hz") {
-                // 接口、任务空间维度、轨迹放行开关与 idel_ff 的前馈参数在构造阶段读取，
+            } else if (name == "joints" || name == "command_interface_prefix" || name == "task_mapping"
+                       || name == "end_effector_frame" || name == "real_mode" || name == "allow_constrained_traj"
+                       || name == "idel_ff_gain" || name == "idel_ff_joint_mask" || name == "idel_ff_torque_limit"
+                       || name == "idel_ff_transition_ramp_s" || name == "idel_ff_max_resonance_hz") {
+                // 接口、任务空间映射、末端 frame、轨迹放行开关与 idel_ff 的前馈参数在构造阶段读取，
                 // 热更新不会传播到已创建的状态/出口缓存，因此统一拒绝（A/B 用两次独立 launch）。
                 result.successful = false;
                 result.reason     = name + " cannot be changed after initialization";

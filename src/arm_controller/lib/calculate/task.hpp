@@ -22,6 +22,9 @@ class TaskMapping {
 public:
     virtual ~TaskMapping() = default;
 
+    /// 任务向量维度；六轴映射保持 6，四轴映射在 profile 中替换为 4。
+    virtual int task_dim() const { return 6; }
+
     // Map the model state to the user-defined task coordinates.
     virtual bool position_map(const Eigen::VectorXd& joint_pos, const Eigen::Isometry3d& pose, Eigen::VectorXd* task_position) = 0;
 

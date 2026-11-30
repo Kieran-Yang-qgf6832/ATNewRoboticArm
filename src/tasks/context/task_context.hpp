@@ -60,7 +60,7 @@ public:
         std::string admittance_topic{"arm_admittance"};   ///< 导纳期望轨迹话题
         std::string base_frame{robot_msgs::contracts::kBaseFrame};                 ///< 末端位姿参考系
         std::string world_frame{"world"};                 ///< world 参考系（位姿补偿开启时的验收参考）
-        std::string ee_frame{robot_msgs::contracts::kEndEffectorFrame};            ///< 末端执行器坐标系
+        std::string ee_frame{"link6"};                  ///< 末端执行器坐标系；由臂型 profile 覆盖
         std::string target_face_topic{robot_msgs::contracts::kTargetFaceTopic};    ///< 视觉目标面消息（TargetFace）
         double controller_idle_timeout{0.5};              ///< 切入新任务前等待控制器进入 idel 的最长时间（秒）
     };

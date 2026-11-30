@@ -27,6 +27,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_pack.arm_profile import arm_type_arg
 
 
 def generate_launch_description():
@@ -101,6 +102,7 @@ def generate_launch_description():
     task_sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(task_sim_launch),
         launch_arguments={
+            "arm_type": LaunchConfiguration("arm_type"),
             "task_sequence": LaunchConfiguration("task_sequence"),
             "tasks_config": LaunchConfiguration("tasks_config"),
             "headless": LaunchConfiguration("headless"),
@@ -124,6 +126,7 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            arm_type_arg(),
             task_sequence_arg,
             tasks_config_arg,
             headless_arg,

@@ -11,10 +11,10 @@
 # - real_mode 只负责 teach/measure 这类物理上不成立的状态；
 # - allow_constrained_traj=true 允许 pos_move / box_move / cart_waypoints，
 #   与实机默认关闭的配置区分开；
-# - task_dim=5 让 IK 把绕工具轴的滚转从误差/雅可比里投影掉。
+# - task_mapping=tool_axis_5d 让 IK 把绕工具轴的滚转从误差/雅可比里投影掉。
 
 arm_controller:
   ros__parameters:
     real_mode: true
-    task_dim: 5
+    task_mapping: tool_axis_5d
     allow_constrained_traj: true

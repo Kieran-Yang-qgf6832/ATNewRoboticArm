@@ -65,17 +65,17 @@
 import os
 import tempfile
 
-import yaml
-from robot_contracts import PARAMS, TOPICS
-
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, RegisterEventHandler, Shutdown
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue, ParameterFile
+from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
+from robot_contracts import PARAMS
+import yaml
 
 
 def _workspace_root():
@@ -92,9 +92,12 @@ def _write_controller_override_file(context):
     key 必须是 arm_controller（而不是 launch 默认的 /**），否则 controller_manager
     不会把它转给控制器——见文件头 2026-10-12 的说明。
     """
+    arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
+    _, _, _, profile_parameters = resolve_arm_profile(arm_type)
     overrides = {
         PARAMS['controller_node']: {
             "ros__parameters": {
+                **profile_parameters,
                 "urdf_path": context.perform_substitution(LaunchConfiguration("controller_urdf_path")),
                 "measure_csv_file_path": context.perform_substitution(LaunchConfiguration("csv_file_path")),
                 "measure_trajectory_period": float(
@@ -294,6 +297,7 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            arm_type_arg(),
             DeclareLaunchArgument(
                 "show_rviz",
                 default_value="false",

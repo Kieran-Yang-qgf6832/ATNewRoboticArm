@@ -29,7 +29,7 @@
 
 class ExcitationTrajectory {
 public:
-    explicit ExcitationTrajectory(const std::string& urdf_path);
+    ExcitationTrajectory(const std::string& urdf_path, const std::string& end_effector_frame = "link6");
     ~ExcitationTrajectory();
     void generate(double period, int repeat_cnt);
     bool generate_is_finished();

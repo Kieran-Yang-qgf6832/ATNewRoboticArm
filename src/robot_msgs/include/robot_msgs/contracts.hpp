@@ -23,7 +23,6 @@ inline constexpr const char* kCartTrajStatusTopicAbsolute  = "/arm_controller/ca
 inline constexpr const char* kExpStateParam      = "exp_state";
 inline constexpr const char* kControllerNodeName = "arm_controller";
 inline constexpr const char* kBaseFrame          = "base_link";
-inline constexpr const char* kEndEffectorFrame   = "link6";
 
 }  // namespace robot_msgs::contracts
 

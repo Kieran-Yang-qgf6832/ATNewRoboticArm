@@ -24,11 +24,24 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Shutdown
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    SetLaunchConfiguration,
+    Shutdown,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _resolve_arm_profile(context):
+    arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
+    profile, _, _, _ = resolve_arm_profile(arm_type)
+    return [SetLaunchConfiguration("resolved_ee_frame", profile["end_effector_frame"])]
 
 
 def generate_launch_description():
@@ -94,6 +107,7 @@ def generate_launch_description():
     sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(sim_launch),
         launch_arguments={
+            "arm_type": LaunchConfiguration("arm_type"),
             "headless": LaunchConfiguration("headless"),
             "show_rviz": LaunchConfiguration("show_rviz"),
             "mujoco_model": LaunchConfiguration("mujoco_model"),
@@ -112,6 +126,7 @@ def generate_launch_description():
             {
                 "use_sim_time": True,
                 "tasks_config": LaunchConfiguration("tasks_config"),
+                "ee_frame": LaunchConfiguration("resolved_ee_frame"),
                 "task_sequence": LaunchConfiguration("task_sequence"),
                 "exit_when_idle": ParameterValue(LaunchConfiguration("exit_when_idle"), value_type=bool),
                 # 仿真控制器可能比 task_runner 晚几秒就绪；task_runner 会重试等待。
@@ -124,6 +139,8 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            arm_type_arg(),
+            OpaqueFunction(function=_resolve_arm_profile),
             task_sequence_arg,
             tasks_config_arg,
             headless_arg,

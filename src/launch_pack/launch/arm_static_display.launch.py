@@ -16,10 +16,12 @@
       （只额外带一个 ros2_control 扩展块），因此直接读取没有问题。
 """
 
-from launch import LaunchDescription
-from launch_ros.actions import Node
-from ament_index_python.packages import get_package_share_directory
 import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch_pack.arm_profile import arm_type_arg
+from launch_ros.actions import Node
 
 
 def generate_launch_description():
@@ -52,6 +54,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        arm_type_arg(),
         robot_state_pub,
         joint_state_publish,
         rviz2,

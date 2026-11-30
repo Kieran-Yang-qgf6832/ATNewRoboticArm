@@ -19,18 +19,19 @@
       RViz 没有 output="screen"。
 """
 
+import os
+import tempfile
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, RegisterEventHandler, Shutdown
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
+from launch_pack.arm_profile import arm_type_arg
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue, ParameterFile
-from ament_index_python.packages import get_package_share_directory
-from robot_contracts import PARAMS, TOPICS
-import os
-import tempfile
-
+from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
+from robot_contracts import PARAMS
 import yaml
 
 
@@ -167,6 +168,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        arm_type_arg(),
         show_rviz_arg,
         robot_state_pub,
         mujoco,

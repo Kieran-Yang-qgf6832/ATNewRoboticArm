@@ -43,38 +43,46 @@
 import os
 import tempfile
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
-from robot_contracts import PARAMS, TOPICS
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
     LogInfo,
+    OpaqueFunction,
     RegisterEventHandler,
+    SetLaunchConfiguration,
     Shutdown,
 )
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue, ParameterFile
+from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
+from robot_contracts import PARAMS
+import yaml
 
 
-def _controller_urdf_override(urdf_path):
-    """生成带节点键的参数文件，让 controller_manager 把 urdf_path 转给 arm_controller。"""
-    handle, path = tempfile.mkstemp(prefix="arm_controller_urdf_", suffix=".yaml")
+def _resolve_arm_profile(context):
+    """把 arm_type 展开为控制器覆盖文件与 URDF 路径，供后续节点 Substitution 使用。"""
+    arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
+    _, urdf_path, _, controller_parameters = resolve_arm_profile(arm_type)
+    overrides = {PARAMS['controller_node']: {"ros__parameters": dict(controller_parameters, urdf_path=urdf_path)}}
+    handle, path = tempfile.mkstemp(prefix="arm_controller_profile_", suffix=".yaml")
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        yaml.safe_dump({PARAMS['controller_node']: {"ros__parameters": {"urdf_path": urdf_path}}}, stream, allow_unicode=True)
-    return path
+        yaml.safe_dump(overrides, stream, allow_unicode=True)
+    return [
+        SetLaunchConfiguration("resolved_urdf_path", urdf_path),
+        SetLaunchConfiguration("resolved_profile_override", path),
+    ]
 
 
 def generate_launch_description():
     arm_model_share = get_package_share_directory("arm_model")
     launch_pack_share = get_package_share_directory("launch_pack")
 
-    urdf_path = os.path.join(arm_model_share, "model", "robotic_arm.urdf")
     controller_yaml = os.path.join(launch_pack_share, "config", "ros2_controller.yaml")
     rviz_path = os.path.join(launch_pack_share, "rviz", "display_config.rviz")
 
@@ -85,7 +93,7 @@ def generate_launch_description():
         [
             PathJoinSubstitution([FindExecutable(name="xacro")]),
             " ",
-            urdf_path,
+            LaunchConfiguration("resolved_urdf_path"),
             " headless:=",
             LaunchConfiguration("headless"),
             " mujoco_model:=",
@@ -216,9 +224,8 @@ def generate_launch_description():
             robot_description,
             {"use_sim_time": use_sim_time},
             ParameterFile(controller_yaml),
+            ParameterFile(LaunchConfiguration("resolved_profile_override")),
             ParameterFile(LaunchConfiguration("controller_overlay")),
-            # 控制器内部模型路径由 launch 注入；overlay 仍可按需覆盖。
-            ParameterFile(_controller_urdf_override(urdf_path)),
         ],
         remappings=robot_description_remap,
         on_exit=Shutdown(),
@@ -314,6 +321,8 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            arm_type_arg(),
+            OpaqueFunction(function=_resolve_arm_profile),
             headless_arg,
             mujoco_model_arg,
             floating_base_arg,
