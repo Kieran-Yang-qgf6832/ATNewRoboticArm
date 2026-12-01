@@ -23,8 +23,9 @@ AI 助手的工作规则。项目概况与快速开始见 [README.md](README.md)
 4. **零位形不要直接做笛卡尔运动**：那是工作空间边界，目标会被判不可达（C1）。
 5. **`idel` / `Paramter` 不要顺手重命名**：前者是外部参数契约（`exp_state=idel`），
    后者是历史拼写（`lib/paramter_identify/`、`ParamterIdentify`）。
-6. **实机是 5DOF，且断链≠停机**：`task_dim=5`、joint6 锁死；固件无指令看门狗（R5），
-   物理急停是唯一的硬停机手段。
+6. **实机自由度随臂型变化，且断链≠停机**：六轴硬件 5 个驱动（joint6 锁死、`task_dim=5`），
+   四轴硬件 4 个驱动（`task_mapping=xyz_q4`）；由 `arm_type` / profile 决定，不要写死。
+   固件无指令看门狗（R5），物理急停是唯一的硬停机手段。
 
 完整约束与理由见 [设计约束 C1–C10](docs/adr/2026-11-13/1928-设计约束C1-C10.md)。
 

@@ -1,8 +1,9 @@
 # RoboticArm
 
-基于 ROS 2（Jazzy）与 `ros2_control` 的 6 自由度机械臂控制系统，支持 **MuJoCo 仿真**与
-**实机（USB CDC → MCU）** 两种运行模式。内置 Pinocchio 运动学/动力学计算、控制器侧状态机、
-配置驱动的任务层，以及基于 FIGAROH + CMA-ES 的动力学参数辨识工作流。
+基于 ROS 2（Jazzy）与 `ros2_control` 的机械臂控制系统，同一构建产物支持 **六轴（默认）与四轴**
+两套模型（launch 参数 `arm_type:=6dof|4dof`），以及 **MuJoCo 仿真**与 **实机（USB CDC → MCU）**
+两种运行模式。内置 Pinocchio 运动学/动力学计算、控制器侧状态机、配置驱动的任务层，以及
+基于 FIGAROH + CMA-ES 的动力学参数辨识工作流。
 
 > **当前状态**
 > - 仿真链路端到端验证通过（含 MuJoCo 深度相机与红色目标检测）；
@@ -21,8 +22,12 @@
   （`robot_msgs/BaseMotionState`），控制器按时间戳外推后做运动学补偿。
   仿真基线：位置 RMS 0.42 mm、姿态峰值 0.36°。见
   [docs/execute/10-基座运动补偿.md](docs/execute/10-基座运动补偿.md)。
-- **配置驱动任务层**：任务写在 `src/tasks/config/tasks.yaml`，新增任务不需要改 C++；
-  步骤类型是封闭集合，集中在 `src/tasks/executor/step_types.cpp`。
+- **臂型 profile**：`src/launch_pack/config/arms/<arm_type>.yaml` 统一描述模型目录、关节列表、
+  末端 frame、任务映射（六轴 `full_6dof` / 四轴 `xyz_q4`）、增益与任务配置；launch 按
+  `arm_type` 自动展开，切换臂型不需要改代码或 launch 文件。四轴细节见
+  [02 仿真运行 § 四轴臂型](docs/execute/02-仿真运行.md#四轴臂型arm_type4dof)。
+- **配置驱动任务层**：任务写在 `src/tasks/config/tasks.yaml`（四轴为 `tasks_4dof.yaml`），
+  新增任务不需要改 C++；步骤类型是封闭集合，集中在 `src/tasks/executor/step_types.cpp`。
 - **模型无关的计算分层**：`ArmSolve → IKSolver → ModelBase + TaskMapping`。
 - **轨迹**：五次 Hermite/Bezier 段插值；多路点用 C³ 七次 Bezier，支持 1..8 个用户路点。
 - **参数辨识**：激励轨迹 + 真实 `qacc` 测量 + FIGAROH 辨识 + 物理投影，参数误差约 0.39%。
@@ -70,6 +75,10 @@ ros2 launch launch_pack arm_task_sim.launch.py
 # 任意序列
 ros2 launch launch_pack arm_task_sim.launch.py task_sequence:=pos_move_demo
 
+# 四轴（不写 arm_type 时仍是六轴）：模型、关节列表、任务配置全部由 profile 自动切换
+ros2 launch launch_pack arm_task_sim.launch.py arm_type:=4dof
+ros2 launch launch_pack arm_task_sim.launch.py arm_type:=4dof task_sequence:=reset_then_joint
+
 # 带视觉的抬高场景 + box_move
 ros2 launch launch_pack arm_task_vision_sim.launch.py
 
@@ -89,6 +98,10 @@ ros2 launch launch_pack arm_real.launch.py loopback:=true
 
 # 接真机
 ros2 launch launch_pack arm_real.launch.py
+
+# 四轴实机（motor_count=4，标定表自动切到 joint_calibration_4dof.yaml）
+ros2 launch launch_pack arm_real.launch.py arm_type:=4dof loopback:=true
+ros2 launch launch_pack arm_real.launch.py arm_type:=4dof
 ```
 
 > 仿真与实机启动控制器时都自动录 rosbag（`/joint_states` + `/arm_controller/joint_command`），
@@ -105,6 +118,15 @@ ros2 run parameter_identify identify_arm \
   --output /tmp/robotic_arm_identified.urdf \
   --config src/parameter_identify/config/identify.yaml \
   --report /tmp/robotic_arm_identify_report.yaml
+
+# 四轴：测量与离线辨识都要换成 model_4dof / identify_4dof.yaml
+ros2 launch launch_pack arm_measure_sim.launch.py arm_type:=4dof
+ros2 run parameter_identify identify_arm \
+  --csv measured_for_identification.csv \
+  --urdf src/arm_model/model_4dof/robotic_arm.urdf \
+  --output /tmp/robotic_arm_4dof_identified.urdf \
+  --config src/parameter_identify/config/identify_4dof.yaml \
+  --report /tmp/robotic_arm_4dof_identify_report.yaml
 ```
 
 ## 文档地图
@@ -126,8 +148,8 @@ ros2 run parameter_identify identify_arm \
 | --- | --- | --- |
 | `arm_controller` | ament_cmake | 控制核心，导出 `ArmController` / `SimPidController` / `ArmRealInterfaces` 三个插件 |
 | `tasks` | ament_cmake | 配置驱动任务层与 `task_runner` |
-| `arm_model` | ament_cmake | URDF、STL、MJCF 场景（含 real-compat） |
-| `launch_pack` | ament_cmake | launch、控制器 YAML、RViz 配置 |
+| `arm_model` | ament_cmake | 六轴 `model/` 与四轴 `model_4dof/` 的 URDF、STL、MJCF 场景（含 real-compat） |
+| `launch_pack` | ament_cmake | launch、臂型 profile（`config/arms/<arm_type>.yaml`）、控制器 YAML、RViz 配置 |
 | `mujoco_ros2_control` | ament_cmake | MuJoCo 的 ros2_control 插件（第三方） |
 | `parameter_identify` | ament_python | 离线参数辨识 CLI（`identify_arm`） |
 | `view` | ament_python | 红色目标检测、仿真相机 TF、数值验收 |
