@@ -13,6 +13,9 @@ find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(robot_msgs REQUIRED)
+# 同 arm_controller：modern targets 不带 <prefix>/include，这里显式补上，
+# 否则 #include <robot_msgs/contracts.hpp> 找不到。
+include_directories(${robot_msgs_INCLUDE_DIRS})
 find_package(mujoco_vendor REQUIRED)
 find_package(mujoco_ros2_control_plugins REQUIRED)
 

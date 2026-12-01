@@ -24,6 +24,10 @@ find_package(kdl_parser REQUIRED)
 find_package(orocos_kdl REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(robot_msgs REQUIRED)
+# robot_msgs 导出 rosidl targets，ament_target_dependencies 在 modern 模式下只取 target
+# 的 INTERFACE include（<prefix>/include/robot_msgs）；自定义 contracts.hpp 装在
+# <prefix>/include/robot_msgs/contracts.hpp，需要 <prefix>/include 这一项。
+include_directories(${robot_msgs_INCLUDE_DIRS})
 find_package(std_msgs REQUIRED)
 # ~/joint_command 用 sensor_msgs/JointState 发布下发的关节命令（供 rosbag 与 /joint_states 对齐）
 find_package(sensor_msgs REQUIRED)

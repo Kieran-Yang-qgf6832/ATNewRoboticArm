@@ -27,7 +27,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/CartTrajStatus.msg"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs sensor_msgs
 )
-install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+# include/ 下已经是 robot_msgs/，DESTINATION 再拼 ${PROJECT_NAME} 会得到
+# include/robot_msgs/robot_msgs/contracts.hpp，任何 #include <robot_msgs/contracts.hpp>
+# 都找不到（2026-11-30 重建 install 树后暴露）。
+install(DIRECTORY include/ DESTINATION include)
 install(FILES contracts.yaml DESTINATION share/${PROJECT_NAME})
 ament_python_install_package(robot_contracts)
 

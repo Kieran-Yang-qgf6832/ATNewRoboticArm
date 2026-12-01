@@ -21,6 +21,12 @@ find_package(geometry_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(robot_msgs REQUIRED)
+# robot_msgs 同时导出 rosidl targets：ament_target_dependencies 在 modern CMake 模式下
+# 只取这些 target 的 INTERFACE include（<prefix>/include/robot_msgs），而自定义
+# contracts.hpp 装在 <prefix>/include/robot_msgs/contracts.hpp，需要 <prefix>/include
+# 这一项。ament_export_include_directories 导出的变量在 modern 模式下会被忽略，
+# 所以这里显式补上（2026-11-30 修复 install 布局后暴露）。
+include_directories(${robot_msgs_INCLUDE_DIRS})
 find_package(std_msgs REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 # yaml-cpp：yaml_cpp_vendor 只提供 CMake 定位信息，库本身仍需 find_package(yaml-cpp)；
