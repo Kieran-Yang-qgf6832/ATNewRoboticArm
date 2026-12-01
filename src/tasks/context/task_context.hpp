@@ -320,6 +320,11 @@ private:
 
     std::vector<double> joint_positions_;  ///< 最近一帧对齐后的关节角
     bool have_joint_states_{false};        ///< 是否已收到有效关节状态
+    /// 最近一帧 /joint_states 的关节名；等待超时时打印，用于区分「broadcaster 没起」与
+    /// 「joints 参数与臂型不匹配」。
+    std::vector<std::string> last_joint_names_;
+    /// 缺失关节的 ERROR 只打一次，避免 /joint_states 高频回调刷屏。
+    bool joint_mismatch_reported_{false};
     robot_msgs::msg::TargetFace latest_target_face_; ///< 最近一帧视觉目标面
     bool have_target_face_{false};                   ///< 是否已收到视觉目标面
     double waypoint_duration_{0.0};                  ///< 最近一次路点轨迹的规划总时长（秒）

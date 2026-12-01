@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -34,6 +35,18 @@ constexpr double kTfLookupTimeoutSeconds = 0.5;
 
 /// TF 不可用日志的节流周期（毫秒）。
 constexpr int kTfWarnThrottleMs = 1000;
+
+/// 把关节名拼成 "a, b, c"，用于 /joint_states 不匹配时的诊断日志。
+std::string join_names(const std::vector<std::string>& names) {
+    std::string text;
+    for (const auto& name : names) {
+        if (!text.empty()) {
+            text += ", ";
+        }
+        text += name;
+    }
+    return text;
+}
 
 /**
  * @brief 把轨迹点填充为 *TrajCmd 消息
@@ -271,7 +284,12 @@ bool TaskContext::wait_for_joint_states(double timeout_sec) {
         }
         rate.sleep();
     }
-    RCLCPP_ERROR(node_->get_logger(), "no usable /joint_states received; is joint_state_broadcaster running?");
+    RCLCPP_ERROR(
+        node_->get_logger(),
+        "no usable /joint_states received; is joint_state_broadcaster running? "
+        "(expected joints: [%s]; last received: [%s])",
+        join_names(options_.joints).c_str(),
+        last_joint_names_.empty() ? "<none>" : join_names(last_joint_names_).c_str());
     return false;
 }
 
@@ -489,11 +507,24 @@ void TaskContext::on_joint_state(const sensor_msgs::msg::JointState::SharedPtr m
         return;
     }
 
+    last_joint_names_ = msg->name;
+
     std::vector<double> positions;
     positions.reserve(options_.joints.size());
     for (const auto& joint : options_.joints) {
         const auto it = std::find(msg->name.begin(), msg->name.end(), joint);
         if (it == msg->name.end()) {
+            // 静默 return 会让上层只看到「no usable /joint_states」这种误导信息
+            // （实测四轴硬件发布 joint1..4，而 task_runner 默认 joints 是 joint1..joint6）。
+            if (!joint_mismatch_reported_) {
+                joint_mismatch_reported_ = true;
+                RCLCPP_ERROR(
+                    node_->get_logger(),
+                    "/joint_states is missing joint '%s' (task_runner joints: [%s]; received: [%s]); "
+                    "the 'joints' parameter does not match this arm profile "
+                    "(6dof: joint1..joint6, 4dof: joint1..joint4)",
+                    joint.c_str(), join_names(options_.joints).c_str(), join_names(msg->name).c_str());
+            }
             return;
         }
         const auto index = static_cast<std::size_t>(std::distance(msg->name.begin(), it));

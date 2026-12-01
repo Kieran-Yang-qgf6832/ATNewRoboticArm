@@ -183,6 +183,12 @@ public:
      *         false 配置加载失败，或 @c exit_when_idle 下最后一条序列失败
      */
     bool run() {
+        // 先把实际生效的臂型相关参数打出来：四轴/六轴混用时，这里能一眼看出
+        // joint 列表与末端 frame 是否来自正确的 profile（不是默认 6 轴）。
+        RCLCPP_INFO(
+            get_logger(), "joints: [%s], ee_frame: %s, base_frame: %s, tasks_config: %s",
+            join(joints_).c_str(), ee_frame_.c_str(), base_frame_.c_str(), tasks_config_.c_str());
+
         // 1. 构造共享上下文（整个进程复用，避免每条序列重建 TF 监听）。
         TaskContext::Options options;
         options.controller_node         = controller_node_;
