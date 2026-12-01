@@ -36,12 +36,14 @@ from launch.actions import (
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
 
 
 def generate_launch_description():
     arm_base_motion_share = get_package_share_directory("arm_base_motion")
 
     args = [
+        arm_type_arg(),
         DeclareLaunchArgument("gain", default_value="1.0", description="idel_ff_gain（0 = A/B 基线）"),
         DeclareLaunchArgument(
             "controller_overlay",
@@ -74,6 +76,10 @@ def generate_launch_description():
         arm_base_motion_prefix = get_package_prefix("arm_base_motion")
         launch_pack_share = get_package_share_directory("launch_pack")
         arm_model_share = get_package_share_directory("arm_model")
+        # 模型目录由臂型 profile 决定；四轴的 idel 前馈会被 base_ff_capable=false 拒绝，
+        # 这里只做路径参数化，避免把模型目录写死在六轴。
+        arm_type = LaunchConfiguration("arm_type").perform(context)
+        profile, _urdf_path, _mujoco_model, _controller_parameters = resolve_arm_profile(arm_type)
 
         generator = os.path.join(arm_base_motion_prefix, "lib", "arm_base_motion", "generate_float_mjcf.py")
         if not os.path.isfile(generator):
@@ -87,7 +93,7 @@ def generate_launch_description():
                 sys.executable,
                 generator,
                 "--arm-model-dir",
-                os.path.join(arm_model_share, "model"),
+                os.path.join(arm_model_share, profile["model_dir"]),
                 "--out-dir",
                 output_dir,
                 "--elastic",
@@ -127,6 +133,7 @@ def generate_launch_description():
                 os.path.join(launch_pack_share, "launch", "arm_controller_test_sim.launch.py")
             ),
             launch_arguments={
+                "arm_type": LaunchConfiguration("arm_type"),
                 "mujoco_model": scene_path,
                 "controller_overlay": overlay_path,
                 "floating_base": "true",

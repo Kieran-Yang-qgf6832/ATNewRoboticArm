@@ -24,8 +24,10 @@ arm_controller:
     # 这里保守保持 40。
     # joint1~3 的惯量都在 0.1 kg·m² 以上，kp 抬到 600 仍远在 500 Hz 离散稳定边界内；
     # 末端姿态误差是各关节跟踪误差的叠加，抬这几路的刚度比继续抬 joint6 更安全。
-    inertial_hold_kp: [600.0, 600.0, 600.0, 80.0, 40.0, 220.0]
-    inertial_hold_kd: [20.0, 20.0, 20.0, 2.0, 1.0, 0.7]
+    # A/B 测试：现环境（mujoco_ros2_control v0.1.2）下原值 [600,600,600,80,40,220] 会让
+    # joint5 立刻越限；先整体降档，确认是否为离散稳定问题。
+    inertial_hold_kp: [200.0, 200.0, 200.0, 30.0, 8.0, 80.0]
+    inertial_hold_kd: [10.0, 10.0, 10.0, 1.0, 0.2, 0.3]
 
     # 必须写成绝对话题：插件发布在 mujoco_ros2_control_node 的子节点命名空间下
     # （相对名会变成 /base_motion_plugin/base_motion_state），控制器与 TF 节点在根命名空间。

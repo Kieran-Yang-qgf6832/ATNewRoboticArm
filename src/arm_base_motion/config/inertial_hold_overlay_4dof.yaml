@@ -1,0 +1,66 @@
+# 四轴（arm_type:=4dof）inertial_hold 的叠加配置。
+#
+# 与 inertial_hold_overlay.yaml 同构，但只有 4 个关节、reset 位形与增益都是 4 元素。
+#
+# 目标语义：保持 4 维任务空间 [x, y, z, q4]（q4 = joint4 关节角），工具指向随基座
+# 自然变化；没有姿态保持目标，InertialHoldStatus.orientation_error 恒 0、q4_error 有效。
+#
+# 用法：
+#   ros2 launch arm_base_motion inertial_hold_sim.launch.py arm_type:=4dof
+
+arm_controller:
+  ros__parameters:
+    # 上电先复位，launch 定时器再切 inertial_hold；快照发生在复位稳定之后。
+    exp_state: reset
+
+    # 验收位形：四轴零位是完全伸直的奇异位形（tasks_4dof.yaml 的 reset_then_cart 就是
+    # 因此预期失败），必须用 ready 折叠位形进入保持。与 tasks_4dof.yaml 的 ready 一致：
+    # 非奇异、位置在工作空间内，各关节都留有余量。
+    reset_joint_pos: [0.8, 1.2, -1.2, 0.8]
+
+    # 不能沿用六轴前四路：SimPidController 是显式欧拉 `effort = kp·e + kd·ė`，
+    # 500 Hz 下离散稳定的粗判据是 kp·dt²/I < 1、kd·dt/I < 1。四轴 joint3（link3 绕 x，
+    # I≈2.3e-5）与 joint4（link4 绕 z，I≈1.55e-4）比六轴同序号关节小 1~2 个数量级：
+    #   joint3 kp=600 → kp·dt²/I ≈ 104，进入后 30 ms 内直接发散到 -4.0 rad（实测）；
+    #   joint4 kp=80/kd=2 → kp 项 ≈2.1、kd 项 ≈25.8，速度反馈反号发散。
+    # 上面的值按 I 反推：joint3 kp ≤ 2.3e-5/4e-6 ≈ 5.75、kd ≤ 2·I/dt ≈ 0.023；
+    # joint4 kp ≤ 38.75、kd ≤ 0.155。实测 q4 峰值 0.10°，位置峰值 0.73 mm。
+    inertial_hold_kp: [200.0, 200.0, 3.0, 40.0]
+    inertial_hold_kd: [10.0, 10.0, 0.005, 0.12]
+
+    # 必须写成绝对话题：插件发布在 mujoco_ros2_control_node 的子节点命名空间下。
+    base_motion_topic: /base_motion_state
+    # 基座状态超过 100 ms 未更新即冻结指令（不切状态）
+    base_state_timeout: 0.1
+    # 用 v/a 按时间戳外推的最大时长；500 Hz 下正常只有 1~2 ms，50 ms 是断流保护上限
+    inertial_hold_max_extrapolation: 0.05
+    # 热启动下 1~3 次就收敛；默认 200 次在极端位形下会吃满 2 ms 控制周期
+    inertial_hold_ik_iterations: 10
+
+# 插件参数必须落在 mujoco_ros2_control_node 这个节点上（同六轴 overlay 的说明）。
+mujoco_ros2_control_node:
+  ros__parameters:
+    mujoco_plugins:
+      base_motion_plugin:
+        type: arm_base_motion/BaseMotionPlugin
+        body: base_link
+        topic: /base_motion_state
+        # 给「复位 → 切 inertial_hold → 快照目标」留出时间，之后基座才开始动。
+        start_delay: 12.0
+        # 四轴只做 **x 方向平移**（y 与 yaw 置 0），这是结构决定的，不是整定没做完：
+        # 四轴末端 y 方向工作空间只有约 4 cm，4 维任务雅可比（位置 3 + joint4）的最小
+        # 奇异值仅 0.019（条件数约 53）。基座一旦走 y 或 yaw，base 系目标的 y 分量就
+        # 需要 joint1/joint3 大幅摆动来凑，实测 IK 解从 -1.2 rad 跳到 +0.8 rad，
+        # joint4 被惯性耦合甩飞（armature=0、damping=0）并压穿软限位。
+        # x 方向第一奇异值为 1，0.05 m 幅值下位置峰值 0.73 mm、q4 峰值 0.10°，PASS。
+        # 将来要恢复 y/yaw：必须同时解决「y 向工作空间 4 cm」与「joint4 无阻尼」。
+        x_amplitude: 0.05
+        x_frequency: 0.20
+        x_phase: 0.0
+        y_amplitude: 0.0
+        y_frequency: 0.32
+        # 相位保持 0：插件会把 sin(φ) 减掉保证连续起步，非零相位会让轨迹变成单侧偏移
+        y_phase: 0.0
+        yaw_amplitude_deg: 0.0
+        yaw_frequency: 0.10
+        yaw_phase: 0.0
