@@ -17,7 +17,7 @@
 # 6 轴旧硬件用同目录的 joint_calibration.yaml。
 
 joints:
-  joint1: {dir: 1.0, zero: 0.0}
-  joint2: {dir: 1.0, zero: 0.0}
-  joint3: {dir: 1.0, zero: 0.0}
-  joint4: {dir: 1.0, zero: 0.0}
+  joint1: {dir: -1.0, zero: 0.0}
+  joint2: {dir: -1.0, zero: 0.0}
+  joint3: {dir: -1.0, zero: 0.0}
+  joint4: {dir: -1.0, zero: 0.0}
