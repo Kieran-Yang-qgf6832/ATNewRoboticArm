@@ -70,3 +70,40 @@ colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
 - 随后全量 `colcon build` → `Summary: 16 packages finished [49.2s]`，
   5 个包的 stderr 仅剩 `tl_expected` 弃用与 `setup.py` 弃用警告。
 - `grep -rn pixi build/*/CMakeCache.txt` 仅命中改造前的 `easy_handeye2_msgs`，其余包缓存未受影响。
+
+## 补记 2026-12-01：同一问题再次复现，已固化为 `build.sh`
+
+上一次是「按需敲长命令」，只要有人忘了带 `-DPython3_EXECUTABLE`，缓存在下次重配置时
+又会被 pixi 抢回去。2026-12-01 全量构建复现，这次首个报错点换成了 `catkin_pkg`：
+
+```
+ModuleNotFoundError: No module named 'catkin_pkg'
+CMake Error at .../ament_package_xml.cmake:95 (message):
+  execute_process(/home/kangy/.pixi/bin/python3 .../package_xml_2_cmake.py .../arm_model/package.xml ...) returned error code 1
+```
+
+`grep -h _Python3_EXECUTABLE:INTERNAL build/*/CMakeCache.txt` 显示 12 个包全部记着
+`/home/kangy/.pixi/bin/python3`（`arm_model`、`robot_msgs`、`easy_handeye2_msgs`、
+`mujoco_ros2_control_msgs`、`mujoco_3d_lidar` 等），`arm_model` 一失败，colcon 把同批
+5 个包一起 abort。与上次的区别只是哪个包先撞上、缺的是 `catkin_pkg` 还是 `em`。
+
+**修复**：仓库根加 `build.sh`，把「摘 pixi 路径 + 钉解释器 + 体检依赖」固化成唯一入口：
+
+```bash
+./build.sh                                    # = colcon build --symlink-install --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+./build.sh --packages-select arm_controller   # 其余参数原样透传
+BUILD_PYTHON=/usr/bin/python3.12 ./build.sh   # 换解释器
+```
+
+脚本细节：从 `PATH` 删除含 `/.pixi/` 的段、把解释器所在目录排到最前、`import catkin_pkg, em`
+不通过就报错退出并给出 `apt install python3-catkin-pkg python3-empy` 提示、扫描
+`build/*/CMakeCache.txt` 提示哪些包的缓存会被纠正、`--cmake-args` 被脚本占用后再传会报错。
+
+**验证**：
+
+- 人为把 `build/robot_msgs/CMakeCache.txt` 的 `_Python3_EXECUTABLE:INTERNAL` 改回
+  `/home/kangy/.pixi/bin/python3`，再 `./build.sh --packages-select robot_msgs`：
+  脚本打印「有 1 个包的缓存记着 /home/kangy/.pixi/bin/python3，本轮会重新 configure」，
+  构建成功（`Finished <<< robot_msgs [8.68s]`），缓存已变回 `/usr/bin/python3`。
+- `./build.sh` 全量 → `Summary: 18 packages finished [49.6s]`，stderr 只剩
+  `tl_expected` 弃用与 `arm_controller` 的未使用变量告警。

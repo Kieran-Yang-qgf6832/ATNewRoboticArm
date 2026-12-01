@@ -51,10 +51,15 @@ tasks/task_runner（普通 ROS 线程）→ exp_state / 轨迹话题 → ArmCont
 
 ```bash
 cd <项目根目录>
-source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install
+./build.sh                 # 带 --symlink-install，并钉住系统 Python
 source install/setup.bash
 ```
+
+`./build.sh` 等于 `colcon build --symlink-install --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3`：
+本机 `~/.bashrc` 把 `~/.pixi/bin` 前置到 `PATH`，不钉住解释器时 CMake 会选中 pixi 的
+`python3`（缺 `catkin_pkg` / `empy`），configure 阶段整包失败。多出的参数原样透传给
+colcon，例如 `./build.sh --packages-select arm_controller`。详见
+[01 环境依赖与构建](docs/execute/01-环境依赖与构建.md)。
 
 ### 仿真
 
