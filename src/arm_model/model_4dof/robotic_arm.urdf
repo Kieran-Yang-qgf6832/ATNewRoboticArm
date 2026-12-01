@@ -36,6 +36,11 @@
   <!-- mujoco_model：MuJoCo 加载的 MJCF 场景。默认 scene.xml（辨识/测量共用）；
        视觉验证时由 launch 传 scene_vision.xml。只影响仿真硬件块。 -->
   <xacro:arg name="mujoco_model" default="$(find arm_model)/model_4dof/scene.xml"/>
+  <!-- floating_base：去掉虚拟根链接 world，让 base_link 成为 TF 树的根。
+       仅用于「基座运动补偿」仿真：基座在 MuJoCo 里是 mocap 运动学体，world→base_link
+       由 arm_base_motion 的 TF 节点按基座状态话题动态发布。默认为 false（现有链路不变）。
+       与六轴模型同款；控制器自己加载的是**未展开的原始 URDF**，Pinocchio 模型始终固定基座。 -->
+  <xacro:arg name="floating_base" default="false"/>
 
   <xacro:if value="${'$(arg hardware)' == 'mujoco'}">
   <ros2_control name="arm_hw" type="system">
@@ -163,7 +168,10 @@
 
   <!-- 虚拟根链接，解决 KDL 根链接惯量问题：base_link 有质量，当 URDF 根时 kdl_parser
        会刷 "root link has an inertia" 警告并丢掉这份惯量；加一个无惯量的 world 当根、
-       再用固定关节接到 base_link，警告消失，且与 MJCF 的 worldbody 结构对齐。 -->
+       再用固定关节接到 base_link，警告消失，且与 MJCF 的 worldbody 结构对齐。
+       floating_base:=true 时整块去掉：基座在仿真里是自由体，world→base_link 由
+       arm_base_motion 的 TF 节点动态发布，否则两个发布者会互相打架。 -->
+  <xacro:unless value="${'$(arg floating_base)' == 'true'}">
   <link name="world" />
   <joint
     name="world_to_base"
@@ -176,6 +184,7 @@
     <child
       link="base_link" />
   </joint>
+  </xacro:unless>
   <link
     name="base_link">
     <inertial>

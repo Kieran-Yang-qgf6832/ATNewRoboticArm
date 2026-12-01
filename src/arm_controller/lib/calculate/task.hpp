@@ -32,6 +32,17 @@ public:
     /// 任务坐标中属于位置的分量个数（默认 3）。
     virtual Eigen::Index position_dim() const { return 3; }
 
+    /**
+     * @brief 任务坐标末尾有多少维**直接等于关节角**（默认 0）
+     *
+     * 四轴 @c xyz_q4 的第 4 维就是 joint4 关节角（不是位姿函数）。惯性保持这类
+     * 「锁存一个 world 目标、每拍重算 base 系目标」的状态必须把这些维度与位姿维度
+     * 分开处理：位姿维度每拍随基座重算，关节维度在进入时锁存、之后保持不变。
+     *
+     * 约定：这 @c joint_dim() 维依次对应**最后 joint_dim() 个关节**。
+     */
+    virtual Eigen::Index joint_dim() const { return 0; }
+
     // Map the model state to the user-defined task coordinates.
     virtual bool position_map(const Eigen::VectorXd& joint_pos, const Eigen::Isometry3d& pose, Eigen::VectorXd* task_position) = 0;
 

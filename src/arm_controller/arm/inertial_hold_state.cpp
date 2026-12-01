@@ -1,26 +1,33 @@
 #include "inertial_hold_state.hpp"
 #include "arm_fsm_state_preamble.hpp"
 
+#include <cstdio>
+#include <stdexcept>
+
 namespace {
 
+/// 2*pi：关节维度误差按最短路径归一化（与四轴映射的 error_map 一致）。
+constexpr double kTwoPi = 2.0 * 3.14159265358979323846;
+
 /**
- * @brief 把 Isometry 位姿转成 6 维任务坐标（位置 + 旋转向量）
+ * @brief 把 Isometry 位姿转成 6 维位姿向量（位置 + 旋转向量）
  *
- * 与 @ref Default6DofTaskSpaceMapping::position_map 的约定保持一致：旋转向量取
- * @c AngleAxisd 的 @c angle·axis，小角度时直接置零，避免除零。
+ * 这是控制器内部任务指令的通用中间形式，再交给 @c TaskMapping::target_from_pose
+ * 投影到当前任务维度（六轴 6、四轴 4）。旋转向量取 @c AngleAxisd 的 @c angle·axis，
+ * 小角度时直接置零，避免除零。
  */
-bool isometry_to_task_position(const Eigen::Isometry3d& pose, Eigen::VectorXd* task_position) {
-    if (task_position == nullptr || task_position->size() != 6 || !pose.matrix().allFinite()) {
+bool isometry_to_pose6(const Eigen::Isometry3d& pose, Eigen::VectorXd* pose6) {
+    if (pose6 == nullptr || pose6->size() != 6 || !pose.matrix().allFinite()) {
         return false;
     }
-    task_position->head<3>() = pose.translation();
+    pose6->head<3>() = pose.translation();
     const Eigen::AngleAxisd rotation(pose.linear());
     if (std::abs(rotation.angle()) < 1e-12) {
-        task_position->tail<3>().setZero();
+        pose6->tail<3>().setZero();
     } else {
-        task_position->tail<3>() = rotation.angle() * rotation.axis();
+        pose6->tail<3>() = rotation.angle() * rotation.axis();
     }
-    return task_position->allFinite();
+    return pose6->allFinite();
 }
 
 /// 由基座位姿构造 T_world_base（位姿无效时返回单位阵）
@@ -81,13 +88,27 @@ InertialHoldState::InertialHoldState(const std::string& name, std::any ctx)
         ik_iterations_ = 10;
     }
 
+    // 任务维度全部从映射取：六轴 6、四轴 4（末尾 1 维是 joint4 关节角）。
+    task_dim_    = factory->task_map_->task_dim();
+    position_dim_ = factory->task_map_->position_dim();
+    joint_dim_   = factory->task_map_->joint_dim();
+    if (task_dim_ <= 0 || position_dim_ <= 0 || position_dim_ > task_dim_ || joint_dim_ < 0
+        || joint_dim_ > task_dim_ - position_dim_ || joint_dim_ > static_cast<Eigen::Index>(joint_count_)) {
+        throw std::runtime_error(
+            "inertial_hold: task mapping 维度不一致（task_dim=" + std::to_string(task_dim_)
+            + ", position_dim=" + std::to_string(position_dim_) + ", joint_dim=" + std::to_string(joint_dim_)
+            + ", joints=" + std::to_string(joint_count_) + "）");
+    }
+
     // 实时路径的 buffer 全部在构造期分配。
     measured_.setZero(joint_count_);
     seed_.setZero(joint_count_);
     joint_vel_cmd_.setZero(joint_count_);
     zero_.setZero(joint_count_);
-    task_target_.setZero(6);
-    task_velocity_.setZero(6);
+    pose6_.setZero(6);
+    task_target_.setZero(task_dim_);
+    task_velocity_.setZero(task_dim_);
+    locked_joint_target_.setZero(joint_dim_);
     hold_position_.assign(joint_count_, 0.0f);
 
     gravity_.initialize(factory, joint_count_, name.c_str());
@@ -166,6 +187,39 @@ bool InertialHoldState::enter(const std::string& last_state, const rclcpp::Time&
         hold_position_[i] = static_cast<float>(measured_(static_cast<Eigen::Index>(i)));
     }
 
+    // 6D 快照 → base 系 → 当前任务维度。四轴末尾的关节维度必须锁存进入时的实测角，
+    // 不能每拍从 seed 重取——那样目标会跟着实测走，误差永远为 0。
+    const Eigen::Isometry3d base_target_enter = world_base.inverse() * world_target_;
+    if (!isometry_to_pose6(base_target_enter, &pose6_)
+        || !factory->task_map_->target_from_pose(measured_, pose6_, &task_target_)) {
+        RCLCPP_ERROR(factory->node_->get_logger(), "inertial_hold: 进入时任务目标投影失败，拒绝进入");
+        return false;
+    }
+    for (Eigen::Index i = 0; i < joint_dim_; ++i) {
+        const Eigen::Index joint_index = static_cast<Eigen::Index>(joint_count_) - joint_dim_ + i;
+        locked_joint_target_(i)          = measured_(joint_index);
+        task_target_(task_dim_ - joint_dim_ + i) = locked_joint_target_(i);
+    }
+
+    // 一次性自检：目标与当前位形的任务坐标必须在数值上重合，否则后续 IK 会去追一个
+    // 不存在的位姿（历史上这里出错时表现为 joint5 立刻越限）。
+    {
+        Eigen::VectorXd current_task(task_dim_);
+        if (factory->task_map_->position_map(measured_, factory->model_->forward_kinematics(measured_), &current_task)) {
+            const double diff = (current_task - task_target_).norm();
+            RCLCPP_INFO(
+                factory->node_->get_logger(),
+                "inertial_hold: 进入自检 target=(%.4f, %.4f, %.4f | %.4f, %.4f, %.4f) "
+                "current=(%.4f, %.4f, %.4f | %.4f, %.4f, %.4f) norm=%.6f",
+                task_target_.size() > 0 ? task_target_(0) : 0.0, task_target_.size() > 1 ? task_target_(1) : 0.0,
+                task_target_.size() > 2 ? task_target_(2) : 0.0, task_target_.size() > 3 ? task_target_(3) : 0.0,
+                task_target_.size() > 4 ? task_target_(4) : 0.0, task_target_.size() > 5 ? task_target_(5) : 0.0,
+                current_task.size() > 0 ? current_task(0) : 0.0, current_task.size() > 1 ? current_task(1) : 0.0,
+                current_task.size() > 2 ? current_task(2) : 0.0, current_task.size() > 3 ? current_task(3) : 0.0,
+                current_task.size() > 4 ? current_task(4) : 0.0, current_task.size() > 5 ? current_task(5) : 0.0, diff);
+        }
+    }
+
     // 逆解按「热启动 + 紧迭代预算」配置；离开时在 exit() 里恢复默认 200 次。
     factory->arm_solve_->set_iteration_limit(ik_iterations_);
     factory->arm_solve_->set_solve_options(0.0, 0.0, 0.0);
@@ -183,12 +237,25 @@ bool InertialHoldState::enter(const std::string& last_state, const rclcpp::Time&
         status_snapshot_.valid              = true;
     }
 
-    RCLCPP_INFO(
-        factory->node_->get_logger(),
-        "inertial_hold: 目标已锁存 world=(%.3f, %.3f, %.3f) m，进入时基座=(%.3f, %.3f) m / yaw=%.2f deg",
-        world_target_.translation().x(), world_target_.translation().y(), world_target_.translation().z(),
-        world_base.translation().x(), world_base.translation().y(),
-        std::atan2(world_base.linear()(1, 0), world_base.linear()(0, 0)) / kDegToRad);
+    if (joint_dim_ > 0) {
+        RCLCPP_INFO(
+            factory->node_->get_logger(),
+            "inertial_hold: 目标已锁存 world=(%.3f, %.3f, %.3f) m，任务维度 %ld（末尾 %ld 维为关节角，"
+            "锁存 q4=%.4f rad），进入时基座=(%.3f, %.3f) m / yaw=%.2f deg",
+            world_target_.translation().x(), world_target_.translation().y(), world_target_.translation().z(),
+            static_cast<long>(task_dim_), static_cast<long>(joint_dim_),
+            locked_joint_target_.size() > 0 ? locked_joint_target_(0) : 0.0,
+            world_base.translation().x(), world_base.translation().y(),
+            std::atan2(world_base.linear()(1, 0), world_base.linear()(0, 0)) / kDegToRad);
+    } else {
+        RCLCPP_INFO(
+            factory->node_->get_logger(),
+            "inertial_hold: 目标已锁存 world=(%.3f, %.3f, %.3f) m，任务维度 %ld，"
+            "进入时基座=(%.3f, %.3f) m / yaw=%.2f deg",
+            world_target_.translation().x(), world_target_.translation().y(), world_target_.translation().z(),
+            static_cast<long>(task_dim_), world_base.translation().x(), world_base.translation().y(),
+            std::atan2(world_base.linear()(1, 0), world_base.linear()(0, 0)) / kDegToRad);
+    }
     return true;
 }
 
@@ -220,7 +287,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     BaseSample sample;
     if (!read_latest_base_sample(&sample) || sample.stamp_ns <= 0) {
         write_command(true);
-        cache_status(world_target_, world_target_, 0.0, 0.0, false, false, now_ns);
+        cache_status(world_target_, world_target_, 0.0, 0.0, 0.0, false, false, now_ns);
         RCLCPP_WARN_THROTTLE(
             factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
             "inertial_hold: 尚未收到基座状态（话题 '%s'），指令冻结", base_topic_.c_str());
@@ -232,7 +299,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
         // 失去世界系参照：只有冻结不会产生突跳。不切状态——切回 idel 会引入一次
         // 状态切换与力矩斜率，而继续外推会让误差无声发散。
         write_command(true);
-        cache_status(world_target_, world_target_, 0.0, 0.0, false, false, now_ns);
+        cache_status(world_target_, world_target_, 0.0, 0.0, 0.0, false, false, now_ns);
         RCLCPP_ERROR_THROTTLE(
             factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
             "inertial_hold: 基座状态已 %.1f ms 未更新（超时 %.0f ms），关节指令冻结并等待话题恢复",
@@ -243,15 +310,20 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     const BaseSample state = arm_controller::extrapolate_base_motion(sample, now_ns, max_extrapolation_ns_);
     const Eigen::Isometry3d world_base = world_base_transform(state.position, state.orientation);
 
-    // world 目标 → base 系目标（固定基座模型：base 系就是 Pinocchio 模型的「world」）。
+    // world 目标 → base 系目标（固定基座模型：base 系就是 Pinocchio 模型的「world」），
+    // 再投影到当前任务维度；四轴末尾的关节维度用进入时锁存值覆盖。
     const Eigen::Isometry3d base_target = world_base.inverse() * world_target_;
-    if (!isometry_to_task_position(base_target, &task_target_)) {
+    if (!isometry_to_pose6(base_target, &pose6_)
+        || !factory->task_map_->target_from_pose(seed_, pose6_, &task_target_)) {
         write_command(true);
-        cache_status(world_target_, world_target_, 0.0, 0.0, true, false, now_ns);
+        cache_status(world_target_, world_target_, 0.0, 0.0, 0.0, true, false, now_ns);
         RCLCPP_ERROR_THROTTLE(
             factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleSlow,
-            "inertial_hold: base 系目标位姿含非有限值，指令冻结");
+            "inertial_hold: base 系目标投影失败（位姿含非有限值或映射维度不一致），指令冻结");
         return true;
+    }
+    for (Eigen::Index i = 0; i < joint_dim_; ++i) {
+        task_target_(task_dim_ - joint_dim_ + i) = locked_joint_target_(i);
     }
 
     // 逆解：种子是上一拍解。基座动得慢，相邻两拍目标只差毫米级，热启动通常 1~3 次收敛。
@@ -259,7 +331,7 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     if (!ik_ok) {
         // 沿用上一拍指令：目标已不可达时，宁可停在原地等人看，也不把怪解发出去。
         write_command(true);
-        cache_status(world_target_, world_target_, 0.0, 0.0, true, false, now_ns);
+        cache_status(world_target_, world_target_, 0.0, 0.0, 0.0, true, false, now_ns);
         RCLCPP_WARN_THROTTLE(
             factory->node_->get_logger(), *factory->node_->get_clock(), arm_log::kThrottleNormal,
             "inertial_hold: 逆解未收敛（目标可能已超出可达集，残余 %.4f m），沿用上一拍指令；"
@@ -269,12 +341,16 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     }
 
     // 速度前馈：world 系目标固定时，它在 base 系里的速度 = -(Rᵀ·v_base + ω_base × p_base)。
+    // 姿态维度只有 6 轴任务存在；四轴的关节维度（joint4 角）不随基座运动变化，前馈恒 0。
     const Eigen::Matrix3d rotation_base_to_world = world_base.linear();
     const Eigen::Vector3d p_base                 = base_target.translation();
     const Eigen::Vector3d omega_base             = rotation_base_to_world.transpose() * state.angular_velocity;
     const Eigen::Vector3d v_base                 = rotation_base_to_world.transpose() * state.linear_velocity;
-    task_velocity_.head<3>()                     = -v_base - omega_base.cross(p_base);
-    task_velocity_.tail<3>()                     = -omega_base;
+    task_velocity_.setZero();
+    task_velocity_.head(position_dim_) = -v_base - omega_base.cross(p_base);
+    if (task_dim_ - position_dim_ - joint_dim_ == 3) {
+        task_velocity_.segment(position_dim_, 3) = -omega_base;
+    }
     // 0 = 关闭前馈：关掉后若误差显著变小，说明前馈符号/幅值有问题，而不是刚度不够。
     task_velocity_ *= velocity_ff_scale_;
     if (!factory->arm_solve_->inverse_velocity(seed_, task_velocity_, &joint_vel_cmd_)) {
@@ -293,8 +369,18 @@ bool InertialHoldState::run(const rclcpp::Time& time) {
     // 误差用**实测**关节角算（不用解算结果），否则量到的只是自己的参考。
     const Eigen::Isometry3d actual = world_base * factory->model_->forward_kinematics(measured_);
     const double position_error    = (actual.translation() - world_target_.translation()).norm();
-    const double orientation_error = Eigen::AngleAxisd(world_target_.linear() * actual.linear().transpose()).angle();
-    cache_status(world_target_, actual, position_error, orientation_error, true, true, now_ns);
+    // 姿态误差只在 6 维任务下有判据；四轴没有姿态保持目标，恒 0（见消息注释）。
+    double orientation_error = 0.0;
+    if (task_dim_ - position_dim_ - joint_dim_ == 3) {
+        orientation_error = Eigen::AngleAxisd(world_target_.linear() * actual.linear().transpose()).angle();
+    }
+    // 关节维度误差（四轴 joint4）：目标 - 实测，按最短路径归一化。
+    double q4_error = 0.0;
+    if (joint_dim_ > 0) {
+        const Eigen::Index joint_index = static_cast<Eigen::Index>(joint_count_) - joint_dim_;
+        q4_error = std::remainder(task_target_(task_dim_ - joint_dim_) - measured_(joint_index), kTwoPi);
+    }
+    cache_status(world_target_, actual, position_error, orientation_error, q4_error, true, true, now_ns);
 
     return true;
 }
@@ -338,7 +424,7 @@ void InertialHoldState::write_command(bool frozen) {
 
 void InertialHoldState::cache_status(
     const Eigen::Isometry3d& target, const Eigen::Isometry3d& actual, double position_error, double orientation_error,
-    bool base_state_valid, bool ik_converged, int64_t stamp_ns) {
+    double q4_error, bool base_state_valid, bool ik_converged, int64_t stamp_ns) {
     std::unique_lock<std::mutex> lock(status_mutex_, std::try_to_lock);
     if (!lock.owns_lock()) {
         return;
@@ -347,6 +433,7 @@ void InertialHoldState::cache_status(
     status_snapshot_.actual            = actual;
     status_snapshot_.position_error    = position_error;
     status_snapshot_.orientation_error = orientation_error;
+    status_snapshot_.q4_error          = q4_error;
     status_snapshot_.base_state_valid  = base_state_valid;
     status_snapshot_.ik_converged      = ik_converged;
     status_snapshot_.stamp_ns          = stamp_ns;
@@ -384,6 +471,7 @@ void InertialHoldState::publish_status() {
     fill_pose(&status_msg_.actual_pose, snapshot.actual);
     status_msg_.position_error    = snapshot.position_error;
     status_msg_.orientation_error = snapshot.orientation_error;
+    status_msg_.q4_error          = snapshot.q4_error;
     status_msg_.base_state_valid  = snapshot.base_state_valid;
     status_msg_.ik_converged      = snapshot.ik_converged;
     status_pub_->publish(status_msg_);

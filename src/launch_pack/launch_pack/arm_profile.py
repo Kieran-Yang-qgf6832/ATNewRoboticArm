@@ -60,7 +60,10 @@ def resolve_arm_profile(arm_type):
         'joints': profile['joints'],
         'end_effector_frame': profile['end_effector_frame'],
         'task_mapping': profile['task_mapping'],
-        'base_motion_capable': bool(profile.get('capabilities', {}).get('base_motion', True)),
+        # 臂型能力位拆成两位：补偿（inertial_hold）与前馈（idel/运动态力矩前馈）。
+        # 四轴 comp=true、ff=false：前馈 mask 尚未按四轴标定，必须继续拒绝。
+        'base_comp_capable': bool(profile.get('capabilities', {}).get('base_comp', True)),
+        'base_ff_capable': bool(profile.get('capabilities', {}).get('base_ff', True)),
     }
     for key in (
         'multi_traj_max_vel',

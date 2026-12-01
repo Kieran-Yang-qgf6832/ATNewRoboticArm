@@ -11,8 +11,12 @@ geometry_msgs/Pose actual_pose
 
 # 位置误差范数（m）
 float64 position_error
-# 姿态误差角（rad），即相对旋转 log(R_target · R_actualᵀ) 的模长
+# 姿态误差角（rad），即相对旋转 log(R_target · R_actualᵀ) 的模长。
+# **仅六轴（full_6dof）有效**；四轴 xyz_q4 没有姿态保持目标，该字段恒 0，看 q4_error。
 float64 orientation_error
+# 第 4 维（joint4 关节角）误差（rad），取 remainder(target_q4 - measured_q4)。
+# **仅当任务空间含关节维度时有效**（四轴 xyz_q4，joint_dim=1）；六轴恒 0。
+float64 q4_error
 
 # 基座状态是否可用（话题超时后为 false，此时关节指令被冻结）
 bool base_state_valid

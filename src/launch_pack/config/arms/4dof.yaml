@@ -19,4 +19,7 @@ admittance_mass: [1.0, 1.0, 1.0, 0.1]
 admittance_damping: [20.0, 20.0, 20.0, 2.0]
 admittance_stiffness: [0.0, 0.0, 0.0, 0.0]
 capabilities:
-  base_motion: false
+  # 四轴：inertial_hold 保持 [x, y, z, q4]（4 维任务空间）；力矩前馈的
+  # base_ff_motion_mask 尚未按四轴关节数与位形标定，继续拒绝。
+  base_comp: true
+  base_ff: false

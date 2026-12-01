@@ -29,6 +29,9 @@ public:
     /// 4 维任务空间：[x, y, z, q4]（q4 为 joint4 自转角，弧度）
     int task_dim() const override { return 4; }
 
+    /// 末尾 1 维直接是关节角（joint4），惯性保持需要锁存而不是随基座重算。
+    Eigen::Index joint_dim() const override { return 1; }
+
     /**
      * @brief 正映射：位姿 + joint4 角度 -> [x, y, z, q4]
      * @note 4 轴模型的 joint4 轴通过末端原点，所以 q4 只改姿态、不改位置。

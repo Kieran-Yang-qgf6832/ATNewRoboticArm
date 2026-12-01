@@ -10,4 +10,6 @@ end_effector_frame: link6
 task_mapping: full_6dof
 tasks_config: config/tasks.yaml
 capabilities:
-  base_motion: true
+  # 六轴：补偿与前馈都已验收（docs/execute/10、11、12）。
+  base_comp: true
+  base_ff: true

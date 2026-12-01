@@ -6,13 +6,18 @@
 /**
  * @brief 基座运动补偿 / 末端惯性空间保持状态
  *
- * 语义：机械臂基座在 world 系里按 x/y 平移 + yaw 转向运动，末端（link6）在 world 系
- * 里保持进入状态那一刻的位姿不变。
+ * 语义：机械臂基座在 world 系里按 x/y 平移 + yaw 转向运动，末端在 world 系里保持
+ * 进入状态那一刻的**任务空间目标**不变。目标维度由当前 @c TaskMapping 决定：
+ * - 六轴 @c full_6dof：保持完整 6 维位姿（位置 + 姿态）；
+ * - 四轴 @c xyz_q4：保持 [x, y, z, q4]，q4 是 joint4 关节角（进入时锁存，基座运动
+ *   不改变它），工具指向随基座自然变化；没有姿态保持目标。
  *
  * 控制律（运动学补偿）：
- * -# 每拍把 world 系目标左乘 @c T_world_base⁻¹ 变到 base 系，得到 base 系目标；
+ * -# 每拍把 world 系 6D 目标左乘 @c T_world_base⁻¹ 变到 base 系，再经
+ *    @c TaskMapping::target_from_pose 投影到当前任务维度（关节维度随后用锁存值覆盖）；
  * -# 用上一拍解作种子做一次阻尼最小二乘逆解，得到关节位置指令；
- * -# 用基座旋量算期望关节速度 @c J⁻¹·(-v_base - ω_base × p_target) 作为速度前馈；
+ * -# 用基座旋量算期望任务速度 @c (-v_base - ω_base × p_target)，姿态分量只在
+ *    6 维任务下为 @c -ω_base；关节维度（四轴 q4）不参与速度前馈；
  * -# 力矩仍走现有的重力前馈（RNEA，@c dq = ddq = 0），刚度取 @c inertial_hold_kp/kd。
  *
  * 坐标与时序：
@@ -63,6 +68,8 @@ private:
         Eigen::Isometry3d actual{Eigen::Isometry3d::Identity()};
         double position_error{0.0};
         double orientation_error{0.0};
+        /// 任务末尾关节维度（四轴 joint4）的误差（rad）；无关节维度时恒 0
+        double q4_error{0.0};
         bool base_state_valid{false};
         bool ik_converged{false};
         int64_t stamp_ns{0};
@@ -77,7 +84,8 @@ private:
 
     /// 记录一帧诊断快照（实时线程 try_lock，拿不到就丢弃本周期）
     void cache_status(const Eigen::Isometry3d& target, const Eigen::Isometry3d& actual, double position_error,
-                      double orientation_error, bool base_state_valid, bool ik_converged, int64_t stamp_ns);
+                      double orientation_error, double q4_error, bool base_state_valid, bool ik_converged,
+                      int64_t stamp_ns);
 
     /// 定时器回调（非实时线程）：把 StatusSample 发布成 ~/inertial_hold_status
     void publish_status();
@@ -92,11 +100,17 @@ private:
     std::vector<double> kd_param_;          ///< 速度增益参数原始值
     std::vector<float> hold_position_;      ///< 冻结/保持时下发的关节位置
 
+    Eigen::Index task_dim_{6};        ///< 任务空间维度（6 轴 6、4 轴 4）
+    Eigen::Index position_dim_{3};    ///< 任务坐标中位置分量个数
+    Eigen::Index joint_dim_{0};       ///< 任务末尾直接等于关节角的维度数（四轴 1）
+
     Eigen::VectorXd measured_;              ///< 实测关节角（run 内缓存）
     Eigen::VectorXd seed_;                  ///< 逆解种子 = 上一拍解
     Eigen::VectorXd joint_vel_cmd_;         ///< 关节速度前馈
-    Eigen::VectorXd task_target_;           ///< base 系 6 维目标
-    Eigen::VectorXd task_velocity_;         ///< base 系 6 维期望速度
+    Eigen::VectorXd pose6_;                 ///< 6 维位姿缓冲 [x, y, z, rx, ry, rz]
+    Eigen::VectorXd task_target_;           ///< base 系任务目标（长度 = task_dim_）
+    Eigen::VectorXd task_velocity_;         ///< base 系期望任务速度（长度 = task_dim_）
+    Eigen::VectorXd locked_joint_target_;   ///< 进入时锁存的关节维度目标（长度 = joint_dim_）
     Eigen::VectorXd zero_;                  ///< 重力前馈用的零向量
     Eigen::Isometry3d world_target_;        ///< world 系保持目标（进入时快照）
 

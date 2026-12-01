@@ -293,8 +293,12 @@ controller_interface::CallbackReturn ArmController::on_init() {
     // 实机模式：置 true 时拒绝 teach_pendant / measure 这两个物理上不成立的状态
     // （MCU 不接收阻抗增益、不上报加速度，joint6 无电机）。
     auto_declare<bool>("real_mode", false);
-    // 臂型能力声明：四轴 profile 传 false；控制器据此拒绝在四轴上启用基座补偿。
-    auto_declare<bool>("base_motion_capable", true);
+    // 臂型能力声明（profile 注入），拆成补偿与前馈两位：
+    //   base_comp_capable：能否进入 inertial_hold 做位姿补偿（四轴保持 [x,y,z,q4]）；
+    //   base_ff_capable ：能否启动力矩前馈（idel 前馈 / 运动态前馈）。四轴的
+    //                     base_ff_motion_mask 尚未扫频标定，必须保持 false。
+    auto_declare<bool>("base_comp_capable", true);
+    auto_declare<bool>("base_ff_capable", false);
     // 位置约束类轨迹（position-only / position-and-axis）与笛卡尔多路点的放行开关。
     // 与 real_mode 解耦：仿真默认 true，实机在 real-compat 仿真验证通过后再显式打开。
     // 默认 false 时这两类轨迹在下发任何运动之前被拒绝并回 idel。
@@ -357,11 +361,26 @@ controller_interface::CallbackReturn ArmController::on_init() {
 
     node->get_parameter("real_mode", real_mode_);
     const bool allow_constrained_traj = node->get_parameter("allow_constrained_traj").as_bool();
-    if (!node->get_parameter("base_motion_capable").as_bool() &&
-        (node->get_parameter("base_comp_enable").as_bool() || node->get_parameter("base_ff_motion_enable").as_bool())) {
-        RCLCPP_ERROR(node->get_logger(), "当前臂型不支持基座运动补偿， refuse to enable base compensation");
+    const bool base_comp_capable  = node->get_parameter("base_comp_capable").as_bool();
+    const bool base_ff_capable    = node->get_parameter("base_ff_capable").as_bool();
+    const bool base_comp_enabled  = node->get_parameter("base_comp_enable").as_bool();
+    const bool base_ff_enabled    = node->get_parameter("base_ff_motion_enable").as_bool();
+    if (!base_comp_capable && base_comp_enabled) {
+        RCLCPP_ERROR(
+            node->get_logger(),
+            "当前臂型不支持基座运动补偿（base_comp_capable=false），refuse to enable base_comp_enable");
         return controller_interface::CallbackReturn::ERROR;
     }
+    if (!base_ff_capable && base_ff_enabled) {
+        RCLCPP_ERROR(
+            node->get_logger(),
+            "当前臂型不支持基座运动力矩前馈（base_ff_capable=false），refuse to enable base_ff_motion_enable");
+        return controller_interface::CallbackReturn::ERROR;
+    }
+    RCLCPP_INFO(
+        node->get_logger(), "base_comp_capable=%s (enable=%s), base_ff_capable=%s (enable=%s)",
+        base_comp_capable ? "true" : "false", base_comp_enabled ? "true" : "false",
+        base_ff_capable ? "true" : "false", base_ff_enabled ? "true" : "false");
     const char* mapping_desc = task_mapping == "tool_axis_5d" ? "位置 + 工具指向，不控滚转"
                                : task_mapping == "xyz_q4"     ? "位置 + joint4 自转角"
                                                               : "完整 6 维位姿";
@@ -569,7 +588,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
                 pending.exp_state      = true;
                 pending.exp_state_name = requested;
             } else if (name == "joints" || name == "command_interface_prefix" || name == "task_mapping"
-                       || name == "end_effector_frame" || name == "base_motion_capable" || name == "real_mode"
+                       || name == "end_effector_frame" || name == "base_comp_capable"
+                       || name == "base_ff_capable" || name == "real_mode"
                        || name == "allow_constrained_traj"
                        || name == "idel_ff_gain" || name == "idel_ff_joint_mask" || name == "idel_ff_torque_limit"
                        || name == "idel_ff_transition_ramp_s" || name == "idel_ff_max_resonance_hz") {
