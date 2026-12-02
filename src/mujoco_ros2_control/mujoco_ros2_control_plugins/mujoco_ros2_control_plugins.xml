@@ -73,4 +73,14 @@
          base_class_type="mujoco_ros2_control_plugins::MuJoCoROS2ControlPluginBase">
     <description>[Deprecated] Wraps MuJoCo rangefinder sensors as ROS 2 LaserScan publishers.</description>
   </class>
+  <class name="mujoco_ros2_control_plugins/SuctionPlugin"
+         type="mujoco_ros2_control_plugins::SuctionPlugin"
+         base_class_type="mujoco_ros2_control_plugins::MuJoCoROS2ControlPluginBase">
+    <description>
+      Simulated suction gripper: subscribes to tool_cmd (std_msgs/Bool), and on ON writes the
+      current relative pose between two MJCF bodies into a pre-declared weld equality's
+      eq_data and activates it; on OFF deactivates it. The weld must exist in the MJCF with
+      active="false".
+    </description>
+  </class>
 </library>

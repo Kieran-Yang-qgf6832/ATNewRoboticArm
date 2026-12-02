@@ -139,6 +139,10 @@ def _camera_pose(scene_path, name):
 def _launch_setup(context, arm_model_share):
     scene_path = LaunchConfiguration('scene_path').perform(context)
     position, rotation = _camera_pose(scene_path, CAMERA_NAME)
+    prefer_top = LaunchConfiguration('prefer_top_face').perform(context).lower() in ('true', '1')
+    # 俯视场景顶面占画面约 300x194 px；默认 plane_min_points=600 时 RANSAC
+    # 只能提一个面、退化为单面 PnP（顶面位姿偏 0.27 m）。仅顶面模式放宽。
+    extra_params = ({'plane_min_points': 200, 'plane_points': 5000} if prefer_top else {})
 
     # 第一段：MuJoCo 相机位姿，从场景文件原样搬运
     mount_tf = Node(
@@ -194,6 +198,8 @@ def _launch_setup(context, arm_model_share):
             'aligned_depth_topic': DEPTH_TOPIC,
             'parent_frame_fallback': OPTICAL_FRAME,
             'display': LaunchConfiguration('display'),
+            'prefer_top_face': LaunchConfiguration('prefer_top_face'),
+            **extra_params,
         }],
     )
 
@@ -212,8 +218,13 @@ def generate_launch_description():
         'display', default_value='true',
         description='是否开 OpenCV 预览窗口（无图形环境时检测与发布照常运行）')
 
+    prefer_top_face_arg = DeclareLaunchArgument(
+        'prefer_top_face', default_value='false',
+        description='分面模式下优先选顶面（法线朝上）；4dof 俯视抓块场景传 true')
+
     return LaunchDescription([
         scene_path_arg,
         display_arg,
+        prefer_top_face_arg,
         OpaqueFunction(function=_launch_setup, args=[arm_model_share]),
     ])

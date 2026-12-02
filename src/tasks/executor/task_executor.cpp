@@ -150,9 +150,11 @@ double quaternion_angle_deg(const std::vector<double>& a, const std::vector<doub
     return 2.0 * std::acos(std::min(1.0, dot)) / kDegToRad;
 }
 
-/// @return link6 的 z 轴方向（基座系）；调用方保证四元数已归一化。
-tf2::Vector3 tool_axis_from_quaternion(const tf2::Quaternion& orientation) {
-    tf2::Vector3 axis = tf2::Matrix3x3(orientation) * tf2::Vector3(0.0, 0.0, 1.0);
+/// @return 工具轴方向（基座系）。六轴取末端 +z；四轴 xz_axis2d 映射控的是 -x。
+///         调用方保证四元数已归一化。
+tf2::Vector3 tool_axis_from_quaternion(const tf2::Quaternion& orientation, bool minus_x) {
+    const tf2::Vector3 local = minus_x ? tf2::Vector3(-1.0, 0.0, 0.0) : tf2::Vector3(0.0, 0.0, 1.0);
+    tf2::Vector3 axis = tf2::Matrix3x3(orientation) * local;
     axis.normalize();
     return axis;
 }
@@ -196,7 +198,9 @@ std::vector<double> quaternion_to_rotation_vector(const tf2::Quaternion& orienta
  * @param target_quaternion 用户给定姿态 [x, y, z, w]（已归一化）
  * @return 目标姿态的旋转向量；输入非法时返回空
  */
-std::vector<double> build_tool_axis_target(const std::vector<double>& start_quaternion, const std::vector<double>& target_quaternion) {
+std::vector<double> build_tool_axis_target(const std::vector<double>& start_quaternion,
+                                           const std::vector<double>& target_quaternion,
+                                           bool minus_x) {
     if (start_quaternion.size() != 4 || target_quaternion.size() != 4) {
         return {};
     }
@@ -206,8 +210,30 @@ std::vector<double> build_tool_axis_target(const std::vector<double>& start_quat
     q_start.normalize();
     q_given.normalize();
 
-    const tf2::Vector3 z_start  = tool_axis_from_quaternion(q_start);
-    const tf2::Vector3 z_target = tool_axis_from_quaternion(q_given);
+    const tf2::Vector3 z_start  = tool_axis_from_quaternion(q_start, minus_x);
+    const tf2::Vector3 z_target = tool_axis_from_quaternion(q_given, minus_x);
+
+    // 四轴 xz_axis2d 的 target_from_pose 把 6 维位姿里的旋转向量当成「从基准
+    // (-1,0,0) 出发的绝对旋转」。因此这里必须发「基准 -x -> 目标轴」的旋转，
+    // 而不是「起点轴 -> 目标轴」的增量——后者会被映射二次旋转，差 40°+。
+    if (minus_x) {
+        const tf2::Vector3 base(-1.0, 0.0, 0.0);
+        const double dot    = std::clamp(base.dot(z_target), -1.0, 1.0);
+        const double angle  = std::acos(dot);
+        tf2::Quaternion q_target;
+        if (angle < kAxisAlignEpsilon) {
+            q_target = tf2::Quaternion::getIdentity();
+        } else if (kPi - angle < kAxisAlignEpsilon) {
+            q_target = tf2::Quaternion(tf2::Vector3(0.0, 0.0, 1.0), kPi);
+        } else {
+            tf2::Vector3 axis = base.cross(z_target);
+            axis.normalize();
+            q_target = tf2::Quaternion(axis, angle);
+        }
+        q_target.normalize();
+        return quaternion_to_rotation_vector(q_target);
+    }
+
     const double dot            = std::clamp(z_start.dot(z_target), -1.0, 1.0);
     const double angle          = std::acos(dot);
 
@@ -346,6 +372,14 @@ TaskExecutor::TaskExecutor(const rclcpp::Node::SharedPtr& node, TaskContext* ctx
         idel_hold_       = node_->declare_parameter<double>("idel_hold", idel_hold_);
         state_settle_    = node_->declare_parameter<double>("state_settle", state_settle_);
         settle_duration_ = node_->declare_parameter<double>("settle_duration", settle_duration_);
+        box_move_tool_axis_ = node_->declare_parameter<bool>("box_move_tool_axis", box_move_tool_axis_);
+        const std::string tool_axis = node_->declare_parameter<std::string>("tool_axis", "plus_z");
+        if (tool_axis == "minus_x") {
+            tool_axis_minus_x_ = true;
+        } else if (tool_axis != "plus_z") {
+            RCLCPP_WARN(node_->get_logger(), "tool_axis='%s' 非法，回落 plus_z（只允许 plus_z / minus_x）",
+                        tool_axis.c_str());
+        }
         // joint_console 的兵底时长：步骤没写 duration 时才生效。
         console_default_duration_ = node_->declare_parameter<double>("console_default_duration", console_default_duration_);
 
@@ -1837,7 +1871,8 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
 
     tf2::Vector3 target_axis(0.0, 0.0, 1.0);
     if (constrain_tool_axis) {
-        const std::vector<double> target_rotation = build_tool_axis_target(start_quaternion, step.orientation);
+        const std::vector<double> target_rotation =
+            build_tool_axis_target(start_quaternion, step.orientation, tool_axis_minus_x_);
         if (target_rotation.size() != 3) {
             return fail("internal error: failed to build the tool-axis target orientation");
         }
@@ -1847,7 +1882,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
 
         tf2::Quaternion q_given(step.orientation[0], step.orientation[1], step.orientation[2], step.orientation[3]);
         q_given.normalize();
-        target_axis = tool_axis_from_quaternion(q_given);
+        target_axis = tool_axis_from_quaternion(q_given, tool_axis_minus_x_);
     }
 
     const auto mode =
@@ -1863,7 +1898,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
     if (constrain_tool_axis) {
         tf2::Quaternion q_start(start_quaternion[0], start_quaternion[1], start_quaternion[2], start_quaternion[3]);
         q_start.normalize();
-        const tf2::Vector3 start_axis = tool_axis_from_quaternion(q_start);
+        const tf2::Vector3 start_axis = tool_axis_from_quaternion(q_start, tool_axis_minus_x_);
         const double axis_change_deg  = std::acos(std::clamp(start_axis.dot(target_axis), -1.0, 1.0)) / kDegToRad;
         RCLCPP_INFO(
             node_->get_logger(),
@@ -1973,7 +2008,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
         }
         tf2::Quaternion q_current(current_quaternion[0], current_quaternion[1], current_quaternion[2], current_quaternion[3]);
         q_current.normalize();
-        const tf2::Vector3 current_axis = tool_axis_from_quaternion(q_current);
+        const tf2::Vector3 current_axis = tool_axis_from_quaternion(q_current, tool_axis_minus_x_);
         const double error_deg          = std::acos(std::clamp(current_axis.dot(target_axis), -1.0, 1.0)) / kDegToRad;
         if (error_deg > default_axis_tolerance_deg_) {
             return fail(
@@ -2080,27 +2115,60 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
             + " s (last state: " + last_reason + "); check the detector, the frame name and use_sim_time");
     }
 
-    tf2::Quaternion q_face(face_quaternion[0], face_quaternion[1], face_quaternion[2], face_quaternion[3]);
+    // 驻点沿面外法线退 tool_offset。TargetFace.normal 在图像光学系，不能直接和
+    // base_link 下的 face_pose 混用；检测器约定 target_face 的 +Z = -normal，
+    // 所以用同一次 TF 的 base_link->target_face 旋转取 +Z 反向，得到基座系外法线。
+    // 这与工具轴定义无关，也不依赖消息 normal 的坐标系。
+    tf2::Quaternion q_face(face_quaternion[0], face_quaternion[1],
+                           face_quaternion[2], face_quaternion[3]);
     q_face.normalize();
-    const tf2::Vector3 face_axis = tool_axis_from_quaternion(q_face);
+    tf2::Vector3 face_z = tf2::Matrix3x3(q_face) * tf2::Vector3(0.0, 0.0, 1.0);
+    if (face_z.length() < 1e-9) {
+        return fail("box_move: target_face orientation is degenerate; cannot compute standoff");
+    }
+    face_z.normalize();
+    const tf2::Vector3 normal_base = -face_z;
 
-    // 5 维目标：link6 原点沿面法线后退 tool_offset，使工具尖端落在面心；
-    // 姿态只取面坐标系的 +Z，滚转由控制器投影放开。
     Step resolved = step;
     resolved.type = "box_move";
     resolved.position = {
-        face_pose[0] - tool_offset * face_axis.x(),
-        face_pose[1] - tool_offset * face_axis.y(),
-        face_pose[2] - tool_offset * face_axis.z(),
+        face_pose[0] + tool_offset * normal_base.x(),
+        face_pose[1] + tool_offset * normal_base.y(),
+        face_pose[2] + tool_offset * normal_base.z(),
     };
-    resolved.orientation = face_quaternion;
+    if (box_move_tool_axis_) {
+        if (tool_axis_minus_x_) {
+            // xz_axis2d 的工具轴是 link4 -X，面帧 +Z = -normal（指向箱内）。
+            // 目标轴相对面 +Z 留 2° 倾斜、yaw≈8°，避开 pitch=-90° 的奇异，
+            // 同时贴近 above_box 的起始 yaw，防止 IK 跳到 joint3≈-π 分支。
+            constexpr double kTiltRad = 2.0 * M_PI / 180.0;
+            constexpr double kYawRad  = 8.0 * M_PI / 180.0;
+            const tf2::Vector3 desired(std::sin(kTiltRad) * std::cos(kYawRad),
+                                       std::sin(kTiltRad) * std::sin(kYawRad),
+                                       std::cos(kTiltRad));
+            const tf2::Vector3 base(-1.0, 0.0, 0.0);
+            const double dot   = std::clamp(base.dot(desired), -1.0, 1.0);
+            const double angle = std::acos(dot);
+            tf2::Vector3 axis  = base.cross(desired);
+            if (axis.length() < 1e-9) {
+                return fail("box_move: degenerate tool-axis alignment");
+            }
+            axis.normalize();
+            const tf2::Quaternion q_align(axis, angle);
+            const tf2::Quaternion q_tool = q_face * q_align;
+            resolved.orientation = {q_tool.x(), q_tool.y(), q_tool.z(), q_tool.w()};
+        } else {
+            // 六轴 5D 的工具 +z 与面 +Z 同向，原样透传。
+            resolved.orientation = face_quaternion;
+        }
+    }
     resolved.max_drift_deg = 0.0;
 
     RCLCPP_INFO(
         node_->get_logger(),
-        "box_move: frame '%s', target age %.3f s, face [%.3f %.3f %.3f], face z [%.3f %.3f %.3f], "
+        "box_move: frame '%s', target age %.3f s, face [%.3f %.3f %.3f], face normal(base_link) [%.3f %.3f %.3f], "
         "tool_offset %.3f m, link6 target [%.3f %.3f %.3f]",
-        frame.c_str(), target_age, face_pose[0], face_pose[1], face_pose[2], face_axis.x(), face_axis.y(), face_axis.z(),
+        frame.c_str(), target_age, face_pose[0], face_pose[1], face_pose[2], normal_base.x(), normal_base.y(), normal_base.z(),
         tool_offset, resolved.position[0], resolved.position[1], resolved.position[2]);
 
     // 可达性只有一档：step.tolerance（默认 5 cm）同时是控制器的位置通过容差和

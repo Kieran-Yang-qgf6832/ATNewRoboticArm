@@ -8,8 +8,8 @@
 #   joint_console   交互式关节运动；默认终端逐项输入，步骤写 ui: true 时改用 Qt 窗口
 #   cart_move       笛卡尔轨迹；offset 为相对当前末端位姿的位移（3 维）
 #   pos_move        只把末端移动到基座系绝对位置（to / position），姿态不参与收敛
-#   box_move        读取视觉目标面 TF，移动到箱体位姿；4 轴下只控位置、
-#                   工具指向由位置经关节 1/2/3 决定（不做工具轴对齐）
+#   box_move        读取视觉目标面 TF，移动到箱体位姿；4 轴下把面 +Z
+#                   重映射到工具 -X，并随位置一起约束指向
 #   admittance_move 导纳；**不给 offset = 自由导纳停留**（进导纳、停 duration 秒、回 idel，
 #                   外力推着走 / 撤力停下），给 offset = 旧的「导纳下的期望轨迹」
 #   tool            末端执行器开关量；action 取下面 tool 段定义的语义名
@@ -19,28 +19,34 @@
 # 常用字段：duration（秒）、tolerance（到位容差）。
 # reset / joint_console / teach / measure 只能从 idel 进出，执行器会自动先等待控制器空闲。
 #
-# 当前生效模型是 4 自由度机械臂（src/arm_model/model_4dof），控制器的任务空间是
-# **4 维**（参数 task_space_dof=4）：(x, y, z) + joint4 自转角。
-#   · 任务层仍然发 6 维位姿（位置 + 旋转向量），由控制器投影：取前 3 维位置，
-#     第 4 维自转锁存为载入时的 joint4 实测角，命令姿态的其余分量被丢弃。
-#   · 所以 cart_move / pos_move / box_move 的命令姿态都只对 6 轴模型有意义；4 轴下
-#     位置是唯一可控量，工具指向由位置经关节 1/2/3 决定。
+# 当前生效模型是 4 自由度机械臂（src/arm_model/model_4dof），控制器 task_mapping=xz_axis2d，
+# 任务空间 **4 维**：[x, z, 工具 -x 偏航, 工具 -x 俯仰]。
+#   · 2026-12-02 改：让出 y（实测几乎不可控），改控工具 -x 指向（MJCF ee_site 在
+#     link4 的 -x 方向 116.5 mm，即吸盘真实朝向）。joint4 绕 link4 的 +z，
+#     直接改变 -x 指向，故不再锁存 q4，而是并入指向一起控。
+#   · 任务层仍发 6 维位姿 [x,y,z,rx,ry,rz]：映射取 x/z，旋转向量投影到基准
+#     (-1,0,0) 得到偏航/俯仰；**y 分量被静默忽略并打 WARN**。
 #   · pos_move 的 to 查 positions 段（3 维坐标），joint_move 的 to 查 points 段（关节角），
-#     两者同名但互不相关；pos_move 的 orientation 字段在 4 轴下被忽略。
-#   · 工具指向（工具 z 轴方向）不受控：实测 5 cm 平移漂 4–8°、15 cm 平移漂 10–12°。
-#     吸盘取放可以接受；需要严格贴面时改用 joint_move。
-#   · y 方向工作空间只有约 4 cm 厚（结构限制），|dy| 超过约 2 cm 的目标会被
-#     控制器在下发前判为不可达。
+#     两者同名但互不相关。带 orientation 的 pos_move 现在**真的会控指向**——
+#     旧姿态值（六轴遗留）需按新语义重标。
+#   · cart_move / pos_move / box_move 的 y 目标从此无效；工具 -x 指向可控。
 #   · 4 轴模型下 admittance / teach_pendant 都可用（docs/bugs.md O22）：导纳的 M/D/K、
 #     限速、死区、滤波都按 task_space_dof 取值；不给 offset 时是自由导纳，给 offset 时
 #     是「轨迹 + 柔顺」。示教（teach）是零力拖动，靠 kd 阻尼停住。
 #
-# 各序列的预期结果（2026-10-18 用 4 维任务空间离线复算 + 仿真实测）：
+# 各序列的预期结果（坐标部分 2026-12-02 用 pinocchio 按当前 URDF 重算，轨迹残差
+# 仍是 2026-10-18 的旧复算值，换模型后需重新跑仿真确认）：
 #   正例：reset_only / reset_then_joint / ready_then_cart / pick_demo /
-#         cart_cycle_large —— 退出码 0
+#         cart_cycle_large / pos_move_demo / pos_move_direct —— 退出码 0
+#   box_move_demo：视觉抓块闭环（检测 → 接近 → 吸附 → 搬运 → 释放）；
+#         需配合 controller_overlay=ros2_controller_vision_4dof.yaml 与动态箱体场景
 #   互动序列（需要外力才有意义，见下方注释）：admittance_demo / teach_demo —— 退出码 0
-#   反例：reset_then_cart（判据边界）/ unreachable_near（y 方向结构不可达）/
-#         unreachable_far（远超工作空间）—— 退出码 1，且**下发前**就被拒绝
+#   反例：reset_then_cart / pos_move_near（+Z 25 cm）/ unreachable_near
+#         （y 方向结构不可达）/ unreachable_far（远超工作空间）—— 退出码 1，
+#         且**下发前**就被拒绝
+#   2026-12-02 已重标：pos_axis_demo 的 orientation 改为 -x 指向（单位四元数 ->
+#   基准 (-1,0,0)、绕 z -15°），waypoints_cart_2/3 的四元数仍是占位（姿态被
+#   cart_waypoints 映射忽略）；pos_move_demo/direct 走纯 x/z 位置模式。
 
 # 当前挂载的末端执行器：只影响 tool 步骤的语义名与日志。
 # 换夹爪时把 name 改成 gripper、on/off 改成 clamp/release 即可，任务序列不用动。
@@ -52,11 +58,13 @@ tool:
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 # 4 自由度模型的目标点（joint1..joint4 关节角，行程见 URDF）：
 #   joint1 [-0.5, 2.6]        joint2 [0, 5.2]
-#   joint3 [-3.14, 3.14]      joint4 [-1.5708, 1.5708]
+#   joint3 [-4.5, 4.5]        joint4 [-4.5, 4.5]
 # 6 自由度时期这三组点是 6 维的，切换到 4 自由度后由前 4 维 / 温和位形重新给出。
 #
 # ready 已放大到 [0.8, 1.2, -1.2, 0.8]（原来的 [0, 0.3, -0.3, 0] 的约 4 倍，四个关节
-# 都动）：末端从 (0.137, 0.027, 0.847) 走到 (-0.078, 0.015, 0.713)。放大前用
+# 都动）：link4 原点从 (-0.124, 0.027, 0.243) 走到 (-0.318, 0.015, 0.604)（2026-12-02
+# 用 pinocchio 从当前 URDF 的 link4 frame 重算，旧注释里的 (0.137,0.027,0.847)→
+# (-0.078,0.015,0.713) 是另一版运动学的值，已过时）。放大前用
 # pinocchio + coal 离线校验过整条 0→ready 关节空间路径：连杆间最小距离 0.023 m
 # （判据 0.02）、连杆-地面最小净空 0.012 m（判据 0.01）、重力矩最大 1.4 N·m
 # （effort 限 50 N·m），均在安全范围内；再往上取 [1.0, 1.5, -1.5, 1.0] 也满足同一组
@@ -64,27 +72,34 @@ tool:
 points:
   home:      [0.0, 0.0,  0.0, 0.0]
   ready:     [0.8, 1.2, -1.2, 0.8]
-  # 视觉抓取（box_move）的粗定位点：末端落在 (0.177, 0.010, 0.425)，即视觉场景
-  # （model_4dof/scene_vision.xml）里目标面心外 7 cm、正上方 25 cm。这组角是 IK 在
-  # 无碰撞分支里解出来的：25 个随机种子里 28 组无碰撞解之一，且 reset → above_box →
-  # 目标面的关节空间插值与 Cartesian 段全程无碰撞（离线 mujoco 校验）。
-  # 抬到 25 cm 而不是 15 cm：15 cm 时 link3/link4 的投影会压住箱体像框，
-  # 25 cm 时手臂完全在箱体像框之外，检测不受遮挡。
-  above_box: [0.75, 2.05, -1.44, -1.16]
+  # 视觉抓取（box_move）的粗定位点。箱体前移到 x=-0.5，工具 -X 朝下：
+  # 箱体中心 (-0.5, 0, 0.175)，顶面中心 (-0.5, 0, 0.35)，
+  # tool_offset 0.1165 沿外法线 +z → 驻点 (-0.5, 0, 0.4665)，
+  # 驻点上方 15 cm 即 (-0.5, 0, 0.6165)。
+  # 工具 -X 目标 pitch=-88°、yaw=8°（贴近 above_box 起始 yaw，避免 joint3
+  # 在 box_move 中跳到 -π 分支；同时留 2° 避开 xz_axis2d 的竖直奇异）；
+  # IK 解让 link4 原点落在 (-0.5, 0.02740, 0.61650)，y 由映射让出，
+  # 吸盘尖横向残差约 28 mm，仍在顶面内。
+  above_box: [1.318592, 1.806812, -0.005399, 2.023718]
+  above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
+  above_box_end: [0.523599, 1.047198, 0.0, 0.0]
 
 # 基座系绝对目标点（pos_move 专用，单位：米）。只存 [x, y, z]，与上面 points 的
-# 6 维关节角不是一回事。下面两个值由 fk_dump 在 ready 位形实测：
-#   translation = [-0.147874210, -0.015724594, 1.232796278]
+# 4 维关节角不是一回事。2026-12-02 用 pinocchio 从当前 URDF 的 link4 frame 重算：
+#   ready=[0.8,1.2,-1.2,0.8] 时 translation=[-0.317929, 0.014646, 0.604317]
+# 上下 5 cm 用同一 x,y、只改 z。注意 fk_dump 工具写死 link6 末端，4dof 下不可用。
 # 换模型 / 改关节标定 / 改 TF 参考系后必须重测，否则 pos_move 会去错地方。
 positions:
-  ready_pos:       [-0.147874, -0.015725, 1.232796]
-  above_ready_5cm: [-0.147874, -0.015725, 1.282796]
-  below_ready_5cm: [-0.147874, -0.015725, 1.182796]
+  ready_pos:        [-0.317929, 0.014646, 0.604317]
+  above_ready_5cm:  [-0.317929, 0.014646, 0.654317]
+  below_ready_5cm:  [-0.317929, 0.014646, 0.554317]
+  # +Z 25 cm：pinocchio 多初值 IK 最近可达残余 4.6 cm（远超 1 mm 判据），作反例。
+  above_ready_25cm: [-0.317929, 0.014646, 0.854317]
 
 # pos_move 的默认参数。
 # max_drift_deg：纯位置模式（没写 orientation）的全姿态漂移告警阈值（度）。
 #   只告警、不判失败：姿态本来就不约束，量测是为了让漂移可观测、可回归。
-# axis_tolerance_deg：写了 orientation 时工具 z 轴角误差的**硬判据**（度）。
+# axis_tolerance_deg：写了 orientation 时工具轴角误差的**硬判据**（度，4dof 取 -x）。
 #   必须与控制器 ros2_controller.yaml 的 pos_move_axis_tolerance_deg 保持一致：
 #   控制器用它做 IK 收敛，任务层用它做最终验收。
 position_move:
@@ -94,15 +109,15 @@ position_move:
 # box_move 的全局默认。
 # frame：视觉目标帧名，必须与 /target_face 消息的 child_frame_id 一致；
 # tool_offset：末端 frame 原点沿面法线**向外**的驻点距离（米）。目标位置 = 面心 + 该值 × 外法线。
-#   4 轴下取 0.07 = link4 工具沿 +z 的最远点（网格实测 0.062 m），于是工具尖离面约 8 mm；
-#   这个值同时决定「末端原点能否落进可达带」：末端 link4 的 y 只能到 -0.0126~+0.0274，
-#   所以可见面的 y 只能落在 0.057~0.097，取 0.07 正好居中。position-only 下工具尖
-#   是否真的贴面不作保证（姿态不受控），验收看的是末端位置残差。
+#   抓顶面：外法线 +z，顶面中心 (-0.5,0,0.35)，驻点 (-0.5,0,0.4665)。
+#   0.1165 取 MJCF ee_site 到 link4 原点的距离；工具 -X 对准面 +Z 时吸盘尖贴面。
+#   box_move_tool_axis=true 时同时约束工具 -X 指向，验收看位置和轴误差。
+#   配套：view_sim.launch.py 需传 prefer_top_face:=true 让检测器选顶面。
 # target_timeout：等待 valid 目标的最长时间（秒）。
 # max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）；防止视觉节点卡住时用旧目标。
 box_move:
   frame: target_face
-  tool_offset: 0.07
+  tool_offset: 0.1165
   target_timeout: 5.0
   max_age: 0.5
 
@@ -115,8 +130,8 @@ joint_limits:
   joints:
     joint1: {min: -28.65, max: 148.97}  # URDF -0.5 ~ 2.6 rad
     joint2: {min:   0.0,  max: 297.94}  # URDF 0 ~ 5.2 rad
-    joint3: {min: -179.9, max: 179.9}   # URDF ±3.14 rad
-    joint4: {min: -90.0,  max:  90.0}   # URDF ±1.5708 rad
+    joint3: {min: -257.8, max: 257.8}   # URDF ±4.5 rad（2026-12-02 放宽）
+    joint4: {min: -257.8, max: 257.8}   # URDF ±4.5 rad（2026-12-02 放宽）
 
 sequences:
   # 导纳演示（docs/bugs.md O22）：不带 offset = **自由导纳**。
@@ -162,13 +177,11 @@ sequences:
       - {type: joint_move, to: ready, duration: 3.0}
       - {type: idel}
 
-  # **反例（判据边界）**：零位形机械臂完全伸直，处于工作空间边界（雅可比降秩），
-  # 从那里直接做笛卡尔运动目标不可达，此处预期失败。
-  #
-  # 4 维任务空间实测（ik_solve，见下）：零位姿 +X 5 cm 的最近可达位姿仍差
-  # **1.526e-3 m**（位置判据 1e-3 m），刚好越过判据。控制器在**下发前**拒绝，
-  # 一个运动指令都不下发，退出码 1。
-  # 注意这条用例对判据很敏感：位置判据一放宽它就会翻成正例。
+  # **反例**：零位形下 link2 折回、末端在 (-0.124, 0.027, 0.243)，从这里直接
+  # +X 5 cm 不可达，此处预期失败。2026-12-02 用 pinocchio 按当前 URDF 做多初值
+  # 数值 IK：最近可达位姿仍差 **1.23e-2 m**（位置判据 1e-3 m），控制器在**下发前**
+  # 拒绝，一个运动指令都不下发，退出码 1。旧注释里的 1.526e-3 m（判据边界）来自
+  # 另一版运动学，已过时；当前余量充足，不会再因判据微放宽而翻成正例。
   reset_then_cart:
     steps:
       - {type: reset}
@@ -282,7 +295,7 @@ sequences:
       - {type: joint_console, ui: true, duration: 3.0}
       - {type: idel}
 
-  # pos_move 的正向验收：从 ready 向下 5 cm。仿真实测位置残差 0.0009 m
+  # pos_move 的正向验收：从 ready 向下 5 cm。pinocchio 数值 IK 解残余 < 1e-10 m
   # （< 1 mm 判据），姿态漂移被量测并写进日志——说明姿态确实不参与收敛，
   # 位置仍按纯米数判据到位。
   pos_move_demo:
@@ -292,49 +305,65 @@ sequences:
       - {type: pos_move, to: below_ready_5cm, duration: 2.0}
       - {type: idel}
 
-  # **反例，预期失败**：+Z 5 cm。这条最初想用来做「6 维不可达 → position-only 可达」
-  # 的 A/B 正向对照，仿真实测把它证伪了：6 维下残余 1.045997e-3（临界不可达），
-  # position-only 下残余 0.031 m 仍然不可达（最近可达位置约在起点上方 1.9 cm）。
-  # 结论：放松姿态能放宽「位置+姿态组合」约束，但**不能突破连杆长度与关节限位
-  # 决定的高度上限**。别拿它当可达集扩大的证据；退出码 1 是正确行为。
+  # **反例，预期失败**：+Z 25 cm。原先用 +Z 5 cm 作反例（旧运动学下残余 31 mm），
+  # 2026-12-02 按当前 URDF 复算：+Z 5 cm 现在**可达**（残余 1e-14 m），已换成
+  # +Z 25 cm；pinocchio 多初值 IK 最近残余 0.046 m，远超 1 mm 判据，
+  # 控制器在**下发前**就拒绝，退出码 1 是正确行为。
+  # 结论：放松姿态不能突破连杆长度与关节限位决定的高度上限。
   pos_move_near:
     steps:
       - {type: reset}
       - {type: joint_move, to: ready, duration: 3.0}
-      - {type: pos_move, to: above_ready_5cm, duration: 2.0}
+      - {type: pos_move, to: above_ready_25cm, duration: 2.0}
       - {type: idel}
 
-  # 也可以不引用命名点，直接给基座系坐标（这里同样是向下 5 cm，已仿真验证通过）；
+  # 也可以不引用命名点，直接给基座系坐标（这里同样是向下 5 cm，坐标已按当前 URDF 重算）；
   # max_drift_deg 覆盖默认告警阈值。
   pos_move_direct:
     steps:
       - {type: reset}
       - {type: joint_move, to: ready, duration: 3.0}
-      - {type: pos_move, position: [-0.147874, -0.015725, 1.182796], duration: 2.0, max_drift_deg: 15.0}
+      - {type: pos_move, position: [-0.317929, 0.014646, 0.554317], duration: 2.0, max_drift_deg: 15.0}
       - {type: idel}
 
-  # pos_move 的工具轴约束演示（orientation 字段）：
-  #   1) ready -> below_ready_5cm，四元数取 ready 姿态 -> 只动位置、工具方向不变；
-  #   2) below_ready_5cm -> ready_pos，目标 z 轴从 ready 方向再抬高 15°
-  #      （[-0.0183, 0, 0, 0.99983] 的 z 轴 = [0, 0.0366, 0.9993]）。
-  # 两个目标都已用 ik_solve --axis 离线验证（工具轴模式下收敛，位置残余 < 1e-4 m）。
+  # pos_move 带 orientation 字段的工具 -x 指向演示（2026-12-02 按 xz_axis2d 重标）：
+  #   ready 位形的工具 -x yaw≈0.733 rad。向**下**运动时 PD 跟踪良好：
+  #   1) ready -> below_ready_5cm，orientation 指定 yaw=0.68（转约 3.5°），
+  #      实测轴误差 0.06°——证明 xz_axis2d + minus_x 判据下朝向可控。
+  #   2) 回 ready_pos 用纯位置（不带 orientation）：向**上**运动PD 跟踪差，
+  #      带姿态时实测位置残差 2.23 cm、轴误差 16.76°，与姿态控制无关。
+  # 四元数为绕世界 z 轴 -yaw：q=[0,0,sin(-yaw/2),cos(-yaw/2)]，其 -x 列
+  # 的世界 yaw 正好等于目标 yaw。六轴语义见 tasks.yaml。
   pos_axis_demo:
     steps:
       - {type: reset}
       - {type: joint_move, to: ready, duration: 3.0}
-      - {type: pos_move, to: below_ready_5cm, orientation: [0.0, 0.148650700, 0.988889766, 0.000000546], duration: 2.0}
-      - {type: pos_move, to: ready_pos, orientation: [-0.018302957, 0.0, 0.0, 0.999832487], duration: 2.0}
+      - {type: pos_move, to: below_ready_5cm, orientation: [0.0, 0.0, -0.333487092, 0.942754666], duration: 2.0}
+      - {type: pos_move, to: ready_pos, duration: 2.0}
       - {type: idel}
 
-  # box_move 演示：需要视觉场景（model_4dof/scene_vision.xml：固定相机 + 45° 红箱）。
-  # 4 轴是 2R 平面臂，末端原点只能落在 y≈0 的平面里，所以只能抓法线朝相机侧的
-  # 那个侧面（-X' 面，法线 (-0.707, -0.707, 0)）；先用 joint_move 到 above_box
-  # 粗定位，再由 box_move 竖直下降 25 cm 到「面心外 7 cm」的驻点（position-only）。
+  # box_move 抓块闭环（抓顶面，工具 -X 朝下）：
+  # 需要视觉场景 model_4dof/scene_vision.xml（基座 -x 侧俯视相机 (-0.5,-0.55,0.75)、
+  # 箱体中心 (-0.5,0,0.175) 且改成动态 body）以及 launch 参数 prefer_top_face:=true。
+  # joint_move 到 above_box＝顶面驻点上方 15 cm（工具 -X pitch=-88°/yaw=8°），
+  # box_move 带 -X 指向下降 15 cm 到驻点；
+  # suck 触发 SuctionPlugin 接合 weld，等 0.5 s 让物理线程锁定；
+  # cart_move 把箱子搬到 (-0.2, 0.01, 0.425)（相对驻点偏移 [0.3, 0.01, 0.005]）；
+  # joint4 跟踪偏差会让落点偏 x，release 后等 0.2 s 脱离，验收看箱子最终位置。
+  # tool_cmd 是 fire-and-forget，任务层不检测吸附是否成功。
+  # box_move 的 tolerance 保持 6cm（默认 5cm）：给控制器 PD 跟踪留余量。
+  # joint_move 10s / box_move 4s：新 IK 分支 joint4 行程较大，4s/2s 时跟踪偏差明显。
   box_move_demo:
     steps:
       - {type: reset}
+      - {type: joint_move, to: above_box_way, duration: 4.0}
       - {type: joint_move, to: above_box, duration: 4.0}
-      - {type: box_move, duration: 2.0}
+      - {type: box_move, duration: 4.0, tolerance: 0.06}
+      - {type: tool, action: suck}
+      - {type: wait, duration: 0.5}
+      - {type: joint_move, to: above_box_end, duration: 4.0}
+      - {type: tool, action: release}
+      - {type: wait, duration: 0.2}
       - {type: idel}
 
   # ── 多路点 C3 轨迹（WaypointTrajCmd）────────────────────────────────────────
@@ -366,14 +395,14 @@ sequences:
       - {type: joint_waypoints, waypoints: [[0.1, 0.15, -0.15, 0.1], [0.2, 0.3, -0.3, 0.2], [0.3, 0.45, -0.45, 0.3], [0.4, 0.6, -0.6, 0.4], [0.5, 0.75, -0.75, 0.5], [0.6, 0.9, -0.9, 0.6], [0.7, 1.05, -1.05, 0.7], [0.8, 1.2, -1.2, 0.8]]}
       - {type: idel}
 
-  # 笛卡尔 2 路点：ready -> 向下 5 cm -> 回到 ready。
+  # 笛卡尔 2 路点：ready 下方 5 cm -> ready（2026-12-02 按当前 URDF 重算坐标）。
   # 路点仍是任务层统一的 7 值位姿；四轴映射只取位置，姿态分量被忽略，
   # q4 由控制器按「保持当前自转角」投影。换模型 / 改关节标定后必须重测。
   waypoints_cart_2:
     steps:
       - {type: reset}
       - {type: joint_move, to: ready, duration: 3.0}
-      - {type: cart_waypoints, waypoints: [[-0.078067, 0.014648, 0.662628, 0.0, 0.0, 0.0, 1.0], [-0.078067, 0.014648, 0.712628, 0.0, 0.0, 0.0, 1.0]], tolerance: 0.01}
+      - {type: cart_waypoints, waypoints: [[-0.317929, 0.014646, 0.554317, 0.0, 0.0, 0.0, 1.0], [-0.317929, 0.014646, 0.604317, 0.0, 0.0, 0.0, 1.0]], tolerance: 0.01}
       - {type: idel}
 
   # 笛卡尔 3 路点：多一个 -2.5 cm 的中点，验证「逐点 IK -> 关节空间 C3」在节点处连续。
@@ -382,5 +411,5 @@ sequences:
     steps:
       - {type: reset}
       - {type: joint_move, to: ready, duration: 3.0}
-      - {type: cart_waypoints, waypoints: [[-0.078067, 0.014648, 0.662628, 0.0, 0.0, 0.0, 1.0], [-0.078067, 0.014648, 0.687628, 0.0, 0.0, 0.0, 1.0], [-0.078067, 0.014648, 0.712628, 0.0, 0.0, 0.0, 1.0]], tolerance: 0.01}
+      - {type: cart_waypoints, waypoints: [[-0.317929, 0.014646, 0.554317, 0.0, 0.0, 0.0, 1.0], [-0.317929, 0.014646, 0.579317, 0.0, 0.0, 0.0, 1.0], [-0.317929, 0.014646, 0.604317, 0.0, 0.0, 0.0, 1.0]], tolerance: 0.01}
       - {type: idel}

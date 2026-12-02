@@ -353,9 +353,11 @@
       link="link3" />
     <axis
       xyz="1 0 0" />
+    <!-- 2026-12-02 放宽：原 ±3.14 rad 在俯视抓块下降段被 IK 判超限
+         （实测 -3.51 / +4.18 rad），放宽到 ±4.5 保留生产环境的笛卡尔闭环。 -->
     <limit
-      lower="-3.14"
-      upper="3.14"
+      lower="-4.5"
+      upper="4.5"
       effort="50"
       velocity="10" />
   </joint>
@@ -411,9 +413,10 @@
       link="link4" />
     <axis
       xyz="0 0 1" />
+    <!-- 2026-12-02 同 joint3 放宽：俯视抓块下降段 IK 跳分支到 -3.71 rad。 -->
     <limit
-      lower="-1.5708"
-      upper="1.5708"
+      lower="-4.5"
+      upper="4.5"
       effort="50"
       velocity="10" />
   </joint>

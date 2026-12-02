@@ -8,7 +8,7 @@
     允许超出 URDF 限位，仿真中机械臂会停在控制器认为非法的位形上，此时任何目标
     位姿都会变成「数学上不可达」。当前一致性（URDF 为准）：
       joint1 -0.5 ~ 2.6   joint2 0 ~ 5.2
-      joint3 ±3.14        joint4 ±1.5708
+      joint3 ±4.5          joint4 ±4.5
 
     执行器用 <motor>（力矩），而不是 MuJoCo 内置的 <position> 位置伺服：
     项目链路是 ArmController → SimPidController（把位置/速度/effort 参考算成力矩）
@@ -55,12 +55,12 @@
           <body name="link3" pos="0.4014 -0.0055 0" quat="1 0 0 0">
             <!-- URDF joint3 origin rpy = 0 0 0 -->
             <inertial pos="0.0356914460529407 -0.0127290421616784 -4.99847735601633E-05" mass="0.0763832349061947" fullinertia="2.30975481800775e-05 3.02654097799572e-05 2.62744379783613e-05 -3.96632725546314e-07 1.43784025932649e-09 4.53169889578176e-08"/>
-            <joint name="joint3" pos="0 0 0" axis="1 0 0" range="-3.14 3.14" limited="true" actuatorfrcrange="-50 50"/>
+            <joint name="joint3" pos="0 0 0" axis="1 0 0" range="-4.5 4.5" limited="true" actuatorfrcrange="-50 50"/>
             <geom type="mesh" rgba="0.866666666666667 0.909803921568627 1 1" mesh="link3"/>
             <body name="link4" pos="0.0430000000000001 -0.0199999999998909 0" quat="0 0 0.707106781187 0.707106781187">
               <!-- URDF joint4 origin rpy = 1.5707963267949 0 3.14159265358979 -->
               <inertial pos="-0.0725200807880995 0.0116284521818822 0.0206751464031625" mass="0.267547364804174" fullinertia="0.000159517801401972 0.000127171807362423 0.000155060226944876 7.59248239536197e-8 -5.5601365856691e-8 2.51609951433807e-7"/>
-              <joint name="joint4" pos="0 0 0" axis="0 0 1" range="-1.5708 1.5708" limited="true" actuatorfrcrange="-50 50"/>
+              <joint name="joint4" pos="0 0 0" axis="0 0 1" range="-4.5 4.5" limited="true" actuatorfrcrange="-50 50"/>
               <geom type="mesh" rgba="0.847058823529412 0.847058823529412 0.847058823529412 1" mesh="link4"/>
               <site name="ee_site" pos="-0.1165 0 0" size="0.01"/>
             </body>

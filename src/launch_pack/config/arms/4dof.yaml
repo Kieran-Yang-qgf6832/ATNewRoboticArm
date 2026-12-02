@@ -7,8 +7,12 @@ mujoco_model: scene.xml
 joints: [joint1, joint2, joint3, joint4]
 sim_pid_joints: [joint1, joint2, joint3, joint4]
 end_effector_frame: link4
-task_mapping: xyz_q4
+task_mapping: xz_axis2d
 tasks_config: config/tasks_4dof.yaml
+# xz_axis2d 映射下工具轴是 link4 的 -x（MJCF ee_site 位置），不是 +z。
+# box_move 已把面 +Z 重映射到工具 -X，按工具轴硬判；pos_move 的 orientation 也按 -x 算。
+box_move_tool_axis: true
+tool_axis: minus_x
 multi_traj_max_vel: [1.0, 1.0, 1.0, 1.0]
 multi_traj_max_acc: [2.0, 2.0, 2.0, 2.0]
 multi_traj_max_jerk: [10.0, 10.0, 10.0, 10.0]

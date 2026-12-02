@@ -348,13 +348,14 @@ controller_interface::CallbackReturn ArmController::on_init() {
         return controller_interface::CallbackReturn::ERROR;
     }
 
-    // 任务空间映射由 profile 决定：full_6dof / tool_axis_5d / xyz_q4。
+    // 任务空间映射由 profile 决定：full_6dof / tool_axis_5d / xyz_q4 / xz_axis2d。
     // 工厂已在构造时按同一字符串选好映射，这里只做二次校验与日志。
     std::string task_mapping;
     node->get_parameter("task_mapping", task_mapping);
-    if (task_mapping != "full_6dof" && task_mapping != "tool_axis_5d" && task_mapping != "xyz_q4") {
+    if (task_mapping != "full_6dof" && task_mapping != "tool_axis_5d" && task_mapping != "xyz_q4"
+        && task_mapping != "xz_axis2d") {
         RCLCPP_ERROR(
-            node->get_logger(), "task_mapping='%s' 非法，只允许 full_6dof、tool_axis_5d 或 xyz_q4。",
+            node->get_logger(), "task_mapping='%s' 非法，只允许 full_6dof、tool_axis_5d、xyz_q4 或 xz_axis2d。",
             task_mapping.c_str());
         return controller_interface::CallbackReturn::ERROR;
     }
@@ -383,6 +384,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
         base_ff_capable ? "true" : "false", base_ff_enabled ? "true" : "false");
     const char* mapping_desc = task_mapping == "tool_axis_5d" ? "位置 + 工具指向，不控滚转"
                                : task_mapping == "xyz_q4"     ? "位置 + joint4 自转角"
+                               : task_mapping == "xz_axis2d"  ? "x/z 位置 + tool -x 指向（让出 y）"
                                                               : "完整 6 维位姿";
     RCLCPP_INFO(
         node->get_logger(), "task_mapping=%s, task_dim=%d（%s），real_mode=%s，allow_constrained_traj=%s",

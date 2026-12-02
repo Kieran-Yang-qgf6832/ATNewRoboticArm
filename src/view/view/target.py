@@ -123,12 +123,19 @@ def plane_rms(face: planes.Face) -> float:
     return float(np.sqrt(np.mean(residual * residual)))
 
 
-def select_face_index(faces: tuple[planes.Face, ...]) -> int:
-    """选法线与视线夹角最小（最正对相机）的面，而不是深度最近的面。
+def select_face_index(faces: tuple[planes.Face, ...], prefer_top: bool = False) -> int:
+    """选目标面。默认选法线与视线夹角最小（最正对相机）的面。
 
-    两面共棱时中心距离几乎相同，按深度排序极易逐帧翻转；入射角差异更大，
-    而且越正对的面的点云越完整，面心与法线越可信。
+    prefer_top=True 时改选法线最接近相机光学系 -Y（即世界「朝上」）的面，
+    用于 4dof 俯视抓顶面：此时侧面入射角可能比顶面更小，默认策略会锁错面。
     """
+    if not faces:
+        return -1
+    if prefer_top:
+        # 相机光学系 Y 向下，顶面外法线朝上（约 -Y）；与 CAMERA_UP=(0,-1,0)
+        # 点积越大越接近顶面，故取 argmax。
+        scores = [float(_unit(face.z_axis) @ CAMERA_UP) for face in faces]
+        return int(np.argmax(scores))
     angles = [incidence_of(face.center, face.z_axis) for face in faces]
     return int(np.argmin(angles))
 
@@ -149,10 +156,11 @@ def correct_center(tvec: np.ndarray, distance: float | None
 
 
 def sample_from_detection(detection: Detection,
-                          square_size_mm: float) -> TargetSample | None:
+                          square_size_mm: float,
+                          prefer_top_face: bool = False) -> TargetSample | None:
     """从一帧检测结果里取出要发布的目标面；无可用位姿时返回 None。
 
-    分面模式：选最正对相机的可见面，中心与法线来自真实尺度点云。
+    分面模式：默认选最正对相机的可见面；prefer_top_face=True 时选顶面。
     单面模式：取面积最大的 quad #0，中心由深度中值校正 PnP，法线取板 Z。
     """
     box = detection.box
@@ -160,7 +168,7 @@ def sample_from_detection(detection: Detection,
     box_size = None if box is None else np.asarray(box.size, dtype=np.float64)
 
     if detection.mode in ('dual', 'triple') and detection.faces:
-        index = select_face_index(detection.faces)
+        index = select_face_index(detection.faces, prefer_top=prefer_top_face)
         face = detection.faces[index]
         center = np.asarray(face.center, dtype=np.float64).reshape(3)
         normal = _unit(face.z_axis)

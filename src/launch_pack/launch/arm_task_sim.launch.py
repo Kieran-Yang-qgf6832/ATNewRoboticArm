@@ -48,8 +48,15 @@ def _resolve_arm_profile(context):
         tasks_config = profile["tasks_config_path"]
     resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
     handle, path = tempfile.mkstemp(prefix="task_runner_profile_", suffix=".yaml")
+    runner_params = {"joints": profile["joints"]}
+    # 4dof 用 xz_axis2d 映射：box_move 不做工具轴硬判，且工具轴是 -x 而非 +z。
+    # 默认保持六轴行为（box_move_tool_axis=true、tool_axis=plus_z）。
+    if "box_move_tool_axis" in profile:
+        runner_params["box_move_tool_axis"] = bool(profile["box_move_tool_axis"])
+    if "tool_axis" in profile:
+        runner_params["tool_axis"] = str(profile["tool_axis"])
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        yaml.safe_dump({"task_runner": {"ros__parameters": {"joints": profile["joints"]}}}, stream, allow_unicode=True)
+        yaml.safe_dump({"task_runner": {"ros__parameters": runner_params}}, stream, allow_unicode=True)
     return [
         SetLaunchConfiguration("resolved_ee_frame", profile["end_effector_frame"]),
         SetLaunchConfiguration("resolved_tasks_config", tasks_config),

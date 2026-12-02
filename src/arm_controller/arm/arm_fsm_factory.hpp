@@ -27,6 +27,7 @@
 #include "base_motion_provider.hpp"
 #include "default4dof_task.hpp"
 #include "default6dof_task.hpp"
+#include "xz_axis2d_task.hpp"
 #include "fsm_factory.hpp"
 #include "model_from_urdf.hpp"
 #include "modelbase.hpp"
@@ -100,8 +101,11 @@ public:
             task_map_ = mapping;
         } else if (task_mapping == "xyz_q4") {
             task_map_ = std::make_shared<Default4DofTaskSpaceMapping>();
+        } else if (task_mapping == "xz_axis2d") {
+            // 让出 y 位置、改控工具 -x 指向（yaw/pitch），2026-12-02 新增。
+            task_map_ = std::make_shared<XZAxis2DTaskMapping>();
         } else {
-            throw std::runtime_error("task_mapping must be full_6dof, tool_axis_5d or xyz_q4");
+            throw std::runtime_error("task_mapping must be full_6dof, tool_axis_5d, xyz_q4 or xz_axis2d");
         }
         task_dof_  = static_cast<std::size_t>(task_map_->task_dim());
         arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_); // 加载机器人模型

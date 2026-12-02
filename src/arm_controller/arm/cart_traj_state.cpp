@@ -771,10 +771,12 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         target_acc  = &comp_acc_;
     }
 
-    // 逆解初值：补偿开启时用**上一拍解**热启动（与 inertial_hold 一致）。
-    // 用实测角作种子在补偿开启时有隐患：基座以 0.15 m/s 行进时参考每拍走 0.3 mm，
-    // 而实测角含 PD 跟踪滞后，误差更容易超出 10 次迭代的收敛域，一旦失败就会一直失败。
-    if (comp_active_ && ik_seed_valid_ && ik_seed_.size() == static_cast<Eigen::Index>(joint_count_)) {
+    // 逆解初值：补偿开启或位置约束类轨迹用**上一拍解**热启动。
+    // 用实测角作种子有两类隐患：补偿时 PD 滞后超出收敛域；位置约束轨迹在
+    // 奇异点附近跳 IK 分支（joint3/joint4 超限）。两者都靠热启动规避。
+    const bool warm_start =
+        comp_active_ || pose_mode_ == PoseMode::kPositionOnly || pose_mode_ == PoseMode::kPositionAndToolAxis;
+    if (warm_start && ik_seed_valid_ && ik_seed_.size() == static_cast<Eigen::Index>(joint_count_)) {
         joint_pos_ = ik_seed_;
     } else {
         for (std::size_t i = 0; i < joint_count_; ++i) {
@@ -834,8 +836,8 @@ bool CartTrajState::run(const rclcpp::Time& time) {
             }
             return false;
         }
-        // 收敛成功：把本拍解留作下一拍的逆解种子。
-        if (comp_active_) {
+        // 收敛成功：把本拍解留作下一拍的逆解种子（补偿或位置约束轨迹）。
+        if (warm_start) {
             ik_seed_ = joint_pos_;
             ik_seed_valid_ = true;
         }
@@ -984,6 +986,14 @@ bool CartTrajState::begin_motion(const rclcpp::Time& time) {
         traj.start(time);
         traj_start_time_ = time;
         factory->arm_solve_->set_iteration_limit(0);
+        // 位置约束类轨迹即使没有基座补偿也要热启动：用实测角作种子在奇异点
+        // 附近会跳 IK 分支（joint3/joint4 超限、箱子被甩飞）。本段起点即实测角。
+        if (pose_mode_ == PoseMode::kPositionOnly || pose_mode_ == PoseMode::kPositionAndToolAxis) {
+            for (std::size_t i = 0; i < joint_count_; ++i) {
+                ik_seed_(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+            }
+            ik_seed_valid_ = true;
+        }
         return true;
     }
 

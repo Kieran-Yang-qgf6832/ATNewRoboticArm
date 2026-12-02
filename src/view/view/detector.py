@@ -266,7 +266,8 @@ class RedQuadDetector(Node):
                                   self._config)
         self._report_issues(detection.issues)
         sample = target.sample_from_detection(detection,
-                                              self._config.square_size_mm)
+                                              self._config.square_size_mm,
+                                              prefer_top_face=self._config.prefer_top_face)
         state = self._tracker.update(
             sample, color.stamp,
             switch_frames=self._config.target_switch_frames,

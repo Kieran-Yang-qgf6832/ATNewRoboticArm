@@ -1,18 +1,24 @@
 """
 @file arm_task_vision_sim.launch.py
-@brief 视觉一条龙：抬高视觉场景 + 相机 TF/检测 + task_runner（默认 box_move_demo）
+@brief 视觉一条龙：4dof 俯视抓块场景 + 相机 TF/检测 + task_runner
 
-用法：
-    # 默认：scene_vision_raised.xml（箱体/相机 z=0.6）+ 检测 + box_move_demo
+用法（默认即完整四轴视觉抓块演示，无需传任何参数）：
     ros2 launch launch_pack arm_task_vision_sim.launch.py
 
-    # 低处回退验证：原 scene_vision.xml + box_move_low
-    ros2 launch launch_pack arm_task_vision_sim.launch.py \
-        task_sequence:=box_move_low \
-        mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision.xml
+默认值（2026-12-02 定）：
+    arm_type=4dof, task_sequence=box_move_demo,
+    tasks_config=tasks_4dof.yaml, mujoco_model=model_4dof/scene_vision.xml,
+    controller_overlay=ros2_controller_vision_4dof.yaml, prefer_top_face=true,
+    headless=false, show_rviz=true, vision_display=true,
+    record_bag=false, exit_when_idle=false（跑完不退出）
 
-    # 需要 target_face 检测预览时
-    ros2 launch launch_pack arm_task_vision_sim.launch.py vision_display:=true
+覆盖示例（6dof 视觉验证）：
+    ros2 launch launch_pack arm_task_vision_sim.launch.py \
+        arm_type:=6dof \
+        tasks_config:=$(ros2 pkg prefix tasks)/share/tasks/config/tasks.yaml \
+        mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_raised.xml \
+        controller_overlay:=$(ros2 pkg prefix launch_pack)/share/launch_pack/config/ros2_controller_overlay_none.yaml \
+        prefer_top_face:=false
 
 @note view_sim.launch.py 的 scene_path 直接复用同一个 mujoco_model：渲染场景与
       相机 TF 必须来自同一份 MJCF，否则 target_face 会与实际箱体位置不一致。
@@ -27,7 +33,6 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_pack.arm_profile import arm_type_arg
 
 
 def generate_launch_description():
@@ -39,18 +44,26 @@ def generate_launch_description():
     task_sim_launch = os.path.join(launch_pack_share, "launch", "arm_task_sim.launch.py")
     view_sim_launch = os.path.join(view_share, "launch", "view_sim.launch.py")
 
-    default_tasks_config = os.path.join(tasks_share, "config", "tasks.yaml")
-    default_scene = os.path.join(arm_model_share, "model", "scene_vision_raised.xml")
+    # 默认即四轴视觉抓块演示；6dof 用户需在命令行显式覆盖这些参数。
+    default_tasks_config = os.path.join(tasks_share, "config", "tasks_4dof.yaml")
+    default_scene = os.path.join(arm_model_share, "model_4dof", "scene_vision.xml")
+    default_overlay = os.path.join(
+        launch_pack_share, "config", "ros2_controller_vision_4dof.yaml")
 
+    arm_type_arg = DeclareLaunchArgument(
+        "arm_type",
+        default_value="4dof",
+        description="机械臂型号：本 launch 默认 4dof（与默认场景/任务配置配套）",
+    )
     task_sequence_arg = DeclareLaunchArgument(
         "task_sequence",
         default_value="box_move_demo",
-        description="tasks.yaml 里的序列名；默认 box_move_demo（抬高场景）",
+        description="tasks_4dof.yaml 里的序列名；默认 box_move_demo（视觉抓块闭环）",
     )
     tasks_config_arg = DeclareLaunchArgument(
         "tasks_config",
         default_value=default_tasks_config,
-        description="任务 YAML 路径；默认 tasks share 下的 config/tasks.yaml",
+        description="任务 YAML 路径；默认 tasks share 下的 config/tasks_4dof.yaml",
     )
     headless_arg = DeclareLaunchArgument(
         "headless",
@@ -59,39 +72,41 @@ def generate_launch_description():
     )
     show_rviz_arg = DeclareLaunchArgument(
         "show_rviz",
-        default_value="false",
-        description="是否启动 RViz2",
+        default_value="true",
+        description="是否启动 RViz2；默认 true（演示用，无图形环境时传 false）",
     )
     mujoco_model_arg = DeclareLaunchArgument(
         "mujoco_model",
         default_value=default_scene,
-        description="含 vision_camera 与红色箱体的 MJCF；同时作为 view_sim 的 scene_path",
+        description="含 vision_camera 与红色箱体的 MJCF；默认 model_4dof/scene_vision.xml",
     )
     controller_overlay_arg = DeclareLaunchArgument(
         "controller_overlay",
-        default_value=os.path.join(
-            launch_pack_share, "config", "ros2_controller_overlay_none.yaml"
-        ),
+        default_value=default_overlay,
         description=(
-            "控制器参数叠加文件；real-compat 视觉验收传 "
-            "config/ros2_controller_real_compat.yaml，并把 mujoco_model 指向 "
-            "scene_vision_raised_real_compat.xml"
+            "控制器参数叠加文件；默认 ros2_controller_vision_4dof.yaml"
+            "（加载 suction 插件与 5cm 容差）"
         ),
     )
     vision_display_arg = DeclareLaunchArgument(
         "vision_display",
-        default_value="false",
-        description="是否打开检测节点的 OpenCV 预览窗口",
+        default_value="true",
+        description="是否打开检测节点的 OpenCV 预览窗口；默认 true",
+    )
+    prefer_top_face_arg = DeclareLaunchArgument(
+        "prefer_top_face",
+        default_value="true",
+        description="分面模式下优先选顶面；4dof 俯视抓块默认 true",
     )
     exit_when_idle_arg = DeclareLaunchArgument(
         "exit_when_idle",
-        default_value="true",
-        description="序列结束后 task_runner 是否退出；true 会连带关闭整个 launch",
+        default_value="false",
+        description="序列结束后 task_runner 是否退出；默认 false（跑完保持仿真/RViz/相机运行）",
     )
     record_bag_arg = DeclareLaunchArgument(
         "record_bag",
-        default_value="true",
-        description="是否用 rosbag2 录制关节命令与关节状态（见 arm_bag_record.launch.py）",
+        default_value="false",
+        description="是否用 rosbag2 录制关节命令与关节状态；默认 false",
     )
     bag_dir_arg = DeclareLaunchArgument(
         "bag_dir",
@@ -121,12 +136,13 @@ def generate_launch_description():
             # 关键：相机 TF 与 MuJoCo 渲染必须指向同一份场景文件
             "scene_path": LaunchConfiguration("mujoco_model"),
             "display": LaunchConfiguration("vision_display"),
+            "prefer_top_face": LaunchConfiguration("prefer_top_face"),
         }.items(),
     )
 
     return LaunchDescription(
         [
-            arm_type_arg(),
+            arm_type_arg,
             task_sequence_arg,
             tasks_config_arg,
             headless_arg,
@@ -134,6 +150,7 @@ def generate_launch_description():
             mujoco_model_arg,
             controller_overlay_arg,
             vision_display_arg,
+            prefer_top_face_arg,
             exit_when_idle_arg,
             record_bag_arg,
             bag_dir_arg,

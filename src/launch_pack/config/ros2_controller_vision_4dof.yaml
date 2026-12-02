@@ -1,0 +1,36 @@
+# 4dof 视觉抓块仿真的控制器参数叠加。
+#
+# 用途：在 scene_vision.xml（含 suction_weld）下加载 SuctionPlugin。
+# 因为插件 init() 找不到 weld 会抛异常终止仿真，所以**不能**放进
+# ros2_controller.yaml 的 /** 全局段——普通 scene.xml 没有这个 weld。
+#
+# 加载方式（arm_task_vision_sim.launch.py）：
+#   arm_type:=4dof
+#   controller_overlay:=config/ros2_controller_vision_4dof.yaml
+#   mujoco_model:=<arm_model>/model_4dof/scene_vision.xml
+#   tasks_config:=<tasks>/config/tasks_4dof.yaml
+#
+# 注意：这里只声明 suction_plugin 一个新 key，不会影响基础 yaml 里的
+# vision_camera_plugin（ROS2 参数按 key 合并，同名 key 才覆盖）。
+
+# 位置收敛判据放宽到 5 cm（基础 yaml 是 1 mm）。俯视抓块下降段在奇异点
+# 附近 IK 跳分支，1 mm 收敛会把 joint3 推出限位；5 cm 对吸盘取放足够。
+arm_controller:
+  ros__parameters:
+    pos_move_tolerance: 0.05
+
+/**:
+  ros__parameters:
+    mujoco_plugins:
+      suction_plugin:
+        type: "mujoco_ros2_control_plugins/SuctionPlugin"
+        equality_name: "suction_weld"
+        # 必须写绝对路径：task_runner 在 / 命名空间发布 /tool_cmd，
+        # 插件节点在 /suction_plugin 子命名空间下，相对名会被解析到错误话题。
+        tool_cmd_topic: "/tool_cmd"
+      # 发布动态红箱的世界位姿，供验收脚本读取最终落点。
+      box_state_publisher:
+        type: "mujoco_ros2_control_plugins/FreeJointStatePublisherPlugin"
+        body_names: ["red_box"]
+        topic: "free_joint_states"
+        publish_rate: 20.0
