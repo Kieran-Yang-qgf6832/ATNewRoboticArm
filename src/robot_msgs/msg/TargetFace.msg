@@ -27,6 +27,9 @@ float32 incidence_deg
 uint8 POS_PNP=0
 uint8 POS_DEPTH_CORRECTED=1
 uint8 POS_DEPTH_CLOUD=2
+# 顶面模式：位置由可见面 + 箱体模型反算（箱心 + 半边长 × 朝上的箱轴），
+# 不是顶面本身的测量；此时 mode 仍填分面模式，box_center/box_size 一并给出。
+uint8 POS_BOX_TOP=3
 uint8 position_source
 # 新候选面连续占优的帧数，0 表示当前锁定稳定
 uint8 hysteresis_count

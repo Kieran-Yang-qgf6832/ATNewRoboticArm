@@ -1,4 +1,4 @@
-"""视觉目标面的纯算法：选面、法线姿态、深度校正与锁定滞回。
+"""视觉目标面的纯算法：选面/反算顶面、法线姿态、深度校正与锁定滞回。
 
 不 import rclpy 或任何 ROS 消息，节点只把这里的结果编组成 TF 与 TargetFace。
 约定：
@@ -6,10 +6,17 @@
 - normal 是面外单位法线，朝相机（normal·center < 0）；
   目标帧的 +Z = -normal，即指向箱内、远离相机，供末端工具对齐。
 - 面上坐标系的 Y 取图像竖直向上在面内的投影，X = Y×Z，退化时用 X_cam 投影回退。
+
+两种发布模式（节点参数 target_face_mode）：
+- frontal：在可见面里选最正对相机的那个，沿用上面「图像向上」的定轴；
+- top：不管顶面可不可见，一律发布箱体顶面。顶面由可见面 + 箱体模型反算，
+  「上」是世界 +Z 经 TF 变到相机系后的向量（调用方传入），目标帧 X 取
+  世界 X 在顶面内的投影，因此输出与相机装在哪、箱子转多少度都无关。
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import cv2
@@ -85,6 +92,38 @@ def rotation_from_normal(normal: np.ndarray) -> np.ndarray:
     return np.column_stack([x, y, z])
 
 
+def rotation_from_reference(normal: np.ndarray,
+                           reference: np.ndarray) -> np.ndarray:
+    """由朝相机的法线 + 一条参考方向构造面上坐标系，列向量为 X/Y/Z。
+
+    顶面模式下 reference 传世界 X 在相机系的向量，于是 X 只由「上」与世界轴
+    决定，与相机位置、箱体 yaw 都无关；参考方向与法线平行时（顶面恰好侧对
+    世界 X，实际不会发生）退回任意面内轴。
+    """
+    z = -_unit(normal)
+    x = np.asarray(reference, dtype=np.float64).reshape(3)
+    x = x - z * float(z @ x)
+    if float(np.linalg.norm(x)) < MIN_PROJECTION:
+        x = _any_perp(z)
+    x = _unit(x)
+    y = np.cross(z, x)
+    return np.column_stack([x, y, z])
+
+
+def rotation_from_quaternion(x: float, y: float, z: float,
+                             w: float) -> np.ndarray:
+    """四元数转 3x3 旋转矩阵；TF 结果在节点侧直接换算，不依赖 tf2 的 Python 转换。"""
+    norm = math.sqrt(x * x + y * y + z * z + w * w)
+    if norm < MIN_NORM:
+        return np.eye(3)
+    x, y, z, w = x / norm, y / norm, z / norm, w / norm
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+
+
 def quaternion_from_rotation(rotation: np.ndarray) -> tuple[float, float, float, float]:
     """旋转矩阵转 (x, y, z, w) 四元数；不引入 tf_transformations 依赖。"""
     m = np.asarray(rotation, dtype=np.float64).reshape(3, 3)
@@ -123,19 +162,10 @@ def plane_rms(face: planes.Face) -> float:
     return float(np.sqrt(np.mean(residual * residual)))
 
 
-def select_face_index(faces: tuple[planes.Face, ...], prefer_top: bool = False) -> int:
-    """选目标面。默认选法线与视线夹角最小（最正对相机）的面。
-
-    prefer_top=True 时改选法线最接近相机光学系 -Y（即世界「朝上」）的面，
-    用于 4dof 俯视抓顶面：此时侧面入射角可能比顶面更小，默认策略会锁错面。
-    """
+def select_face_index(faces: tuple[planes.Face, ...]) -> int:
+    """frontal 模式选目标面：法线与视线夹角最小（最正对相机）的那个。"""
     if not faces:
         return -1
-    if prefer_top:
-        # 相机光学系 Y 向下，顶面外法线朝上（约 -Y）；与 CAMERA_UP=(0,-1,0)
-        # 点积越大越接近顶面，故取 argmax。
-        scores = [float(_unit(face.z_axis) @ CAMERA_UP) for face in faces]
-        return int(np.argmax(scores))
     angles = [incidence_of(face.center, face.z_axis) for face in faces]
     return int(np.argmin(angles))
 
@@ -155,20 +185,37 @@ def correct_center(tvec: np.ndarray, distance: float | None
     return tvec * (float(distance) / tvec[2]), 'depth'
 
 
+# 目标面发布模式，与节点参数 target_face_mode 一一对应
+FACE_MODES = ('frontal', 'top')
+
+
 def sample_from_detection(detection: Detection,
                           square_size_mm: float,
-                          prefer_top_face: bool = False) -> TargetSample | None:
-    """从一帧检测结果里取出要发布的目标面；无可用位姿时返回 None。
+                          mode: str = 'frontal',
+                          up: np.ndarray | None = None,
+                          world_x: np.ndarray | None = None,
+                          max_tilt_deg: float = 20.0) -> TargetSample | None:
+    """把一帧检测结果解释成要发布的目标面；无可用位姿时返回 None。
 
-    分面模式：默认选最正对相机的可见面；prefer_top_face=True 时选顶面。
-    单面模式：取面积最大的 quad #0，中心由深度中值校正 PnP，法线取板 Z。
+    mode='frontal'：在可见面里选最正对相机的那个，沿用原行为；
+    mode='top'：一律发布箱体顶面。up 是世界 +Z 在相机系的方向（必须给，
+    否则返回 None —— 猜「上」正是这次要根除的错误）；world_x 是世界 +X
+    在相机系的方向，用来把目标帧的 yaw 钉在世界轴上。
     """
+    if mode == 'top':
+        return _sample_top(detection, square_size_mm, up, world_x, max_tilt_deg)
+    return _sample_frontal(detection, square_size_mm)
+
+
+def _sample_frontal(detection: Detection,
+                    square_size_mm: float) -> TargetSample | None:
+    """frontal：分面时选最正对相机的可见面；单面时取 quad #0 的 PnP 结果。"""
     box = detection.box
     box_center = None if box is None else np.asarray(box.center, dtype=np.float64)
     box_size = None if box is None else np.asarray(box.size, dtype=np.float64)
 
     if detection.mode in ('dual', 'triple') and detection.faces:
-        index = select_face_index(detection.faces, prefer_top=prefer_top_face)
+        index = select_face_index(detection.faces)
         face = detection.faces[index]
         center = np.asarray(face.center, dtype=np.float64).reshape(3)
         normal = _unit(face.z_axis)
@@ -198,6 +245,84 @@ def sample_from_detection(detection: Detection,
     return TargetSample(
         center=center, normal=normal,
         rotation=rotation_from_normal(normal),
+        width=side, height=side, mode='single',
+        reprojection_error_px=float(pose.error), plane_rms_m=0.0,
+        incidence_deg=incidence_of(center, normal),
+        position_source=source, face_index=-1,
+        box_center=None, box_size=None,
+        issues=tuple(detection.issues))
+
+
+def top_axis(box: planes.Box, up: np.ndarray, max_tilt_deg: float) -> int:
+    """箱体三轴中与「上」最同向的那根；没有一根足够竖直时返回 -1。
+
+    要求同向（点积 > 0）：相机在箱子下方时最佳轴是 −up，那是底面，
+    不能当成顶面发布。max_tilt_deg 同时挡住箱子翻倒/立起来的情形。
+    """
+    score = [_unit(axis) @ _unit(up)
+             for axis in (box.x_axis, box.y_axis, box.z_axis)]
+    index = int(np.argmax(score))
+    return index if score[index] >= math.cos(math.radians(max_tilt_deg)) else -1
+
+
+def pair_plane_rms(detection: Detection) -> float:
+    """反算顶面所用两个主面的平面 RMS 均值，作为质量指标。"""
+    faces = detection.faces
+    if not faces:
+        return 0.0
+    if len(faces) == 1:
+        return plane_rms(faces[0])
+    return 0.5 * (plane_rms(faces[0]) + plane_rms(faces[1]))
+
+
+def _sample_top(detection: Detection, square_size_mm: float,
+                up: np.ndarray | None, world_x: np.ndarray | None,
+                max_tilt_deg: float) -> TargetSample | None:
+    """top：反算箱体顶面；只看到侧面时返回 None（顶面位置无解）。"""
+    if up is None:
+        return None
+    up = _unit(up)
+    box = detection.box
+
+    if box is not None and detection.mode in ('dual', 'triple'):
+        index = top_axis(box, up, max_tilt_deg)
+        if index < 0:
+            return None              # 三轴都不竖直：不是平放的箱子，不猜
+        normal = _unit((box.x_axis, box.y_axis, box.z_axis)[index])
+        center = (np.asarray(box.center, dtype=np.float64).reshape(3)
+                  + 0.5 * float(box.size[index]) * normal)
+        others = [axis for axis in range(3) if axis != index]
+        return TargetSample(
+            center=center, normal=normal,
+            rotation=(rotation_from_reference(normal, world_x)
+                      if world_x is not None else rotation_from_normal(normal)),
+            width=float(box.size[others[0]]), height=float(box.size[others[1]]),
+            mode=detection.mode, reprojection_error_px=0.0,
+            plane_rms_m=pair_plane_rms(detection),
+            incidence_deg=incidence_of(center, normal),
+            position_source='box_top', face_index=-1,
+            box_center=np.asarray(box.center, dtype=np.float64),
+            box_size=np.asarray(box.size, dtype=np.float64),
+            issues=tuple(detection.issues))
+
+    # 单面：只有法线本身接近「上」才可能是顶面；看到侧面时箱子沿该面法线
+    # 伸进背景多远完全未知，顶面中心无解，宁可发失效。
+    if not detection.quads or not detection.poses or detection.poses[0] is None:
+        return None
+    pose = detection.poses[0]
+    pnp_rotation, _ = cv2.Rodrigues(pose.rvec)
+    normal = _unit(pnp_rotation[:, 2])
+    distance = detection.distances[0] if detection.distances else None
+    center, source = correct_center(pose.tvec, distance)
+    if float(normal @ center) > 0.0:
+        normal = -normal
+    if float(normal @ up) < math.cos(math.radians(max_tilt_deg)):
+        return None
+    side = float(square_size_mm) / 1000.0
+    return TargetSample(
+        center=center, normal=normal,
+        rotation=(rotation_from_reference(normal, world_x)
+                  if world_x is not None else rotation_from_normal(normal)),
         width=side, height=side, mode='single',
         reprojection_error_px=float(pose.error), plane_rms_m=0.0,
         incidence_deg=incidence_of(center, normal),

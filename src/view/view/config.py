@@ -51,9 +51,9 @@ FIELDS: dict[str, FieldSpec] = {
     'face_pair_angle_deg': FieldSpec(12.0, '两面夹角与 90° 的容差', float, 1.0, 45.0),
     'face_size_tolerance_pct': FieldSpec(15.0, '第三面尺寸与已知尺寸的最大偏差（%）', float, 1.0, 100.0),
     'face_max_incidence_deg': FieldSpec(65.0, '第三面允许的最大入射角，超过则不参与融合', float, 1.0, 89.0),
-    # 4dof 俯视抓顶面：分面模式下优先选法线朝上的面（相机光学系 -Y），
-    # 而不是默认的「入射角最小」——后者在俯视时会锁到掠射的侧面。
-    'prefer_top_face': FieldSpec(False, '分面模式下优先选顶面（法线朝相机系 -Y）', bool),
+    # 顶面模式（target_face_mode=top）：箱体轴/单面法线与世界「上」的最大夹角。
+    # 超过它说明箱子不是平放的（或看到的是底面），此时宁可不发目标。
+    'top_face_max_tilt_deg': FieldSpec(20.0, '顶面模式允许的最大倾斜（度）：超过即判无效', float, 1.0, 45.0),
     'box_size_x_mm': FieldSpec(0.0, '箱体沿共用棱的边长，0 表示按测量', float, 0.0),
     'box_size_y_mm': FieldSpec(0.0, '箱体沿面 1 法线的边长，0 表示按测量', float, 0.0),
     'box_size_z_mm': FieldSpec(0.0, '箱体沿面 2 法线的边长，0 表示按测量', float, 0.0),
@@ -95,7 +95,7 @@ class DetectorConfig:
     face_pair_angle_deg: float = 12.0
     face_size_tolerance_pct: float = 15.0
     face_max_incidence_deg: float = 65.0
-    prefer_top_face: bool = False
+    top_face_max_tilt_deg: float = 20.0
     box_size_x_mm: float = 0.0
     box_size_y_mm: float = 0.0
     box_size_z_mm: float = 0.0

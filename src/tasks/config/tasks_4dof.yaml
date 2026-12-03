@@ -112,7 +112,8 @@ position_move:
 #   抓顶面：外法线 +z，顶面中心 (-0.5,0,0.35)，驻点 (-0.5,0,0.4665)。
 #   0.1165 取 MJCF ee_site 到 link4 原点的距离；工具 -X 对准面 +Z 时吸盘尖贴面。
 #   box_move_tool_axis=true 时同时约束工具 -X 指向，验收看位置和轴误差。
-#   配套：view_sim.launch.py 需传 prefer_top_face:=true 让检测器选顶面。
+#   配套：检测器需 target_face_mode:=top（view_sim.launch.py 参数）：
+#   侧视相机看不到顶面，目标由可见侧面 + 箱体模型反算，见 docs/execute/03-视觉链路.md。
 # target_timeout：等待 valid 目标的最长时间（秒）。
 # max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）；防止视觉节点卡住时用旧目标。
 box_move:
@@ -343,8 +344,9 @@ sequences:
       - {type: idel}
 
   # box_move 抓块闭环（抓顶面，工具 -X 朝下）：
-  # 需要视觉场景 model_4dof/scene_vision.xml（基座 -x 侧俯视相机 (-0.5,-0.55,0.75)、
-  # 箱体中心 (-0.5,0,0.175) 且改成动态 body）以及 launch 参数 prefer_top_face:=true。
+  # 需要视觉场景 model_4dof/scene_vision.xml（侧视相机 (0,-0.2,0.175) 与箱心等高、
+  # 箱体中心 (-0.5,0,0.175) 且改成动态 body）以及 launch 参数 target_face_mode:=top
+  # （顶面不可见，由两个可见侧面 + 箱体模型反算）。
   # joint_move 到 above_box＝顶面驻点上方 15 cm（工具 -X pitch=-88°/yaw=8°），
   # box_move 带 -X 指向下降 15 cm 到驻点；
   # suck 触发 SuctionPlugin 接合 weld，等 0.5 s 让物理线程锁定；

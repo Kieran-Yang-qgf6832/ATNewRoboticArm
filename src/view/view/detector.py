@@ -26,9 +26,17 @@ X 朝板右、Y 朝板上、Z 垂直板面向外；重投影误差直接标在�
     ros2 topic echo /target_face
     ros2 run tf2_ros tf2_echo <彩色 frame_id> target_face
 
-单面模式发布 quad #0 的面心，双面/三面模式发布法线最正对相机的那个面心；
-目标帧 +Z = -normal（指向箱内、远离相机），体心只在 TargetFace 里作诊断。
-下游必须先看 TargetFace.valid 与时间戳新鲜度，再决定能不能用于运动。
+目标面发布模式由 target_face_mode 选择：
+
+- frontal（默认）：单面发布 quad #0 的面心，双面/三面发布法线最正对相机的
+  那个面心，目标帧 +Z = -normal（指向箱内、远离相机）；
+- top：不管顶面可不可见，一律发布箱体顶面 —— 由可见面 + 箱体模型反算
+  （箱心 + 半边长 × 朝上的箱轴）。「上」每帧从 TF 取 world_frame（默认
+  base_link）的 +Z 变到相机系，因此相机装在哪都成立；查不到 TF 时目标
+  一律 valid=false。目标帧 X 取世界 +X 在顶面内的投影，与相机位置无关。
+
+体心只在 TargetFace 里作诊断。下游必须先看 TargetFace.valid 与时间戳新鲜度，
+再决定能不能用于运动。
 """
 
 from __future__ import annotations
@@ -52,7 +60,8 @@ from std_msgs.msg import Header
 from geometry_msgs.msg import Point, Quaternion, TransformStamped, Vector3
 from robot_msgs.msg import TargetFace
 from robot_contracts import PARAMS, TOPICS
-from tf2_ros import TransformBroadcaster
+from tf2_ros import (Buffer, TransformBroadcaster, TransformException,
+                     TransformListener)
 
 from view import codec, render, target, vision
 from view import config as config_module
@@ -114,6 +123,10 @@ class RedQuadDetector(Node):
         self.declare_parameter('child_frame_id', TOPICS['target_face'])
         self.declare_parameter('target_topic', TOPICS['target_face'])
         self.declare_parameter('camera_axis', 'optical')
+        # 目标面模式：frontal=选最正对相机的可见面；top=一律发布箱体顶面。
+        # 与 world_frame 一起是启动后固定的字符串参数，不进 FIELDS。
+        self.declare_parameter('target_face_mode', 'frontal')
+        self.declare_parameter('world_frame', PARAMS['base_frame'])
         # 仿真里必须为 true：图像的 header.stamp 本身就是仿真时间，直接拿它发 TF，
         # 不要依赖 use_sim_time。原因：mujoco_ros2_control 以**物理频率（500 Hz）**
         # 发布 /clock，rclpy 的 TimeSource 订阅它时仅这一项就吃掉约一个核（实测
@@ -130,6 +143,14 @@ class RedQuadDetector(Node):
         self._child_frame_id = str(self.get_parameter('child_frame_id').value)
         target_topic = str(self.get_parameter('target_topic').value)
         self._camera_axis = str(self.get_parameter('camera_axis').value)
+        self._face_mode = str(
+            self.get_parameter('target_face_mode').value).strip().lower()
+        self._world_frame = str(self.get_parameter('world_frame').value).strip()
+        if self._face_mode not in target.FACE_MODES:
+            self.get_logger().error(
+                'target_face_mode 只接受 %s（收到 %r），已回落 frontal'
+                % (' / '.join(target.FACE_MODES), self._face_mode))
+            self._face_mode = 'frontal'
         self._stamp_from_image = bool(
             self.get_parameter('stamp_from_image').value)
         qos_name = str(self.get_parameter('image_qos').value).strip().lower()
@@ -172,6 +193,17 @@ class RedQuadDetector(Node):
         self._tracker = target.TargetTracker()
         self._target_pub = self.create_publisher(TargetFace, target_topic, 10)
         self._tf_broadcaster = TransformBroadcaster(self)
+        # 只有顶面模式才需要查 TF：frontal 模式的目标完全由图像决定，
+        # 不引入额外的运行时依赖（实机没起手眼标定时照样能跑 frontal）。
+        self._tf_buffer: Buffer | None = None
+        self._tf_listener: TransformListener | None = None
+        self._world_missing = False
+        self._world_reported = False
+        if self._face_mode == 'top':
+            self._tf_buffer = Buffer()
+            self._tf_listener = TransformListener(self._tf_buffer, self)
+            if not self._world_frame:
+                self.get_logger().error('world_frame 为空，顶面模式无法确定「上」')
         if self._camera_axis != 'optical':
             self.get_logger().error(
                 'camera_axis 只支持 optical（收到 %s），目标 TF 已禁用'
@@ -201,6 +233,13 @@ class RedQuadDetector(Node):
         self.get_logger().info('目标帧: %s -> %s，消息: %s，父帧优先取彩色 header.frame_id'
                                % (self._parent_frame_fallback,
                                   self._child_frame_id, target_topic))
+        if self._face_mode == 'top':
+            self.get_logger().info(
+                '目标面模式: top（发布箱体顶面，每帧从 %s 查「上」；'
+                '倾斜门槛 %.0f°）'
+                % (self._world_frame, self._config.top_face_max_tilt_deg))
+        else:
+            self.get_logger().info('目标面模式: frontal（发布最正对相机的可见面）')
         self.get_logger().info('窗口内按 q 退出（无图形环境时检测与发布照常运行）')
 
     # ---------------- 参数 ----------------
@@ -265,9 +304,13 @@ class RedQuadDetector(Node):
         detection = vision.detect(color, self._depth.get(), self._camera,
                                   self._config)
         self._report_issues(detection.issues)
-        sample = target.sample_from_detection(detection,
-                                              self._config.square_size_mm,
-                                              prefer_top_face=self._config.prefer_top_face)
+        up = world_x = None
+        if self._face_mode == 'top':
+            up, world_x = self._world_axes(color.frame_id)
+        sample = target.sample_from_detection(
+            detection, self._config.square_size_mm, mode=self._face_mode,
+            up=up, world_x=world_x,
+            max_tilt_deg=self._config.top_face_max_tilt_deg)
         state = self._tracker.update(
             sample, color.stamp,
             switch_frames=self._config.target_switch_frames,
@@ -277,6 +320,50 @@ class RedQuadDetector(Node):
             lost_timeout=self._config.target_lost_timeout_ms / 1000.0)
         self._publish_target(color, state)
         return color, detection, state
+
+    def _world_axes(self, frame_id: str):
+        """世界 +Z / +X 在相机光学系下的方向；查不到 TF 时返回 (None, None)。
+
+        「上」必须来自 TF 而不是相机 -Y：那是「相机装得正」的隐含假设，
+        相机换个位置就错。静态 TF 对任意时刻有效，所以取最新时刻即可，
+        也避开了仿真时间（图像 stamp）与墙钟口径不一致的问题。
+        """
+        if self._tf_buffer is None or not self._world_frame or not frame_id:
+            self._world_missing = True
+            return None, None
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._world_frame, frame_id, Time())
+        except TransformException as exc:
+            if not self._world_missing:
+                self.get_logger().warning(
+                    '查不到 %s -> %s 的 TF（%s），顶面目标已暂停发布'
+                    % (self._world_frame, frame_id, exc))
+            self._world_missing = True
+            return None, None
+        if self._world_missing:
+            self._world_missing = False
+            self.get_logger().info(
+                '已能查到 %s -> %s 的 TF，顶面目标恢复'
+                % (self._world_frame, frame_id))
+        quaternion = transform.transform.rotation
+        # lookup(world, camera) 给出相机在世界系的位姿，故 R 把相机系映到世界系，
+        # 世界轴在相机系下就是 R 的转置作用。
+        rotation = target.rotation_from_quaternion(
+            quaternion.x, quaternion.y, quaternion.z, quaternion.w)
+        up = rotation.T @ np.array([0.0, 0.0, 1.0])
+        world_x = rotation.T @ np.array([1.0, 0.0, 0.0])
+        # 相机位姿只有一条来源时这句会与场景文件一致；对不上就说明有多份 TF
+        # 在抢同一个子帧（遗留进程、多机同域），「上」已经被污染。
+        if not self._world_reported:
+            self._world_reported = True
+            position = transform.transform.translation
+            self.get_logger().info(
+                '相机位姿 %s -> %s: (%.3f, %.3f, %.3f)；世界「上」在相机系 = '
+                '(%.3f, %.3f, %.3f)，请与场景/标定值核对'
+                % (self._world_frame, frame_id, position.x, position.y,
+                   position.z, up[0], up[1], up[2]))
+        return up, world_x
 
     def _report_issues(self, issues: tuple[str, ...]) -> None:
         current = set(issues)
@@ -350,7 +437,10 @@ class RedQuadDetector(Node):
                             valid: bool) -> TargetFace:
         sample = state.sample
         if sample is None:
-            return self._empty_message(header, ('no-target',))
+            issues = ('no-target',)
+            if self._face_mode == 'top' and self._world_missing:
+                issues += ('no-world-up',)
+            return self._empty_message(header, issues)
         msg = TargetFace()
         msg.header = header
         msg.child_frame_id = self._child_frame_id
@@ -375,6 +465,7 @@ class RedQuadDetector(Node):
             'pnp': TargetFace.POS_PNP,
             'depth': TargetFace.POS_DEPTH_CORRECTED,
             'cloud': TargetFace.POS_DEPTH_CLOUD,
+            'box_top': TargetFace.POS_BOX_TOP,
         }.get(sample.position_source, TargetFace.POS_PNP)
         msg.hysteresis_count = min(255, max(0, int(state.hysteresis_count)))
         issues = list(sample.issues)

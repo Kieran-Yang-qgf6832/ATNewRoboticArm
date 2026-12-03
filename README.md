@@ -31,7 +31,8 @@
 - **模型无关的计算分层**：`ArmSolve → IKSolver → ModelBase + TaskMapping`。
 - **轨迹**：五次 Hermite/Bezier 段插值；多路点用 C³ 七次 Bezier，支持 1..8 个用户路点。
 - **参数辨识**：激励轨迹 + 真实 `qacc` 测量 + FIGAROH 辨识 + 物理投影，参数误差约 0.39%。
-- **视觉链路**：HSV → 四边形 → 深度分面 → PnP，发布 `TargetFace` 与目标面 TF。
+- **视觉链路**：HSV → 四边形 → 深度分面 → PnP / 箱体顶面反算，发布 `TargetFace` 与目标面 TF
+  （`target_face_mode=top` 时无论相机装在哪都发布箱体顶面，见 `docs/execute/03-视觉链路.md`）。
 - **实时安全**：500 Hz 热路径不做 ROS 参数读写、不做动态内存分配；不可达目标在下发前拒绝。
 - **实机兼容**：5 自由度（joint6 锁死）、关节标定、real-compat 仿真与断链检查清单。
 

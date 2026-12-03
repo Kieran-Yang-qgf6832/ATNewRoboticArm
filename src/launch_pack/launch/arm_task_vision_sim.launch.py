@@ -1,6 +1,6 @@
 """
 @file arm_task_vision_sim.launch.py
-@brief 视觉一条龙：4dof 俯视抓块场景 + 相机 TF/检测 + task_runner
+@brief 视觉一条龙：4dof 侧视抓块场景 + 相机 TF/检测 + task_runner
 
 用法（默认即完整四轴视觉抓块演示，无需传任何参数）：
     ros2 launch launch_pack arm_task_vision_sim.launch.py
@@ -8,9 +8,12 @@
 默认值（2026-12-02 定）：
     arm_type=4dof, task_sequence=box_move_demo,
     tasks_config=tasks_4dof.yaml, mujoco_model=model_4dof/scene_vision.xml,
-    controller_overlay=ros2_controller_vision_4dof.yaml, prefer_top_face=true,
+    controller_overlay=ros2_controller_vision_4dof.yaml, target_face_mode=top,
     headless=false, show_rviz=true, vision_display=true,
     record_bag=false, exit_when_idle=false（跑完不退出）
+
+target_face_mode=top 表示检测节点不管顶面可不可见，一律发布箱体顶面
+（4dof 场景相机是侧视的，顶面本身并不可见）。
 
 覆盖示例（6dof 视觉验证）：
     ros2 launch launch_pack arm_task_vision_sim.launch.py \
@@ -18,7 +21,7 @@
         tasks_config:=$(ros2 pkg prefix tasks)/share/tasks/config/tasks.yaml \
         mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_raised.xml \
         controller_overlay:=$(ros2 pkg prefix launch_pack)/share/launch_pack/config/ros2_controller_overlay_none.yaml \
-        prefer_top_face:=false
+        target_face_mode:=frontal
 
 @note view_sim.launch.py 的 scene_path 直接复用同一个 mujoco_model：渲染场景与
       相机 TF 必须来自同一份 MJCF，否则 target_face 会与实际箱体位置不一致。
@@ -93,10 +96,13 @@ def generate_launch_description():
         default_value="true",
         description="是否打开检测节点的 OpenCV 预览窗口；默认 true",
     )
-    prefer_top_face_arg = DeclareLaunchArgument(
-        "prefer_top_face",
-        default_value="true",
-        description="分面模式下优先选顶面；4dof 俯视抓块默认 true",
+    target_face_mode_arg = DeclareLaunchArgument(
+        "target_face_mode",
+        default_value="top",
+        description=(
+            "目标面模式：top=一律发布箱体顶面（4dof 抓块用）；"
+            "frontal=选最正对相机的可见面（6dof 侧抓用）"
+        ),
     )
     exit_when_idle_arg = DeclareLaunchArgument(
         "exit_when_idle",
@@ -105,7 +111,7 @@ def generate_launch_description():
     )
     record_bag_arg = DeclareLaunchArgument(
         "record_bag",
-        default_value="false",
+        default_value="true",
         description="是否用 rosbag2 录制关节命令与关节状态；默认 false",
     )
     bag_dir_arg = DeclareLaunchArgument(
@@ -136,7 +142,7 @@ def generate_launch_description():
             # 关键：相机 TF 与 MuJoCo 渲染必须指向同一份场景文件
             "scene_path": LaunchConfiguration("mujoco_model"),
             "display": LaunchConfiguration("vision_display"),
-            "prefer_top_face": LaunchConfiguration("prefer_top_face"),
+            "target_face_mode": LaunchConfiguration("target_face_mode"),
         }.items(),
     )
 
@@ -150,7 +156,7 @@ def generate_launch_description():
             mujoco_model_arg,
             controller_overlay_arg,
             vision_display_arg,
-            prefer_top_face_arg,
+            target_face_mode_arg,
             exit_when_idle_arg,
             record_bag_arg,
             bag_dir_arg,

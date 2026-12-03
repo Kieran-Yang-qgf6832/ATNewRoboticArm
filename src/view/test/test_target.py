@@ -196,6 +196,116 @@ def test_tracker_switches_after_locked_face_turns_grazing():
         assert rejected.sample is locked
 
 
+# ---------------- 顶面模式 ----------------
+
+# 相机水平看箱子时的约定：图像向上 = 世界向上 = 相机系 -Y
+IMAGE_UP = np.array([0.0, -1.0, 0.0])
+WORLD_X = np.array([1.0, 0.0, 0.0])
+# 箱体 X 轴竖直（两个竖直侧面的共用棱），Y/Z 是两面法线
+SIDE_VIEW_AXES = ((0.0, -1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def _box(center, axes, size):
+    x, y, z = (np.asarray(axis, dtype=np.float64) for axis in axes)
+    return planes.Box(np.asarray(center, dtype=np.float64), x, y, z,
+                      np.asarray(size, dtype=np.float64))
+
+
+def test_top_face_reconstructed_from_two_vertical_faces():
+    """顶面不可见（侧视）：位置必须由箱心 + 半边长·朝上的箱轴反算。"""
+    center = np.array([0.05, -0.02, 0.7])
+    box = _box(center, SIDE_VIEW_AXES, [0.35, 0.35, 0.35])
+    faces = (_face([0.05, -0.02, 0.525], [0.0, 0.0, -1.0]),
+             _face([-0.125, -0.02, 0.7], [-1.0, 0.0, 0.0]))
+    sample = target.sample_from_detection(
+        _detection(faces=faces, mode='dual', box=box), 350.0,
+        mode='top', up=IMAGE_UP, world_x=WORLD_X)
+    assert sample is not None
+    assert np.allclose(sample.center, center + 0.175 * IMAGE_UP)
+    assert np.allclose(sample.normal, IMAGE_UP)
+    assert sample.mode == 'dual'
+    assert sample.position_source == 'box_top'
+    # 目标帧：+Z 朝箱内，X 取世界 X 的投影（与相机位置、箱体 yaw 无关）
+    assert np.allclose(sample.rotation[:, 2], -sample.normal)
+    assert np.allclose(sample.rotation[:, 0], WORLD_X)
+    assert np.allclose(np.cross(sample.rotation[:, 0], sample.rotation[:, 1]),
+                       sample.rotation[:, 2], atol=1e-9)
+
+
+def test_top_face_is_yaw_invariant():
+    """换一条世界 X（等价于相机绕竖轴转了）只改 yaw，不改位置与法线。"""
+    box = _box([0.05, -0.02, 0.7], SIDE_VIEW_AXES, [0.35, 0.35, 0.35])
+    detection = _detection(faces=(), mode='dual', box=box)
+    first = target.sample_from_detection(detection, 350.0, mode='top',
+                                         up=IMAGE_UP, world_x=WORLD_X)
+    second = target.sample_from_detection(
+        detection, 350.0, mode='top', up=IMAGE_UP,
+        world_x=np.array([0.0, 0.0, -1.0]))
+    assert np.allclose(first.center, second.center)
+    assert np.allclose(first.normal, second.normal)
+    assert not np.allclose(first.rotation[:, 0], second.rotation[:, 0])
+
+
+def test_top_face_rejects_camera_underneath():
+    """相机在箱子下方时最佳轴是 -up（底面），不能当成顶面发布。"""
+    box = _box([0.0, 0.0, 0.7], SIDE_VIEW_AXES, [0.35, 0.35, 0.35])
+    detection = _detection(faces=(), mode='dual', box=box)
+    assert target.sample_from_detection(
+        detection, 350.0, mode='top', up=np.array([0.0, 1.0, 0.0])) is None
+
+
+def test_top_face_follows_box_axis_when_tilted():
+    """箱子轻微倾斜时法线取箱轴本身，而不是强行用世界 +Z。"""
+    tilt = np.radians(10.0)
+    axis = np.array([0.0, -np.cos(tilt), np.sin(tilt)])
+    other = np.array([1.0, 0.0, 0.0])
+    box = _box([0.0, 0.0, 0.7], (axis, other, np.cross(axis, other)),
+               (0.35, 0.35, 0.35))
+    sample = target.sample_from_detection(
+        _detection(faces=(), mode='dual', box=box), 350.0,
+        mode='top', up=IMAGE_UP, world_x=WORLD_X)
+    assert sample is not None
+    assert np.allclose(sample.normal, axis, atol=1e-9)
+    assert np.allclose(sample.center, np.array([0.0, 0.0, 0.7]) + 0.175 * axis)
+
+
+def test_top_face_rejects_box_tilted_beyond_threshold():
+    tilt = np.radians(30.0)
+    axis = np.array([0.0, -np.cos(tilt), np.sin(tilt)])
+    other = np.array([1.0, 0.0, 0.0])
+    box = _box([0.0, 0.0, 0.7], (axis, other, np.cross(axis, other)),
+               (0.35, 0.35, 0.35))
+    assert target.sample_from_detection(
+        _detection(faces=(), mode='dual', box=box), 350.0,
+        mode='top', up=IMAGE_UP, max_tilt_deg=20.0) is None
+
+
+def test_top_mode_accepts_single_face_only_when_it_faces_up():
+    detection = _single_detection(distance=0.6)
+    # 相机垂直向下：世界「上」在相机系是 -Z，PnP 面法线也是 (0,0,-1)
+    sample = target.sample_from_detection(
+        detection, 350.0, mode='top', up=np.array([0.0, 0.0, -1.0]),
+        world_x=WORLD_X)
+    assert sample is not None
+    assert sample.mode == 'single'
+    assert np.allclose(sample.rotation[:, 2], -sample.normal)
+    # 相机水平：同一块面是侧面，箱子沿该面法线的深度无解
+    assert target.sample_from_detection(
+        detection, 350.0, mode='top', up=IMAGE_UP, world_x=WORLD_X) is None
+
+
+def test_top_mode_without_world_up_returns_none():
+    assert target.sample_from_detection(
+        _single_detection(), 350.0, mode='top') is None
+
+
+def test_reference_rotation_falls_back_when_reference_is_parallel():
+    rotation = target.rotation_from_reference(
+        np.array([0.0, 0.0, -1.0]), np.array([0.0, 0.0, 1.0]))
+    assert np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-9)
+    assert np.isclose(np.linalg.det(rotation), 1.0)
+
+
 def test_tracker_lost_timeout_stops_tf_then_recovers():
     tracker = target.TargetTracker()
     locked = _sample()

@@ -18,6 +18,14 @@
 (0.8, 0, 0.175)，绕 z 轴逆时针 31°，静态落地。相机能看到两个侧面：
 -X' 面（面心入射约 51.3°）与 +Y' 面（约 59.0°），因此要求 mode 必须是 dual。
 位置来源应为 cloud（分面点云），单面 PnP 的 depth/pnp 来源说明分面没跑起来。
+
+顶面模式（检测节点 target_face_mode=top）加 `-p target_kind:=top_face`：此时
+真值是箱体顶面中心（box_center 的 z 加半个边长）与外法线 +Z，并要求
+position_source 是 POS_BOX_TOP、mode 是 dual/triple。4dof 侧视场景的命令：
+
+    ros2 run view check_sim_vision --ros-args \
+        -p target_kind:=top_face -p box_center:=[-0.5,0.0,0.175] \
+        -p box_yaw_deg:=45.0
 """
 
 from __future__ import annotations
@@ -86,6 +94,8 @@ class SimVisionCheck(Node):
         self.declare_parameter('box_center', [0.8, 0.0, 0.175])
         self.declare_parameter('box_size', 0.35)
         self.declare_parameter('box_yaw_deg', 31.0)
+        # face = 校验发布可见面（frontal）；top_face = 校验发布箱体顶面（top）
+        self.declare_parameter('target_kind', 'face')
         self.declare_parameter('samples', 30)
         self.declare_parameter('timeout', 20.0)
         self.declare_parameter('tolerance_box_center_m', 0.015)
@@ -99,9 +109,13 @@ class SimVisionCheck(Node):
         self._box_center = np.array(
             self.get_parameter('box_center').value, dtype=np.float64)
         self._box_size = float(self.get_parameter('box_size').value)
-        self._faces = expected_faces(
-            self._box_center, self._box_size,
-            float(self.get_parameter('box_yaw_deg').value))
+        self._kind = str(self.get_parameter('target_kind').value).strip().lower()
+        if self._kind not in ('face', 'top_face'):
+            raise ValueError('target_kind 只接受 face / top_face（收到 %r）'
+                             % self._kind)
+        self._faces = (expected_faces(self._box_center, self._box_size,
+                                      float(self.get_parameter('box_yaw_deg').value))
+                       if self._kind == 'face' else ())
         self._tol_box = float(self.get_parameter('tolerance_box_center_m').value)
         self._tol_face = float(self.get_parameter('tolerance_face_center_m').value)
         self._tol_normal = float(self.get_parameter('tolerance_normal_deg').value)
@@ -177,6 +191,9 @@ class SimVisionCheck(Node):
                 print('最后一次 TF 失败：%s' % self._tf_error)
             return False
 
+        if self._kind == 'top_face':
+            return self._report_top_face()
+
         face_centers = np.array([sample['face_center'] for sample in self._samples])
         normals = np.array([sample['normal'] for sample in self._samples])
         box_centers = np.array([sample['box_center'] for sample in self._samples])
@@ -239,6 +256,66 @@ class SimVisionCheck(Node):
             ('法线夹角', normal_error <= self._tol_normal),
             ('箱心误差', box_error <= self._tol_box * 1000.0),
             ('边长误差', float(size_errors.max()) <= self._tol_size * 1000.0),
+        ]
+        failed = [name for name, passed in checks if not passed]
+        if failed:
+            print('结果: FAIL（%s）' % '、'.join(failed))
+        else:
+            print('结果: PASS')
+        return not failed
+
+    def _report_top_face(self) -> bool:
+        """顶面模式验收：发布的必须是箱体顶面（箱心 + 半边长·+Z），而不是可见面。"""
+        face_center = np.array([sample['face_center'] for sample in self._samples]).mean(axis=0)
+        normal = np.array([sample['normal'] for sample in self._samples]).mean(axis=0)
+        normal = normal / max(float(np.linalg.norm(normal)), 1e-12)
+        box_center = np.array([sample['box_center'] for sample in self._samples]).mean(axis=0)
+
+        expected_center = self._box_center + np.array([0.0, 0.0, self._box_size / 2.0])
+        expected_normal = np.array([0.0, 0.0, 1.0])
+        center_error = float(np.linalg.norm(face_center - expected_center)) * 1000.0
+        normal_error = angle_between(normal, expected_normal)
+        box_error = float(np.linalg.norm(box_center - self._box_center)) * 1000.0
+
+        modes = {}
+        for sample in self._samples:
+            modes[sample['mode']] = modes.get(sample['mode'], 0) + 1
+        split = (modes.get(TargetFace.MODE_DUAL, 0)
+                 + modes.get(TargetFace.MODE_TRIPLE, 0))
+        sources = {}
+        for sample in self._samples:
+            sources[sample['source']] = sources.get(sample['source'], 0) + 1
+        box_top = sources.get(TargetFace.POS_BOX_TOP, 0)
+
+        print('')
+        print('=' * 66)
+        print('顶面模式验收：%d 帧（dual %d，triple %d，single %d），父帧 %s'
+              % (len(self._samples), modes.get(TargetFace.MODE_DUAL, 0),
+                 modes.get(TargetFace.MODE_TRIPLE, 0),
+                 modes.get(TargetFace.MODE_SINGLE, 0), self._parent))
+        print('-' * 66)
+        print('顶面心误差    %8.2f mm   允许 %6.1f mm'
+              % (center_error, self._tol_face * 1000.0))
+        print('法线夹角误差  %8.2f deg  允许 %6.1f deg'
+              % (normal_error, self._tol_normal))
+        print('箱心误差      %8.2f mm   允许 %6.1f mm'
+              % (box_error, self._tol_box * 1000.0))
+        print('-' * 66)
+        print('观测顶面心    (%.4f, %.4f, %.4f)' % tuple(face_center))
+        print('真值顶面心    (%.4f, %.4f, %.4f)' % tuple(expected_center))
+        print('观测法线      (%6.3f, %6.3f, %6.3f)' % tuple(normal))
+        print('观测箱心      (%.4f, %.4f, %.4f)' % tuple(box_center))
+        print('位置来源      %s' % ', '.join('%s x%d' % item for item in sources.items()))
+        print('平均平面 RMS  %.4f mm'
+              % (1000.0 * np.mean([sample['rms'] for sample in self._samples])))
+        print('=' * 66)
+
+        checks = [
+            ('mode 必须是 dual/triple', split == len(self._samples)),
+            ('位置来源必须是 box_top', box_top == len(self._samples)),
+            ('顶面心误差', center_error <= self._tol_face * 1000.0),
+            ('法线夹角', normal_error <= self._tol_normal),
+            ('箱心误差', box_error <= self._tol_box * 1000.0),
         ]
         failed = [name for name, passed in checks if not passed]
         if failed:
