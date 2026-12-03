@@ -23,7 +23,19 @@
     ros2 topic echo /target_face
     ros2 run tf2_ros tf2_echo <彩色 frame_id> target_face
 
-父帧优先取彩色消息 header.frame_id，parent_frame_fallback 只是消息头为空时的兜底。
+父帧优先取彩色消息的 header.frame_id，parent_frame_fallback 只是消息头为空时的兜底。
+
+顶面模式（不管顶面可不可见，一律发布箱体顶面；每帧用 `world_frame` 的 TF 求世界「上」）：
+
+    ros2 launch view view.launch.py target_face_mode:=top
+
+占位相机外参：默认 publish_camera_tf:=true 会发布一条 `base_link -> camera_link` 静态 TF，
+位姿取的正是 4dof 仿真场景（arm_model/model_4dof/scene_vision.xml）里相机的安装位置，
+因此实机视觉看到的外参和仿真完全一致，不需要先做手眼标定就能用顶面模式。
+它只是占位值：真做了标定（launch_pack/handeye.launch.py 发的也是同一对帧）之后要关掉，
+否则两路发布器会抢同一个子帧：
+
+    ros2 launch view view.launch.py publish_camera_tf:=false
 """
 
 from launch import LaunchDescription
@@ -35,6 +47,12 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from robot_contracts import PARAMS, TOPICS
+from robot_contracts.camera_pose import sim_camera_link_pose
+
+
+def _fmt(value):
+    """格式化 TF 参数，顺手把 -0.0 抹成 0.0，命令行里好看。"""
+    return '%.9f' % (value if abs(value) > 5e-10 else 0.0)
 
 
 def generate_launch_description():
@@ -63,6 +81,12 @@ def generate_launch_description():
             'start_detector', default_value='true',
             description='是否同时启动红色色块检测节点'),
         DeclareLaunchArgument(
+            'publish_camera_tf', default_value='true',
+            description=(
+                '发布与 4dof 仿真位姿一致的占位外参 base_link -> camera_link；'
+                '真做过手眼标定后要置 false，否则会和 handeye.launch.py 抢同一对帧'
+            )),
+        DeclareLaunchArgument(
             'display', default_value='true',
             description='是否开 OpenCV 预览窗口'),
         DeclareLaunchArgument(
@@ -83,6 +107,15 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'camera_axis', default_value='optical',
             description='父帧轴向约定，目前只支持 optical（X 右 Y 下 Z 前）'),
+        DeclareLaunchArgument(
+            'target_face_mode', default_value='frontal',
+            description=(
+                '目标面模式：frontal=选最正对相机的可见面；'
+                'top=一律发布箱体顶面（需要 base_link 与相机的 TF，即手眼标定）'
+            )),
+        DeclareLaunchArgument(
+            'world_frame', default_value=PARAMS['base_frame'],
+            description='顶面模式的「上」参考系；需要它到相机光学系的 TF'),
     ]
 
     # 参数名 -> (默认值, 说明, 类型)
@@ -122,6 +155,29 @@ def generate_launch_description():
         }.items(),
     )
 
+    # 占位相机外参：与仿真同一套数字（换算见 robot_contracts.camera_pose）。
+    # 子帧用 camera_link 而不是光学帧——RealSense 驱动里光学帧已经有父帧
+    # camera_color_frame，再挂一个父帧会把驱动那段 TF 覆盖掉。
+    camera_tf_position, camera_tf_rotation = sim_camera_link_pose()
+    camera_tf = Node(
+        package='tf2_ros',
+        executable='static_transform_publisher',
+        name='camera_mount_tf',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('publish_camera_tf')),
+        arguments=[
+            '--x', _fmt(camera_tf_position[0]),
+            '--y', _fmt(camera_tf_position[1]),
+            '--z', _fmt(camera_tf_position[2]),
+            '--qx', _fmt(camera_tf_rotation[0]),
+            '--qy', _fmt(camera_tf_rotation[1]),
+            '--qz', _fmt(camera_tf_rotation[2]),
+            '--qw', _fmt(camera_tf_rotation[3]),
+            '--frame-id', PARAMS['base_frame'],
+            '--child-frame-id', 'camera_link',
+        ],
+    )
+
     parameters = {
         'display': ParameterValue(display, value_type=bool),
         'face_split': ParameterValue(face_split, value_type=bool),
@@ -131,6 +187,8 @@ def generate_launch_description():
         'child_frame_id': LaunchConfiguration('child_frame_id'),
         'target_topic': LaunchConfiguration('target_topic'),
         'camera_axis': LaunchConfiguration('camera_axis'),
+        'target_face_mode': LaunchConfiguration('target_face_mode'),
+        'world_frame': LaunchConfiguration('world_frame'),
     }
     for name, (_, _, value_type) in tunables.items():
         parameters[name] = ParameterValue(LaunchConfiguration(name), value_type=value_type)
@@ -145,4 +203,4 @@ def generate_launch_description():
         parameters=[parameters],
     )
 
-    return LaunchDescription(declared_arguments + [camera, detector])
+    return LaunchDescription(declared_arguments + [camera, camera_tf, detector])

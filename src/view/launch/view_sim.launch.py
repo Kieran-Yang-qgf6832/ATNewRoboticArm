@@ -31,7 +31,6 @@ stamp_from_image=true 直接拿图像的仿真时间戳发 TF——mujoco_ros2_c
 
 from __future__ import annotations
 
-import math
 import os
 import xml.etree.ElementTree as ET
 
@@ -41,6 +40,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from robot_contracts.camera_pose import quat_from_xyaxes
 
 # 相机名必须与 scene_vision.xml 的 <camera name="..."> 一致
 CAMERA_NAME = 'vision_camera'
@@ -52,62 +52,6 @@ OPTICAL_FRAME = 'vision_camera_optical_frame'
 COLOR_TOPIC = '/vision_camera/color'
 INFO_TOPIC = '/vision_camera/camera_info'
 DEPTH_TOPIC = '/vision_camera/depth'
-
-
-def _normalized(vector):
-    norm = math.sqrt(sum(value * value for value in vector))
-    if norm < 1e-12:
-        raise ValueError('零向量无法归一化')
-    return [value / norm for value in vector]
-
-
-def _cross(first, second):
-    return [first[1] * second[2] - first[2] * second[1],
-            first[2] * second[0] - first[0] * second[2],
-            first[0] * second[1] - first[1] * second[0]]
-
-
-def _quat_from_matrix(matrix):
-    """旋转矩阵转 (x, y, z, w)，与 view.target.quaternion_from_rotation 同算法。"""
-    m00, m01, m02 = matrix[0]
-    m10, m11, m12 = matrix[1]
-    m20, m21, m22 = matrix[2]
-    trace = m00 + m11 + m22
-    if trace > 0.0:
-        scale = 2.0 * math.sqrt(trace + 1.0)
-        quat = [(m21 - m12) / scale, (m02 - m20) / scale,
-                (m10 - m01) / scale, 0.25 * scale]
-    elif m00 > m11 and m00 > m22:
-        scale = 2.0 * math.sqrt(1.0 + m00 - m11 - m22)
-        quat = [0.25 * scale, (m01 + m10) / scale,
-                (m02 + m20) / scale, (m21 - m12) / scale]
-    elif m11 > m22:
-        scale = 2.0 * math.sqrt(1.0 + m11 - m00 - m22)
-        quat = [(m01 + m10) / scale, 0.25 * scale,
-                (m12 + m21) / scale, (m02 - m20) / scale]
-    else:
-        scale = 2.0 * math.sqrt(1.0 + m22 - m00 - m11)
-        quat = [(m02 + m20) / scale, (m12 + m21) / scale,
-                0.25 * scale, (m10 - m01) / scale]
-    quat = _normalized(quat)
-    if quat[3] < 0.0:      # 统一 w >= 0，打印出来的 TF 数值更直观
-        quat = [-value for value in quat]
-    return quat
-
-
-def _quat_from_xyaxes(x_axis, y_axis):
-    """MuJoCo xyaxes -> 四元数。
-
-    MuJoCo 的语义：前三个数是相机帧 X 轴（图像右），后三个数是 Y 轴（图像上），
-    Z = X × Y 指向相机背后。这里按 MuJoCo 的方式重新正交化，保证与渲染一致。
-    """
-    x_axis = _normalized(x_axis)
-    z_axis = _normalized(_cross(x_axis, y_axis))
-    y_axis = _cross(z_axis, x_axis)
-    matrix = [[x_axis[0], y_axis[0], z_axis[0]],
-              [x_axis[1], y_axis[1], z_axis[1]],
-              [x_axis[2], y_axis[2], z_axis[2]]]
-    return _quat_from_matrix(matrix)
 
 
 def _camera_pose(scene_path, name):
@@ -125,7 +69,7 @@ def _camera_pose(scene_path, name):
             values = [float(value) for value in camera.get('xyaxes').split()]
             if len(values) != 6:
                 raise ValueError('camera %s 的 xyaxes 必须是 6 个数' % name)
-            quat = _quat_from_xyaxes(values[:3], values[3:])
+            quat = quat_from_xyaxes(values[:3], values[3:])
         else:
             raise ValueError(
                 'camera %s 需要显式写 quat 或 xyaxes；euler/axisangle/zaxis 未被本 launch '
@@ -139,10 +83,6 @@ def _camera_pose(scene_path, name):
 def _launch_setup(context, arm_model_share):
     scene_path = LaunchConfiguration('scene_path').perform(context)
     position, rotation = _camera_pose(scene_path, CAMERA_NAME)
-    prefer_top = LaunchConfiguration('prefer_top_face').perform(context).lower() in ('true', '1')
-    # 俯视场景顶面占画面约 300x194 px；默认 plane_min_points=600 时 RANSAC
-    # 只能提一个面、退化为单面 PnP（顶面位姿偏 0.27 m）。仅顶面模式放宽。
-    extra_params = ({'plane_min_points': 200, 'plane_points': 5000} if prefer_top else {})
 
     # 第一段：MuJoCo 相机位姿，从场景文件原样搬运
     mount_tf = Node(
@@ -198,8 +138,10 @@ def _launch_setup(context, arm_model_share):
             'aligned_depth_topic': DEPTH_TOPIC,
             'parent_frame_fallback': OPTICAL_FRAME,
             'display': LaunchConfiguration('display'),
-            'prefer_top_face': LaunchConfiguration('prefer_top_face'),
-            **extra_params,
+            'target_face_mode': LaunchConfiguration('target_face_mode'),
+            # 世界「上」的来源：本 launch 已经把 base_link -> 相机 的静态 TF
+            # 发出来了，检测节点据此把世界 +Z 变到相机系（顶面模式用）
+            'world_frame': BASE_FRAME,
         }],
     )
 
@@ -218,13 +160,16 @@ def generate_launch_description():
         'display', default_value='true',
         description='是否开 OpenCV 预览窗口（无图形环境时检测与发布照常运行）')
 
-    prefer_top_face_arg = DeclareLaunchArgument(
-        'prefer_top_face', default_value='false',
-        description='分面模式下优先选顶面（法线朝上）；4dof 俯视抓块场景传 true')
+    target_face_mode_arg = DeclareLaunchArgument(
+        'target_face_mode', default_value='frontal',
+        description=(
+            '目标面模式：frontal=选最正对相机的可见面；'
+            'top=不管顶面可不可见，一律发布箱体顶面（4dof 抓块用 top）'
+        ))
 
     return LaunchDescription([
         scene_path_arg,
         display_arg,
-        prefer_top_face_arg,
+        target_face_mode_arg,
         OpaqueFunction(function=_launch_setup, args=[arm_model_share]),
     ])
