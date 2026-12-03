@@ -434,6 +434,47 @@ bool parse_tool_section(
     return true;
 }
 
+/// 解析任务配置的 executor 段：四轴默认工具轴等。命令行/参数文件显式给出的值优先，
+/// 便于实机手动启动 task_runner 时不必重复传 tool_axis / box_move_tool_axis。
+bool parse_executor_section(
+    const YAML::Node& root, bool tool_axis_overridden, bool box_move_tool_axis_overridden, bool* tool_axis_minus_x,
+    bool* box_move_tool_axis, std::string* error) {
+    if (!root["executor"]) {
+        return true;
+    }
+    const YAML::Node& executor = root["executor"];
+    if (!executor.IsMap()) {
+        return fail_message(error, "'executor' must be a mapping");
+    }
+    if (executor["tool_axis"]) {
+        if (!executor["tool_axis"].IsScalar()) {
+            return fail_message(error, "'executor.tool_axis' must be 'plus_z' or 'minus_x'");
+        }
+        const std::string value = executor["tool_axis"].as<std::string>();
+        if (value != "plus_z" && value != "minus_x") {
+            return fail_message(error, "'executor.tool_axis' must be 'plus_z' or 'minus_x'");
+        }
+        if (!tool_axis_overridden) {
+            *tool_axis_minus_x = value == "minus_x";
+        }
+    }
+    if (executor["box_move_tool_axis"]) {
+        if (!executor["box_move_tool_axis"].IsScalar()) {
+            return fail_message(error, "'executor.box_move_tool_axis' must be a boolean");
+        }
+        bool value = false;
+        try {
+            value = executor["box_move_tool_axis"].as<bool>();
+        } catch (const YAML::Exception&) {
+            return fail_message(error, "'executor.box_move_tool_axis' must be a boolean");
+        }
+        if (!box_move_tool_axis_overridden) {
+            *box_move_tool_axis = value;
+        }
+    }
+    return true;
+}
+
 bool parse_points_section(
     const YAML::Node& root, std::map<std::string, std::vector<double>>* points, std::string* error) {
     if (!root["points"]) {
@@ -656,6 +697,26 @@ bool TaskExecutor::load_config(const std::string& path, std::string* error) {
     try {
         if (!parse_tool_section(root, &tool_name_, &tool_on_, &tool_off_, error)) {
             return false;
+        }
+
+        // executor 段的四轴默认值只在没有显式参数覆盖时生效。
+        bool tool_axis_overridden          = false;
+        bool box_move_tool_axis_overridden = false;
+        if (node_ != nullptr) {
+            const auto parameter_overrides =
+                node_->get_node_parameters_interface()->get_parameter_overrides();
+            tool_axis_overridden          = parameter_overrides.count("tool_axis") > 0;
+            box_move_tool_axis_overridden = parameter_overrides.count("box_move_tool_axis") > 0;
+        }
+        if (!parse_executor_section(
+                root, tool_axis_overridden, box_move_tool_axis_overridden, &tool_axis_minus_x_, &box_move_tool_axis_,
+                error)) {
+            return false;
+        }
+        if (node_ != nullptr) {
+            RCLCPP_INFO(
+                node_->get_logger(), "executor: tool_axis=%s, box_move_tool_axis=%s",
+                tool_axis_minus_x_ ? "minus_x" : "plus_z", box_move_tool_axis_ ? "true" : "false");
         }
 
         if (!parse_points_section(root, &points_, error)) {

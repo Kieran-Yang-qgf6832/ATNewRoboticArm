@@ -39,7 +39,8 @@
 #   正例：reset_only / reset_then_joint / ready_then_cart / pick_demo /
 #         cart_cycle_large / pos_move_demo / pos_move_direct —— 退出码 0
 #   box_move_demo：视觉抓块闭环（检测 → 接近 → 吸附 → 搬运 → 释放）；
-#         需配合 controller_overlay=ros2_controller_vision_4dof.yaml 与动态箱体场景
+#         仿真需配合 controller_overlay=ros2_controller_vision_4dof.yaml 与动态箱体场景；
+#         实机复用同一序列（无气泵：tool 步骤只发 /tool_cmd，箱子不会被吸起）
 #   互动序列（需要外力才有意义，见下方注释）：admittance_demo / teach_demo —— 退出码 0
 #   反例：reset_then_cart / pos_move_near（+Z 25 cm）/ unreachable_near
 #         （y 方向结构不可达）/ unreachable_far（远超工作空间）—— 退出码 1，
@@ -54,6 +55,12 @@ tool:
   name: suction
   on: suck
   off: release
+
+# 任务执行器默认值（四轴）：实机手动启动 task_runner 时无需再传命令行参数；
+# 显式命令行/参数文件仍优先。工具轴是 link4 的 -x（MJCF ee_site 方向）。
+executor:
+  tool_axis: minus_x
+  box_move_tool_axis: true
 
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 # 4 自由度模型的目标点（joint1..joint4 关节角，行程见 URDF）：
@@ -369,12 +376,12 @@ sequences:
       - {type: idel}
 
   # ── 多路点 C3 轨迹（WaypointTrajCmd）────────────────────────────────────────
-  # 4 轴的格式与 6 轴不同：**笛卡尔路点是 4 个值 [x, y, z, q4]**，q4 就是 joint4
-  # 的目标角（弧度），与 4 维任务空间 (x, y, z, joint4) 一一对应；写成 7 值四元数
-  # 会被明确拒绝（不会静默丢掉姿态分量）。关节路点是 4 个关节角（弧度）。
+  # 消息统一是 7 值 [x, y, z, qx, qy, qz, qw]；四轴 xz_axis2d 映射只取 x/z 位置，
+  # 姿态分量不参与控制（保持当前工具 -x 指向）。关节路点是 4 个关节角（弧度）。
   # duration 可省略：省略 = 控制器按 multi_traj_max_vel/acc/jerk 自动分配总时长；
   #   写了就必须 ≥ 自动最短时长，否则整条轨迹在下发任何指令之前被拒绝。
-  # 安全边界：real_mode=true（实机）时 cart_waypoints 被拒绝，只允许 joint_waypoints。
+  # 安全边界：real_mode=true 且 allow_constrained_traj=false 时 cart_waypoints 被拒绝；
+  #   四轴实机由 ros2_controller_real_4dof.yaml 放行，六轴保持关闭。
 
   # 关节空间 2 路点：reset 后从零位一次跑到 ready，中途不停顿、不锁存。
   waypoints_joint_2:

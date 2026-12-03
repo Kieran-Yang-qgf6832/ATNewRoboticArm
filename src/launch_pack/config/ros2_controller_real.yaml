@@ -25,10 +25,13 @@ arm_controller:
     # 位置约束类轨迹（pos_move / box_move / cart_waypoints）默认关闭：
     # 先跑 real-compat 仿真（tool_axis_5d + joint6 锁死）验证，再在真机小步确认后
     # 改为 true。关闭时这些轨迹在下发任何运动之前被拒绝并回 idel。
+    # 四轴实机不沿用本项：arm_real.launch.py 会最后加载 ros2_controller_real_4dof.yaml，
+    # 把 allow_constrained_traj 设为 true。
     allow_constrained_traj: false
 
     # 实机只有 5 个自由度：joint6 无电机、机械锁死。
     # 映射由臂型 profile 绑定；tool_axis_5d 保留 6 维向量但把绕工具轴的滚转投影掉。
+    # 本项是六轴实机默认；四轴实机由 ros2_controller_real_4dof.yaml 覆盖为 xz_axis2d。
     task_mapping: tool_axis_5d
 
     # 首次上电只锁住上电姿态，不做自动复位——臂可能停在任意位置。

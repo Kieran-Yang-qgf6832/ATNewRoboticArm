@@ -65,9 +65,20 @@ def _resolve_arm_profile(context):
     handle, path = tempfile.mkstemp(prefix="arm_controller_profile_", suffix=".yaml")
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
         yaml.safe_dump(overrides, stream, allow_unicode=True)
+
+    # 臂型专属的实机覆盖（如四轴 xz_axis2d + 放行 constrained 轨迹），在共享的
+    # ros2_controller_real.yaml 之后加载。没有该文件时用空覆盖，保持六轴行为不变。
+    real_overlay = os.path.join(
+        get_package_share_directory("launch_pack"), "config", f"ros2_controller_real_{arm_type}.yaml"
+    )
+    if not os.path.isfile(real_overlay):
+        handle, real_overlay = tempfile.mkstemp(prefix="arm_real_overlay_", suffix=".yaml")
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write("{}\n")
     return [
         SetLaunchConfiguration("resolved_urdf_path", urdf_path),
         SetLaunchConfiguration("resolved_profile_override", path),
+        SetLaunchConfiguration("resolved_real_overlay", real_overlay),
     ]
 
 
@@ -150,6 +161,9 @@ def generate_launch_description():
             ParameterFile(controller_yaml),
             ParameterFile(LaunchConfiguration("resolved_profile_override")),
             ParameterFile(real_yaml),
+            # 臂型专属实机覆盖最后加载（四轴把 task_mapping 改回 xz_axis2d 并放行
+            # constrained 轨迹；六轴为空文件，不改变任何参数）。
+            ParameterFile(LaunchConfiguration("resolved_real_overlay")),
         ],
         remappings=robot_description_remap,
         on_exit=Shutdown(),

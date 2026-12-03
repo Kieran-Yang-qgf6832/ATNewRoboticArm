@@ -1,0 +1,20 @@
+# 四轴实机差异覆盖配置（在 ros2_controller_real.yaml 之后加载）。
+#
+# 共享的 ros2_controller_real.yaml 保留六轴实机的默认值：
+#   task_mapping: tool_axis_5d、allow_constrained_traj: false、六轴 default_kp/kd。
+# 四轴实机在最后叠加本文件，把下面几项改回四轴 profile 的语义：
+#   - task_mapping：四轴是 xz_axis2d（[x, z, 工具 -x 偏航/俯仰]，让出 y）；
+#   - allow_constrained_traj：实机抓块需要放行 pos_move / box_move / cart_waypoints；
+#   - pos_move_tolerance：与 ros2_controller_vision_4dof.yaml 一致放宽到 5 cm，
+#     俯视抓块下降段在奇异点附近 IK 跳分支，1 mm 收敛会把 joint3 推出限位；
+#   - default_kp/default_kd：共享 real yaml 的六轴数组会覆盖四轴 profile 的增益，
+#     这里恢复 4dof.yaml 的值（固件不接收 kp/kd，控制器仍用它们计算 effort）。
+#
+# 六轴实机不加载本文件，行为与之前完全一致。
+arm_controller:
+  ros__parameters:
+    task_mapping: xz_axis2d
+    allow_constrained_traj: true
+    pos_move_tolerance: 0.05
+    default_kp: [15.0, 20.0, 3.0, 3.0]
+    default_kd: [1.2, 2.0, 0.1, 0.15]

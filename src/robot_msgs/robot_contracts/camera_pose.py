@@ -22,6 +22,10 @@ SIM_CAMERA_XYAXES = (0.371391, 0.928477, 0.0,
 # 占位外参按零偏置处理）。
 OPTICAL_FROM_LINK_QUAT = (-0.5, 0.5, -0.5, 0.5)
 
+# MuJoCo 相机本体帧（X 右、Y 上、Z 后）到 ROS 光学帧（X 右、Y 下、Z 前）只差绕 X 轴
+# 180°。view_sim.launch.py 用第二段静态 TF 做这个转换，实机占位外参也必须显式补上。
+MUJOCO_CAMERA_TO_OPTICAL_QUAT = (1.0, 0.0, 0.0, 0.0)
+
 
 def normalized(vector):
     norm = math.sqrt(sum(value * value for value in vector))
@@ -69,9 +73,10 @@ def quat_from_matrix(matrix):
 
 
 def quat_from_xyaxes(x_axis, y_axis):
-    """MuJoCo xyaxes -> 四元数。
+    """MuJoCo xyaxes -> 相机本体帧四元数（X 右、Y 上、Z 后）。
 
     按 MuJoCo 的方式重新正交化（Z = X × Y，再 Y = Z × X），保证与渲染一致。
+    本函数不转 ROS 光学帧；需要光学帧时再乘 MUJOCO_CAMERA_TO_OPTICAL_QUAT。
     """
     x_axis = normalized(x_axis)
     z_axis = normalized(cross(x_axis, y_axis))
@@ -105,10 +110,11 @@ def sim_camera_link_pose():
     """实机占位外参：返回 (pos, quat)。
 
     base_link -> camera_link 按此值发布后，RealSense 驱动再接上
-    camera_link -> camera_color_optical_frame，光学帧正好落在仿真里相机的位姿上，
+    camera_link -> camera_color_optical_frame，光学帧正好落在仿真里相机的光学位姿上，
     因此两种模式下视觉算法看到的外参完全一致。
     """
-    quat_optical = quat_from_xyaxes(SIM_CAMERA_XYAXES[:3], SIM_CAMERA_XYAXES[3:])
+    quat_mujoco = quat_from_xyaxes(SIM_CAMERA_XYAXES[:3], SIM_CAMERA_XYAXES[3:])
+    quat_optical = quat_multiply(quat_mujoco, MUJOCO_CAMERA_TO_OPTICAL_QUAT)
     # T_base_link = T_base_optical * inv(T_link_optical)；平移取零偏置，故位置直接沿用。
     quat_link = quat_multiply(quat_optical, quat_inverse(OPTICAL_FROM_LINK_QUAT))
     return SIM_CAMERA_POS, tuple(canonical(quat_link))

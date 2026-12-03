@@ -127,9 +127,12 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
                     static_cast<int>(state), msg.position.size());
                 return;
             }
+            // 首点 rebase（ADR 1007）：用锁存的保持命令而不是实测关节角。实测与命令
+            // 之间的跟踪误差若被当作轨迹起点，会在第一个控制周期被 IK 吃掉，等效起步
+            // 速度脉冲；hold_position_ 与当前下发命令连续，第一周期没有跳变。
             Eigen::VectorXd seed = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(joint_count_));
-            for (std::size_t i = 0; i < joint_count_ && i < factory->state_.size(); ++i) {
-                seed(static_cast<Eigen::Index>(i)) = factory->state_[i].position;
+            for (std::size_t i = 0; i < joint_count_ && i < hold_position_.size(); ++i) {
+                seed(static_cast<Eigen::Index>(i)) = hold_position_[i];
             }
             Eigen::VectorXd task_point = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(task_dof_));
             std::string why;
@@ -309,28 +312,46 @@ void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& 
     }
 
     std::vector<Eigen::VectorXd> joint_waypoints(user_count, Eigen::VectorXd::Zero(odo));
+    // 首点 rebase（ADR 1007）：逆解种子也从锁存的保持命令出发，与 nodes[0] 一致。
     Eigen::VectorXd seed(odo);
     for (Eigen::Index i = 0; i < odo; ++i) {
-        seed(i) = factory->state_[static_cast<std::size_t>(i)].position;
+        seed(i) = hold_position_[static_cast<std::size_t>(i)];
     }
 
+    Eigen::VectorXd pose   = Eigen::VectorXd::Zero(6);
     Eigen::VectorXd target = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(task_dof_));
     Eigen::VectorXd rotation(3);
     try {
         for (std::size_t i = 0; i < user_count; ++i) {
             const auto& values = msg.waypoints[i].pos;
-            target(0)          = values[0];
-            target(1)          = values[1];
-            target(2)          = values[2];
+            pose(0)            = values[0];
+            pose(1)            = values[1];
+            pose(2)            = values[2];
             if (!quaternion_to_rotation_vector(values[3], values[4], values[5], values[6], &rotation)) {
                 waypoint_plan_failed_ = true;
                 RCLCPP_ERROR(logger, "Cartesian waypoint trajectory: waypoint %zu has an invalid quaternion; rejected", i + 1);
                 publish_duration(0.0);
                 return;
             }
-            target(3) = rotation(0);
-            target(4) = rotation(1);
-            target(5) = rotation(2);
+            pose(3) = rotation(0);
+            pose(4) = rotation(1);
+            pose(5) = rotation(2);
+            if (static_cast<std::size_t>(task_dof_) < 6) {
+                // 四轴任务空间不控姿态：保持当前末端姿态（工具 -x 指向），路点里的
+                // 四元数只作为 6 维消息契约的占位，不参与目标生成。
+                const Eigen::AngleAxisd current_rotation(factory->model_->forward_kinematics(seed).linear());
+                pose.segment<3>(3) = current_rotation.angle() * current_rotation.axis();
+            }
+            // 按当前任务映射投影：6dof 原样拷贝 6 维，4dof 取 [x,z] + 工具 -x 指向，
+            // 不能直接把 6 维旋转向量写进 4 维 target（会越界）。
+            if (!factory->task_map_->target_from_pose(seed, pose, &target)) {
+                waypoint_plan_failed_ = true;
+                RCLCPP_ERROR(
+                    logger, "Cartesian waypoint trajectory: waypoint %zu cannot be projected into the task space; rejected",
+                    i + 1);
+                publish_duration(0.0);
+                return;
+            }
 
             Eigen::VectorXd solution = seed;
             if (!factory->arm_solve_->inverse_kinematic(target, &solution) || solution.size() != odo || !solution.allFinite()) {
@@ -360,9 +381,15 @@ void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& 
             joint_waypoints[i] = solution;
             seed               = solution;
             // 逐点打印逆解，便于排查「路点不一致/分支跳变」导致的规划过冲（O16 的调试入口）。
+            std::ostringstream solution_text;
+            for (Eigen::Index j = 0; j < solution.size(); ++j) {
+                if (j > 0) {
+                    solution_text << ", ";
+                }
+                solution_text << solution(j);
+            }
             RCLCPP_INFO(
-                logger, "Cartesian waypoint %zu/%zu IK: [%.6f, %.6f, %.6f, %.6f, %.6f, %.6f]", i + 1, user_count, solution(0),
-                solution(1), solution(2), solution(3), solution(4), solution(5));
+                logger, "Cartesian waypoint %zu/%zu IK: [%s]", i + 1, user_count, solution_text.str().c_str());
         }
     } catch (const std::exception& error) {
         waypoint_plan_failed_ = true;
@@ -371,10 +398,11 @@ void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& 
         return;
     }
 
-    // 首节点自动补当前实测关节角，保证轨迹从当前位置起步。
+    // 首节点自动补锁存的保持命令（ADR 1007）：与当前下发命令连续，避免
+    // 「保持命令 → 实测起点」的起步跳变。
     std::vector<Eigen::VectorXd> nodes(user_count + 1, Eigen::VectorXd::Zero(odo));
     for (Eigen::Index i = 0; i < odo; ++i) {
-        nodes[0](i) = factory->state_[static_cast<std::size_t>(i)].position;
+        nodes[0](i) = hold_position_[static_cast<std::size_t>(i)];
     }
     for (std::size_t i = 0; i < user_count; ++i) {
         nodes[i + 1] = joint_waypoints[i];
