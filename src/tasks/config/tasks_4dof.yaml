@@ -123,6 +123,7 @@ position_move:
 #   侧视相机看不到顶面，目标由可见侧面 + 箱体模型反算，见 docs/execute/03-视觉链路.md。
 # target_timeout：等待 valid 目标的最长时间（秒）。
 # max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）；防止视觉节点卡住时用旧目标。
+# offset（可选，3 维，基座系）：在视觉驻点上叠加的附加位移；box_move_demo 用它把抓取目标再下降 5 cm。
 box_move:
   frame: target_face
   tool_offset: 0.1165
@@ -355,7 +356,7 @@ sequences:
   # 箱体中心 (-0.5,0,0.175) 且改成动态 body）以及 launch 参数 target_face_mode:=top
   # （顶面不可见，由两个可见侧面 + 箱体模型反算）。
   # joint_move 到 above_box＝顶面驻点上方 15 cm（工具 -X pitch=-88°/yaw=8°），
-  # box_move 带 -X 指向下降 15 cm 到驻点；
+  # box_move 带 -X 指向下降 15 cm 到驻点，再按 offset 在基座系额外下降 5 cm；
   # suck 触发 SuctionPlugin 接合 weld，等 0.5 s 让物理线程锁定；
   # cart_move 把箱子搬到 (-0.2, 0.01, 0.425)（相对驻点偏移 [0.3, 0.01, 0.005]）；
   # joint4 跟踪偏差会让落点偏 x，release 后等 0.2 s 脱离，验收看箱子最终位置。
@@ -367,7 +368,7 @@ sequences:
       - {type: reset}
       - {type: joint_move, to: above_box_way, duration: 4.0}
       - {type: joint_move, to: above_box, duration: 4.0}
-      - {type: box_move, duration: 4.0, tolerance: 0.06}
+      - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, -0.05]}
       - {type: tool, action: suck}
       - {type: wait, duration: 0.5}
       - {type: joint_move, to: above_box_end, duration: 4.0}

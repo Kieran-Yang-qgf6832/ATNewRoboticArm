@@ -34,7 +34,7 @@ struct Step {
     /// joint_waypoints / cart_waypoints：多路点轨迹。
     /// 关节空间每点为关节数维；笛卡尔空间每点为 [x, y, z, qx, qy, qz, qw]。
     std::vector<std::vector<double>> waypoints;
-    std::vector<double> offset;      ///< cart_move / admittance_move：相对末端位移（3 维）
+    std::vector<double> offset;      ///< cart_move / admittance_move：相对末端位移；box_move：视觉驻点附加偏移（均 3 维，基座系）
     std::vector<double> position;    ///< pos_move：基座系绝对目标 [x, y, z]（由 to 解析或直接给出）
     std::vector<double> orientation; ///< pos_move：目标姿态四元数 [x, y, z, w]（基座系；只约束 link6 z 轴）
     std::string action;              ///< tool：语义名（如 suck / release）

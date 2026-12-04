@@ -1029,9 +1029,19 @@ bool TaskExecutor::validate_step(Step* step, std::string* error) const {
     }
 
     if (step->type == "box_move") {
-        if (uses_to || uses_target || uses_offset || uses_action || uses_orientation || !step->position.empty()
+        if (uses_to || uses_target || uses_action || uses_orientation || !step->position.empty()
             || step->max_drift_deg > 0.0 || uses_ui || uses_waypoints) {
-            return fail("box_move accepts only 'duration' / 'tolerance' / 'frame' / 'tool_offset'");
+            return fail("box_move accepts only 'duration' / 'tolerance' / 'frame' / 'tool_offset' / 'offset'");
+        }
+        if (uses_offset) {
+            if (step->offset.size() != 3) {
+                return fail("box_move needs a 3-element 'offset', got " + std::to_string(step->offset.size()));
+            }
+            for (const double value : step->offset) {
+                if (!std::isfinite(value)) {
+                    return fail("box_move offset contains a non-finite value");
+                }
+            }
         }
         if (step->frame.empty()) {
             step->frame = box_frame_;
@@ -2197,6 +2207,11 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
         face_pose[1] + tool_offset * normal_base.y(),
         face_pose[2] + tool_offset * normal_base.z(),
     };
+    if (!step.offset.empty()) {
+        resolved.position[0] += step.offset[0];
+        resolved.position[1] += step.offset[1];
+        resolved.position[2] += step.offset[2];
+    }
     if (box_move_tool_axis_) {
         if (tool_axis_minus_x_) {
             // xz_axis2d 的工具轴是 link4 -X，面帧 +Z = -normal（指向箱内）。
@@ -2228,9 +2243,10 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
     RCLCPP_INFO(
         node_->get_logger(),
         "box_move: frame '%s', target age %.3f s, face [%.3f %.3f %.3f], face normal(base_link) [%.3f %.3f %.3f], "
-        "tool_offset %.3f m, link6 target [%.3f %.3f %.3f]",
+        "tool_offset %.3f m, target offset [%.3f %.3f %.3f], link6 target [%.3f %.3f %.3f]",
         frame.c_str(), target_age, face_pose[0], face_pose[1], face_pose[2], normal_base.x(), normal_base.y(), normal_base.z(),
-        tool_offset, resolved.position[0], resolved.position[1], resolved.position[2]);
+        tool_offset, step.offset.empty() ? 0.0 : step.offset[0], step.offset.empty() ? 0.0 : step.offset[1],
+        step.offset.empty() ? 0.0 : step.offset[2], resolved.position[0], resolved.position[1], resolved.position[2]);
 
     // 可达性只有一档：step.tolerance（默认 5 cm）同时是控制器的位置通过容差和
     // 任务层验收。控制器按 1 mm 收敛，追不上时停在最近可达位姿；超过 5 cm 或
