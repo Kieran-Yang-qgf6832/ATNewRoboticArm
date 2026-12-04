@@ -40,6 +40,26 @@ def test_int_accepted_for_float_field():
     assert config.validate('square_size_mm', 350) == 350.0
 
 
+def test_dual_color_defaults_keep_legacy_red_pipeline():
+    cfg, problems = config.config_from_values({})
+    assert problems == []
+    assert cfg.dual_color is False
+    assert cfg.secondary_h_low == 95
+    assert cfg.secondary_h_high == 135
+    assert cfg.dual_color_min_ratio == 0.15
+
+
+def test_dual_color_fields_validate_type_and_range():
+    with pytest.raises(config.ParameterError):
+        config.validate('dual_color', 1)
+    with pytest.raises(config.ParameterError):
+        config.validate('secondary_h_low', 180)
+    with pytest.raises(config.ParameterError):
+        config.validate('dual_color_min_ratio', 0.5)
+    assert config.validate('dual_color_min_ratio', 0.2) == 0.2
+    assert config.validate('dual_color', True) is True
+
+
 def test_unknown_parameter_is_rejected():
     with pytest.raises(config.ParameterError):
         config.validate('color_topic', 'x')

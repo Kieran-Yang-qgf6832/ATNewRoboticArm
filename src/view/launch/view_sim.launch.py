@@ -14,6 +14,12 @@
     # 终端 3：数值验收（退出码 0 = 通过）
     ros2 run view check_sim_vision
 
+红蓝双拼 20cm 天块（场景与检测参数一起切换）：
+
+    ros2 launch view view_sim.launch.py \
+        scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model_4dof/scene_vision_skyblock.xml \
+        target_kind:=sky_block target_face_mode:=top
+
 相机安装位姿在整个工程里只有 scene_vision.xml 一个来源：本 launch 启动时直接解析
 该文件的 <camera> 元素（pos + xyaxes/quat），再发布 base_link -> vision_camera_link，
 因此渲染用的位姿和算法用的 TF 是同一串数字，不会漂移。
@@ -84,6 +90,31 @@ def _launch_setup(context, arm_model_share):
     scene_path = LaunchConfiguration('scene_path').perform(context)
     position, rotation = _camera_pose(scene_path, CAMERA_NAME)
 
+    # target_kind 只在这里翻译成一组检测参数：默认 35cm 红箱保持原样，
+    # sky_block 则套用 20cm 红蓝双拼的分割/尺寸/分面参数。
+    target_kind = LaunchConfiguration('target_kind').perform(context).strip().lower()
+    sky_params: dict[str, object] = {}
+    if target_kind == 'sky_block':
+        sky_params = {
+            'dual_color': True,
+            'secondary_h_low': 95,
+            'secondary_h_high': 135,
+            'secondary_s_low': 180,
+            'secondary_s_high': 255,
+            'secondary_v_low': 30,
+            'secondary_v_high': 255,
+            'dual_color_min_ratio': 0.15,
+            'square_size_mm': 200.0,
+            'box_size_x_mm': 200.0,
+            'box_size_y_mm': 200.0,
+            'box_size_z_mm': 200.0,
+            'min_area': 120,
+            'plane_min_points': 200,
+        }
+    elif target_kind != 'red_cube':
+        raise RuntimeError('target_kind 只支持 red_cube / sky_block（收到 %r）'
+                           % target_kind)
+
     # 第一段：MuJoCo 相机位姿，从场景文件原样搬运
     mount_tf = Node(
         package='tf2_ros',
@@ -142,6 +173,7 @@ def _launch_setup(context, arm_model_share):
             # 世界「上」的来源：本 launch 已经把 base_link -> 相机 的静态 TF
             # 发出来了，检测节点据此把世界 +Z 变到相机系（顶面模式用）
             'world_frame': BASE_FRAME,
+            **sky_params,
         }],
     )
 
@@ -167,9 +199,17 @@ def generate_launch_description():
             'top=不管顶面可不可见，一律发布箱体顶面（4dof 抓块用 top）'
         ))
 
+    target_kind_arg = DeclareLaunchArgument(
+        'target_kind', default_value='red_cube',
+        description=(
+            '目标类型：red_cube=默认 35cm 红色立方体；'
+            'sky_block=20cm 红蓝双拼天块（自动设置双色分割与 200mm 尺寸）'
+        ))
+
     return LaunchDescription([
         scene_path_arg,
         display_arg,
         target_face_mode_arg,
+        target_kind_arg,
         OpaqueFunction(function=_launch_setup, args=[arm_model_share]),
     ])

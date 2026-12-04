@@ -19,6 +19,11 @@
 X 朝板右、Y 朝板上、Z 垂直板面向外；重投影误差直接标在框上，板子不是正方形或
 角点顺序错了，这个值会立刻变大。
 
+红蓝双拼 20cm 天块：dual_color:=true 后主色（默认红）与次色（默认蓝）联合分割，
+且最大连通域里两色像素占比都要达到 dual_color_min_ratio（默认 0.15）才发布目标；
+同时把 square_size_mm / box_size_*_mm 设为 200，视觉链路其余部分（分面、顶面反算、
+TargetFace/TF）与红色立方体完全共用。
+
 窗口左边是叠加了四边形与位姿坐标轴的原图，右边是二值 mask，按 q 退出。
 
 目标发布与预览是否开启无关（无头运行也照常发布）：
@@ -81,6 +86,7 @@ ISSUE_TEXT = {
     vision.NO_INTRINSICS: '还没收到相机内参，PnP 暂停',
     vision.INTRINSICS_SIZE: '内参分辨率与彩色图不一致，PnP 暂停',
     vision.PNP_FAILED: 'PnP 解算失败，该目标的位姿留空',
+    vision.NO_DUAL_COLOR: '主目标没有同时出现主色与次色，红蓝天块目标暂停',
 }
 
 

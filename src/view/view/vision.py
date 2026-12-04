@@ -29,6 +29,7 @@ DEPTH_SHAPE = 'depth-shape'
 NO_INTRINSICS = 'no-intrinsics'
 INTRINSICS_SIZE = 'intrinsics-size'
 PNP_FAILED = 'pnp-failed'
+NO_DUAL_COLOR = 'no-dual-color'
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,52 @@ def clean_mask(mask: np.ndarray, kernel_size: int) -> np.ndarray:
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     return cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+
+
+def palette_mask(bgr: np.ndarray, config: DetectorConfig,
+                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """按配置生成 (合并 mask, 主色 mask, 次色 mask)。
+
+    双拼关闭时次色为 None，合并 mask 就是原来的主色 mask；双拼开启时红蓝两色
+    各自阈值、各自形态学清理后按位或。后续四边形/分面/PnP 都吃合并 mask，
+    所以「红面 + 蓝面」会被当成一个完整目标（分界线两侧在图像里相连）。
+    """
+    primary = clean_mask(
+        hsv_mask(bgr, config.h_low, config.h_high, config.s_low, config.s_high,
+                 config.v_low, config.v_high),
+        config.morph_kernel)
+    if not config.dual_color:
+        return primary, primary, None
+    secondary = clean_mask(
+        hsv_mask(bgr, config.secondary_h_low, config.secondary_h_high,
+                 config.secondary_s_low, config.secondary_s_high,
+                 config.secondary_v_low, config.secondary_v_high),
+        config.morph_kernel)
+    return cv2.bitwise_or(primary, secondary), primary, secondary
+
+
+def dual_color_ratios(component: np.ndarray, primary: np.ndarray,
+                      secondary: np.ndarray | None) -> tuple[float, float]:
+    """主目标连通域里主色/次色的像素占比。"""
+    total = cv2.countNonZero(component)
+    if total == 0 or secondary is None:
+        return 0.0, 0.0
+    primary_count = cv2.countNonZero(cv2.bitwise_and(component, primary))
+    secondary_count = cv2.countNonZero(cv2.bitwise_and(component, secondary))
+    return primary_count / total, secondary_count / total
+
+
+def is_dual_color(mask: np.ndarray, primary: np.ndarray,
+                  secondary: np.ndarray | None, min_ratio: float) -> bool:
+    """最大连通域里两种颜色都达到最小占比才算红蓝双拼天块。
+
+    只在最大连通域上统计：画面里另一块独立的纯红/纯蓝物体不会把当前目标
+    「凑」成双色。占比下限同时挡住纯色块上的小面积反光或贴纸。
+    """
+    if secondary is None:
+        return False
+    first, second = dual_color_ratios(largest_component(mask), primary, secondary)
+    return first >= min_ratio and second >= min_ratio
 
 
 def order_clockwise(points: np.ndarray) -> np.ndarray:
@@ -342,13 +389,17 @@ def detect(color: Frame, depth: Frame | None, camera: CameraModel | None,
            max_depth_age: float = DEFAULT_DEPTH_MAX_AGE) -> Detection:
     """一帧的完整流程：分割 -> 拟合 -> 测距 -> PnP，并汇总降级原因。"""
     image = color.image
-    mask = clean_mask(
-        hsv_mask(image, config.h_low, config.h_high, config.s_low, config.s_high,
-                 config.v_low, config.v_high),
-        config.morph_kernel)
-    quads = detect_quads(mask, config.min_area)
+    mask, primary, secondary = palette_mask(image, config)
 
     issues: list[str] = []
+    if config.dual_color and not is_dual_color(
+            mask, primary, secondary, config.dual_color_min_ratio):
+        # 双拼天块必须同时看到主色和次色；纯色块（例如原来的 35cm 红箱）
+        # 即便被联合 mask 框住也不能当天块发布，避免下游抓错目标。
+        issues.append(NO_DUAL_COLOR)
+        return Detection(mask, [], [], [], tuple(issues), (), None, 'single')
+
+    quads = detect_quads(mask, config.min_area)
     paired, depth_issue = usable_depth(color, depth, max_depth_age)
     if depth_issue is not None:
         issues.append(depth_issue)

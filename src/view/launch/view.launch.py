@@ -14,6 +14,12 @@
 
     ros2 param set /red_quad_detector h_low 165
 
+红蓝双拼 20cm 天块（主色红 + 次色蓝，两色都要可见）：
+
+    ros2 launch view view.launch.py dual_color:=true \
+        square_size_mm:=200 box_size_x_mm:=200 box_size_y_mm:=200 box_size_z_mm:=200 \
+        min_area:=120 plane_min_points:=200
+
 关掉深度分面（只做单面 PnP）：
 
     ros2 launch view view.launch.py face_split:=false
@@ -126,9 +132,21 @@ def generate_launch_description():
         's_high': ('255', 'S 上限（0~255）', int),
         'v_low': ('70', 'V 下限（0~255）', int),
         'v_high': ('255', 'V 上限（0~255）', int),
+        'dual_color': ('false', '是否识别红蓝双拼天块（两色都要可见）', bool),
+        'secondary_h_low': ('95', '次色 H 下限（蓝色默认 95）', int),
+        'secondary_h_high': ('135', '次色 H 上限（蓝色默认 135）', int),
+        'secondary_s_low': ('180', '次色 S 下限（0~255）；调高可排除蓝灰背景', int),
+        'secondary_s_high': ('255', '次色 S 上限（0~255）', int),
+        'secondary_v_low': ('30', '次色 V 下限（0~255）', int),
+        'secondary_v_high': ('255', '次色 V 上限（0~255）', int),
+        'dual_color_min_ratio': ('0.15', '双拼目标中每种颜色的最小像素占比', float),
         'min_area': ('300', '轮廓最小面积（像素），滤掉噪点', int),
         'morph_kernel': ('5', '形态学核尺寸，0 表示不做开闭运算', int),
         'square_size_mm': ('350.0', '色块边长（毫米），PnP 的目标尺寸', float),
+        'plane_min_points': ('600', '单个平面最少内点数', int),
+        'box_size_x_mm': ('0.0', '箱体沿共用棱的边长（毫米），0 表示按测量', float),
+        'box_size_y_mm': ('0.0', '箱体沿面 1 法线的边长（毫米），0 表示按测量', float),
+        'box_size_z_mm': ('0.0', '箱体沿面 2 法线的边长（毫米），0 表示按测量', float),
         'publish_rate': ('30.0', '检测与发布频率（Hz）', float),
         'target_switch_frames': ('5', '候选面连续占优多少帧后切换锁定', int),
         'target_angle_margin_deg': ('20.0', '同一物理面的法线夹角容差（度）', float),

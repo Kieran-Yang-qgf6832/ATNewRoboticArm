@@ -16,6 +16,16 @@ def board_image():
     return image
 
 
+def dual_color_image():
+    """把 BOARD 沿 x=300 切开：左红右蓝，两色在同一连通域里相接。"""
+    image = np.zeros((480, 640, 3), np.uint8)
+    left = np.array([[200, 80], [300, 110], [300, 300], [170, 260]], np.int32)
+    right = np.array([[300, 110], [430, 140], [400, 330], [300, 300]], np.int32)
+    cv2.fillPoly(image, [left], (0, 0, 255))
+    cv2.fillPoly(image, [right], (255, 0, 0))
+    return image
+
+
 def corner_set(points):
     return {tuple(int(v) for v in np.round(p)) for p in np.asarray(points)}
 
@@ -39,6 +49,35 @@ def test_hsv_mask_finds_red_and_ignores_blue():
     mask = vision.hsv_mask(image, 170, 10, 100, 255, 70, 255)
     assert mask[200, 300] == 255          # 红板上
     assert mask[30, 30] == 0              # 蓝块上
+
+
+def test_palette_mask_union_only_when_dual_color_enabled():
+    image = dual_color_image()
+    red_only, primary, secondary = vision.palette_mask(image, DetectorConfig())
+    assert secondary is None
+    assert cv2.countNonZero(primary) > 0
+
+    union, primary, secondary = vision.palette_mask(
+        image, DetectorConfig(dual_color=True))
+    assert secondary is not None
+    assert np.array_equal(union, cv2.bitwise_or(primary, secondary))
+    assert cv2.countNonZero(union) > cv2.countNonZero(red_only)
+
+
+def test_detect_dual_color_accepts_red_blue_block():
+    color = vision.Frame(dual_color_image(), 10.0)
+    detection = vision.detect(color, None, None,
+                              DetectorConfig(dual_color=True))
+    assert vision.NO_DUAL_COLOR not in detection.issues
+    assert len(detection.quads) == 1
+
+
+def test_detect_dual_color_rejects_single_color_block():
+    color = vision.Frame(board_image(), 10.0)
+    detection = vision.detect(color, None, None,
+                              DetectorConfig(dual_color=True))
+    assert detection.quads == []
+    assert vision.NO_DUAL_COLOR in detection.issues
 
 
 def test_clean_mask_removes_isolated_pixels():

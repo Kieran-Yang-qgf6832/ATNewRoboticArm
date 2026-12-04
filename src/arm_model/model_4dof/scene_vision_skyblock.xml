@@ -1,0 +1,67 @@
+<mujoco model="robotic_arm_vision_skyblock_scene">
+  <!--
+    4 轴红蓝双拼天块视觉场景：scene_vision.xml 的天块版本。
+
+    与 scene_vision.xml 的差别只有目标尺寸/配色：
+      - 目标改为边长 0.20 m 的双拼立方体（20cm 天块）：
+        下半 35% 蓝色、上半 65% 红色 + 顶面红色，和 aburobocon-block-pick
+        的基准外观一致；两块 geom 在同一个 body 里、分界线两侧相连，
+        主视觉链的红∪蓝 mask 会把它们当成一个完整目标；
+      - 相机降到 (0, -0.2, 0.1)，仍与箱心等高、侧视；顶面不可见，
+        继续靠 target_face_mode=top 由两个可见侧面反算；
+      - body 名保留 red_box：控制器叠加里的 suction_weld 和
+        FreeJointStatePublisherPlugin 都按这个名字找物体，改 box 名会连带改配置。
+
+    检测侧请配 target_kind:=sky_block（view_sim.launch.py / arm_task_vision_sim.launch.py），
+    或直接传 dual_color:=true 且 square_size_mm / box_size_*_mm 都为 200。
+  -->
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <include file="robotic_arm.xml"/>
+
+  <statistic center="0.35 -0.1 0.25" extent="1.4"/>
+
+  <visual>
+    <headlight diffuse="0.2 0.2 0.2" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <rgba haze="0 0 0 0"/>
+    <global offwidth="1920" offheight="1080"/>
+  </visual>
+
+  <default>
+    <geom group="2" rgba="0.5 0.5 0.9 0.35"/>
+  </default>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.35 0.55 0.75" rgb2="0.05 0.08 0.1" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.25 0.3" rgb2="0.12 0.16 0.2"
+      markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+
+  <worldbody>
+    <geom name="ground" type="plane" size="50 50 0.3" pos="0 0 0" material="groundplane" contype="1" conaffinity="1"/>
+    <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
+
+    <!-- 侧视相机：(0,-0.2,0.1)，光轴指向箱心 (-0.5,0,0.1)。
+         X=(0.371391,0.928477,0)、Y=(0,0,1)，Z=X×Y=(0.928477,-0.371391,0)。 -->
+    <camera name="vision_camera" pos="0 -0.2 0.1"
+            xyaxes="0.371391 0.928477 0  0 0 1"
+            fovy="60" resolution="640 480"/>
+
+    <!-- 20cm 红蓝天块：中心 (-0.5, 0, 0.1)，绕 z 45°。
+         下块 z=-0.065±0.035（世界 z=0~0.07）蓝色；
+         上块 z=+0.035±0.065（世界 z=0.07~0.20）红色并构成顶面。 -->
+    <body name="red_box" pos="-0.5 0 0.1" quat="0.92388 0 0 0.382683">
+      <freejoint name="red_box_freejoint"/>
+      <inertial pos="0 0 0" mass="1.0" diaginertia="0.0067 0.0067 0.0067"/>
+      <geom name="sky_box_lower" type="box" size="0.1 0.1 0.035"
+            pos="0 0 -0.065" rgba="0 0 1 1" group="0"/>
+      <geom name="sky_box_upper" type="box" size="0.1 0.1 0.065"
+            pos="0 0 0.035" rgba="1 0 0 1" group="0"/>
+    </body>
+  </worldbody>
+
+  <!-- 吸盘 weld：body1=link4，body2=red_box（沿用原名，见文件头注释）。 -->
+  <equality>
+    <weld name="suction_weld" body1="link4" body2="red_box" active="false" solref="0.005 1"/>
+  </equality>
+</mujoco>

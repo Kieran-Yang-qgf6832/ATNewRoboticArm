@@ -23,6 +23,11 @@ target_face_mode=top 表示检测节点不管顶面可不可见，一律发布�
         controller_overlay:=$(ros2 pkg prefix launch_pack)/share/launch_pack/config/ros2_controller_overlay_none.yaml \
         target_face_mode:=frontal
 
+红蓝双拼 20cm 天块（场景 + 检测 + 20cm 专用抓取序列）：
+    ros2 launch launch_pack arm_task_vision_sim.launch.py \
+        mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model_4dof/scene_vision_skyblock.xml \
+        target_kind:=sky_block task_sequence:=box_move_demo_sky
+
 @note view_sim.launch.py 的 scene_path 直接复用同一个 mujoco_model：渲染场景与
       相机 TF 必须来自同一份 MJCF，否则 target_face 会与实际箱体位置不一致。
 @note 检测节点刻意不用 use_sim_time（见 view_sim.launch.py 与 docs/bugs.md C8）：
@@ -104,6 +109,14 @@ def generate_launch_description():
             "frontal=选最正对相机的可见面（6dof 侧抓用）"
         ),
     )
+    target_kind_arg = DeclareLaunchArgument(
+        "target_kind",
+        default_value="red_cube",
+        description=(
+            "视觉目标类型：red_cube=默认 35cm 红箱；"
+            "sky_block=20cm 红蓝双拼天块（需同时把 mujoco_model 指向天块场景）"
+        ),
+    )
     exit_when_idle_arg = DeclareLaunchArgument(
         "exit_when_idle",
         default_value="false",
@@ -143,6 +156,7 @@ def generate_launch_description():
             "scene_path": LaunchConfiguration("mujoco_model"),
             "display": LaunchConfiguration("vision_display"),
             "target_face_mode": LaunchConfiguration("target_face_mode"),
+            "target_kind": LaunchConfiguration("target_kind"),
         }.items(),
     )
 
@@ -157,6 +171,7 @@ def generate_launch_description():
             controller_overlay_arg,
             vision_display_arg,
             target_face_mode_arg,
+            target_kind_arg,
             exit_when_idle_arg,
             record_bag_arg,
             bag_dir_arg,

@@ -10,8 +10,9 @@ end_effector_frame: link4
 task_mapping: xz_axis2d
 tasks_config: config/tasks_4dof.yaml
 # xz_axis2d 映射下工具轴是 link4 的 -x（MJCF ee_site 位置），不是 +z。
-# box_move 已把面 +Z 重映射到工具 -X，按工具轴硬判；pos_move 的 orientation 也按 -x 算。
-box_move_tool_axis: true
+# pos_move 的 orientation 按 -x 算；但 box_move 不能开工具轴硬判：映射让出 y，
+# 视觉目标轴与可达工具轴有几度固有偏差，开硬判会让红箱/天块序列在最后一步必失败。
+box_move_tool_axis: false
 tool_axis: minus_x
 multi_traj_max_vel: [1.0, 1.0, 1.0, 1.0]
 multi_traj_max_acc: [2.0, 2.0, 2.0, 2.0]

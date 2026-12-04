@@ -58,9 +58,12 @@ tool:
 
 # 任务执行器默认值（四轴）：实机手动启动 task_runner 时无需再传命令行参数；
 # 显式命令行/参数文件仍优先。工具轴是 link4 的 -x（MJCF ee_site 方向）。
+# box_move_tool_axis 必须为 false：xz_axis2d 映射只约束 [x,z,yaw,pitch]、
+# 让出 y，box_move 目标轴与 4dof 可达工具轴存在几度固有偏差；开硬判据会让
+# 35cm 红箱与 20cm 天块都在最后一步以 axis error > 1° 失败（实测 8.14°/5.71°）。
 executor:
   tool_axis: minus_x
-  box_move_tool_axis: true
+  box_move_tool_axis: false
 
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 # 4 自由度模型的目标点（joint1..joint4 关节角，行程见 URDF）：
@@ -88,6 +91,11 @@ points:
   # IK 解让 link4 原点落在 (-0.5, 0.02740, 0.61650)，y 由映射让出，
   # 吸盘尖横向残差约 28 mm，仍在顶面内。
   above_box: [1.318592, 1.806812, -0.005399, 2.023718]
+  # 20cm 红蓝天块：箱心 (-0.5,0,0.1)、顶面 z=0.2、驻点 z=0.3165、
+  # 上方 15cm 即 link4 原点 z=0.4665；同一工具轴 pitch=-88°/yaw=8°。
+  # 用当前 model_4dof/robotic_arm.urdf 对 [x,z,yaw,pitch] 做 IK（y 让出），
+  # FK 校验：p_link4=(-0.5,0.0274,0.4665)，吸盘尖 z=0.3501（比顶面高 15cm）。
+  above_box_sky: [1.183242, 1.289799, -0.004868, 1.642058]
   above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
   above_box_end: [0.523599, 1.047198, 0.0, 0.0]
 
@@ -368,6 +376,22 @@ sequences:
       - {type: reset}
       - {type: joint_move, to: above_box_way, duration: 4.0}
       - {type: joint_move, to: above_box, duration: 4.0}
+      - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, -0.05]}
+      - {type: tool, action: suck}
+      - {type: wait, duration: 0.5}
+      - {type: joint_move, to: above_box_end, duration: 4.0}
+      - {type: tool, action: release}
+      - {type: wait, duration: 0.2}
+      - {type: idel}
+
+  # 20cm 红蓝天块抓块闭环：与 box_move_demo 唯一差别是 above_box 换成
+  # above_box_sky（箱心 z=0.1，顶面 z=0.2）。视觉侧需 target_kind:=sky_block
+  # 且 mujoco_model 指向 model_4dof/scene_vision_skyblock.xml。
+  box_move_demo_sky:
+    steps:
+      - {type: reset}
+      - {type: joint_move, to: above_box_way, duration: 4.0}
+      - {type: joint_move, to: above_box_sky, duration: 4.0}
       - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, -0.05]}
       - {type: tool, action: suck}
       - {type: wait, duration: 0.5}

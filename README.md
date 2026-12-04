@@ -23,7 +23,7 @@
   仿真基线：位置 RMS 0.42 mm、姿态峰值 0.36°。见
   [docs/execute/10-基座运动补偿.md](docs/execute/10-基座运动补偿.md)。
 - **臂型 profile**：`src/launch_pack/config/arms/<arm_type>.yaml` 统一描述模型目录、关节列表、
-  末端 frame、任务映射（六轴 `full_6dof` / 四轴 `xyz_q4`）、增益与任务配置；launch 按
+  末端 frame、任务映射（六轴 `full_6dof` / 四轴 `xz_axis2d`）、增益与任务配置；launch 按
   `arm_type` 自动展开，切换臂型不需要改代码或 launch 文件。四轴细节见
   [02 仿真运行 § 四轴臂型](docs/execute/02-仿真运行.md#四轴臂型arm_type4dof)。
 - **配置驱动任务层**：任务写在 `src/tasks/config/tasks.yaml`（四轴为 `tasks_4dof.yaml`），
@@ -32,7 +32,8 @@
 - **轨迹**：五次 Hermite/Bezier 段插值；多路点用 C³ 七次 Bezier，支持 1..8 个用户路点。
 - **参数辨识**：激励轨迹 + 真实 `qacc` 测量 + FIGAROH 辨识 + 物理投影，参数误差约 0.39%。
 - **视觉链路**：HSV → 四边形 → 深度分面 → PnP / 箱体顶面反算，发布 `TargetFace` 与目标面 TF
-  （`target_face_mode=top` 时无论相机装在哪都发布箱体顶面，见 `docs/execute/03-视觉链路.md`）。
+  （`target_face_mode=top` 时无论相机装在哪都发布箱体顶面）；同时支持 35cm 红色立方体与
+  20cm 红蓝双拼天块（`dual_color:=true`，见 `docs/execute/03-视觉链路.md`）。
 - **实时安全**：500 Hz 热路径不做 ROS 参数读写、不做动态内存分配；不可达目标在下发前拒绝。
 - **实机兼容**：5 自由度（joint6 锁死）、关节标定、real-compat 仿真与断链检查清单。
 
@@ -80,8 +81,13 @@ ros2 launch launch_pack arm_task_sim.launch.py task_sequence:=pos_move_demo
 ros2 launch launch_pack arm_task_sim.launch.py arm_type:=4dof
 ros2 launch launch_pack arm_task_sim.launch.py arm_type:=4dof task_sequence:=reset_then_joint
 
-# 带视觉的抬高场景 + box_move
+# 带视觉的抬高场景 + box_move（默认 35cm 红箱）
 ros2 launch launch_pack arm_task_vision_sim.launch.py
+
+# 20cm 红蓝双拼天块（场景 + 检测 + 专用抓取序列）
+ros2 launch launch_pack arm_task_vision_sim.launch.py \
+    mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model_4dof/scene_vision_skyblock.xml \
+    target_kind:=sky_block task_sequence:=box_move_demo_sky
 
 # 基座运动补偿 / 末端惯性空间保持（mocap 基座 + 动态 TF）
 ros2 launch arm_base_motion inertial_hold_sim.launch.py
