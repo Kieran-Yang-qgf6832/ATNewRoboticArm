@@ -10,3 +10,8 @@
 4. [phase-4-joint-calibration.md](phase-4-joint-calibration.md)
 5. [phase-5-torque-direction.md](phase-5-torque-direction.md)
 6. [phase-6-disconnect-check.md](phase-6-disconnect-check.md)
+
+## 任务层
+
+`arm_real.launch.py` 不启动任务层。手动启动 `task_runner` 的完整命令（六轴/四轴、
+纯运动与视觉前置）见 [manual_run](../05-任务层与序列/manual_run.md)。

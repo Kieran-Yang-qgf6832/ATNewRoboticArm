@@ -2,6 +2,11 @@
 
 > 运行指南：步骤类型按 YAML 字段查，序列按启动命令查。设计原因见 ADR。
 
+## 手动启动
+
+[manual_run](manual_run.md)：先用 `ros2 launch` 起控制/视觉链路，再用 `ros2 run tasks task_runner`
+单独启动任务层；含六轴/四轴、仿真/实机的完整命令与常用序列清单。
+
 ## 步骤类型参数卡（14 类）
 
 [wait](steps/wait.md) · [idel](steps/idel.md) · [reset](steps/reset.md) · [joint_move](steps/joint_move.md) · [joint_waypoints](steps/joint_waypoints.md) · [joint_console](steps/joint_console.md) · [cart_move](steps/cart_move.md) · [cart_waypoints](steps/cart_waypoints.md) · [pos_move](steps/pos_move.md) · [box_move](steps/box_move.md) · [admittance_move](steps/admittance_move.md) · [tool](steps/tool.md) · [teach](steps/teach.md) · [measure](steps/measure.md)
