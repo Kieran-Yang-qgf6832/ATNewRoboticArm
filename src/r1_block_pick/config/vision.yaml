@@ -1,0 +1,112 @@
+# ABURobocon 2027 —— 天块(Earth/Sky Block)视觉识别流程配置
+# 单位统一为米(m)，除非字段名显式标注 _px / _deg
+
+camera:
+  backend: realsense            # realsense | folder
+  width: 640
+  height: 480
+  fps: 30
+  depth_min_m: 0.15             # 有效深度下限（太近视为噪声）
+  depth_max_m: 2.50             # 有效深度上限（超出视为背景）
+  align_to_color: true          # 深度对齐到彩色，建立逐像素对应
+  hole_filling: false           # 空洞填充会抹平边缘，测量时保持关闭
+  data_dir: datasets/sample     # backend=folder 时的数据目录
+
+color:
+  # OpenCV HSV: H∈[0,180], S/V∈[0,255]
+  red:
+    - {h: [0, 9],    s: [85, 255], v: [40, 255]}
+    - {h: [171, 180], s: [85, 255], v: [40, 255]}
+  blue:
+    - {h: [95, 135], s: [85, 255], v: [30, 255]}
+  morph_kernel_px: 5
+  open_iters: 1
+  close_iters: 2
+  min_area_px: 800              # 小于该面积的色斑直接丢弃
+  dual_color_min_ratio: 0.08    # 判定"红蓝双色"时单色像素的最低占比
+
+pointcloud:
+  fly_edge_m: 0.030             # 深度阶跃阈值：剔除边缘混合像素(飞点)
+  # 可选：用空场景深度图做背景差分(应对红/蓝桌面)
+  use_background_depth: false
+  background_depth_path: data/background_depth.npy
+  background_tol_m: 0.040
+  voxel_size_m: 0.0             # >0 时先降采样，用于加速
+  sor_knn: 20                   # 统计离群点剔除
+  sor_std_ratio: 2.0
+
+cluster:
+  eps_m: 0.020                  # 欧式聚类半径：小于该间距的两点视为同一物块
+  min_points: 150
+  max_clusters: 8
+  voxel_m: 0.012                # >0 时先抽稀再聚类加速，测量仍用全分辨率点
+  # 上下叠放检测：两个法向平行、沿法向分离的顶面 → 按高度拆成两层
+  stacked_normal_dot: 0.95      # 两顶面法向一致性下限
+  stacked_gap_m: 0.06           # 层间高度差下限，低于此值视为同一平面
+  max_split_depth: 1
+
+plane:
+  ransac_distance_m: 0.007      # 平面内点距离阈值
+  ransac_iterations: 100        # 迭代次数直接乘在耗时上；眼在手上验收降到 100
+  ransac_sample_cap: 1000       # 大点云只用该数量的点估平面模型，内点仍按全量判定
+  ransac_refine: true           # 用全部内点做一次最小二乘精化，补偿小采样池的模型噪声
+  ransac_seed: 0                # 固定种子：同一帧结果必须可复现，否则叠放场景会时而错层
+  min_inlier_ratio: 0.22        # 一个可见面至少占该物块点数的比例(碎片面较多时可再调高)
+  min_points_abs: 500           # 绝对点数下限；远处小物块检不出时回调到 350
+  max_faces: 5                  # 立方体最多可见 3 个面；叠放时放宽到 5
+  visibility_dot: 0.30          # 法向朝向相机的下限(|n·v|)，0.30 约拒绝 72° 以上掠射面
+  coplanar_normal_dot: 0.92     # 同一物理面被深度噪声切成多层时的法向一致性下限
+  coplanar_offset_m: 0.025      # 沿法向的层间距上限，小于此值视为同一面并合并
+
+measure:
+  edge_percentile: 0.3          # 计算边长时裁掉的头尾分位(%)，抑制边缘飞点
+  edge_bias_px: 1.5             # 边缘系统性内缩的标定补偿(像素)，见 README 标定步骤
+  min_face_area_m2: 0.010       # 小于该面积的可见面不参与测量(碎片面多为几平方厘米)
+  min_fill_ratio: 0.85          # 面内点覆盖矩形面积的下限，低于视为面不完整
+  min_wh_ratio: 0.80            # 矩形两方向边长比下限(正方形应接近1)
+  boundary_main_ratio: 0.25     # 边界检查只看点数占最大面该比例以上的面
+  fuse_main_ratio: 0.25         # 边长融合只用点数占最大面该比例以上的面
+  pixel_edge_sigma_px: 1.5      # 轮廓/掩膜边缘的单边像素不确定度
+  depth_noise_a: 8.0e-4         # sigma_z = a*z^2 + b*z  (RealSense 经验模型)
+  depth_noise_b: 2.0e-3
+
+boundary:
+  image_margin_px: 3            # 距图像边缘小于该值视为画面截断
+  depth_jump_m: 0.035           # 轮廓内深度突变视为遮挡
+  occlusion_ratio_tol: 0.03     # 轮廓内突变像素占比容限
+
+rules:
+  sky_edge_m: 0.20              # Sky Block 20cm 立方体
+  earth_edge_m: 0.35            # Earth Block 红/蓝 35cm 立方体
+  tolerance_m: 0.030            # 尺寸容差
+  sigma_multiplier: 2.0         # 判定时使用 edge_est ± k*sigma
+  min_sky_faces: 2              # 顶面 + 至少一个侧面，设为 3 时必须有两个正交侧面
+  min_earth_faces: 2            # 地块同样要求两个完整面；单平面键盘不得判为地块
+  face_orthogonal_dot_max: 0.35 # 两面法向点积绝对值上限，近似立方体直角
+  require_dual_color: true      # true = 必须红蓝双色才判为天块
+  dual_color_bonus: 0.15        # 双色证据带来的置信度加成
+
+robot:
+  # 目标位姿一律留在相机光学系，基座坐标由 TF 链负责。
+  # 这里的外参只用于把世界 +Z 变到相机系（up_cam），不参与坐标变换。
+  T_base_cam: null
+  T_base_cam_path: null         # 也可指向 .npy / .json(4x4)
+  base_frame: base_link
+  up_in_base: [0.0, 0.0, 1.0]   # 基座系的重力反方向
+  # 相机系下的"世界向上"方向（俯视安装约 [0,-0.7,-0.7]）。
+  # 配了外参时会自动由 up_in_base 推出，无需手填；留空且无外参时用"顶面在图像中更靠上"判定。
+  up_cam: null
+
+grasp:
+  sky_face_center_tolerance_m: 0.040 # 侧面反推顶面中心与实测顶面中心的最大偏差
+  tool_type: suction            # gripper(夹立方体两侧) | suction(吸顶面)
+  gripper_max_width_m: 0.42     # 夹爪最大开口：地块 35cm 需要 > 0.37
+  gripper_margin_m: 0.02        # 抓取时开口余量
+  approach_clearance_m: 0.10    # 预抓取点相对顶面的抬升高度
+  min_top_facing: 0.35          # 顶面与相机光轴的余弦下限，低于则不给位姿
+  top_face_min_area_ratio: 0.35 # 顶面面积不小于最大可见面的比例，过滤遮挡边缘残余的碎片面
+  min_confidence: 0.50          # 低于该置信度不下发
+  drop_infeasible: true         # feasible=false(无可用顶面/超夹爪开口)的目标不下发
+  include_unknown: false        # 尺寸未通过规则校验的物块是否也给建议目标
+  priority: [sky, earth]        # 下发顺序
+  yaw_mode: mod90               # mod90(正方形对称) | mod360

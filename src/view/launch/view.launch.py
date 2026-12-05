@@ -48,7 +48,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import (AndSubstitution, LaunchConfiguration,
+                                  PathJoinSubstitution, PythonExpression)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -120,8 +121,17 @@ def generate_launch_description():
                 'top=一律发布箱体顶面（需要 base_link 与相机的 TF，即手眼标定）'
             )),
         DeclareLaunchArgument(
-            'world_frame', default_value=PARAMS['base_frame'],
-            description='顶面模式的「上」参考系；需要它到相机光学系的 TF'),
+            'world_frame', default_value='base_link',
+            description=(
+                '顶面模式的「上」参考系，必须是固定根（base_link/world），'
+                '不能填随臂运动的 link4；需要它到相机光学系的 TF'
+            )),
+        DeclareLaunchArgument(
+            'detector', default_value='red_quad',
+            description=(
+                '检测器二选一：red_quad=现有红色色块检测（默认）；'
+                'r1_block=r1 RGB-D 分面检测（要求相机能看到箱体顶面）'
+            )),
     ]
 
     # 参数名 -> (默认值, 说明, 类型)
@@ -213,14 +223,47 @@ def generate_launch_description():
     for name, (_, _, value_type) in tunables.items():
         parameters[name] = ParameterValue(LaunchConfiguration(name), value_type=value_type)
 
-    detector = Node(
+    detector_kind = LaunchConfiguration('detector')
+    red_quad = Node(
         package='view',
         executable='red_quad_detector',
         name='red_quad_detector',
         output='screen',
         emulate_tty=True,
-        condition=IfCondition(start_detector),
+        condition=IfCondition(AndSubstitution(
+            LaunchConfiguration('start_detector'),
+            PythonExpression(["'", detector_kind, "' == 'red_quad'"]))),
         parameters=[parameters],
     )
 
-    return LaunchDescription(declared_arguments + [camera, camera_tf, detector])
+    r1_block = Node(
+        package='r1_block_pick',
+        executable='block_detector',
+        name='block_detector',
+        output='screen',
+        emulate_tty=True,
+        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
+        condition=IfCondition(AndSubstitution(
+            LaunchConfiguration('start_detector'),
+            PythonExpression(["'", detector_kind, "' == 'r1_block'"]))),
+        parameters=[{
+            'use_sim_time': False,
+            'color_topic': '/camera/camera/color/image_raw',
+            'depth_topic': '/camera/camera/aligned_depth_to_color/image_raw',
+            'info_topic': '/camera/camera/color/camera_info',
+            'image_qos': 'sensor',
+            'world_frame': LaunchConfiguration('world_frame'),
+            'child_frame_id': LaunchConfiguration('child_frame_id'),
+            'target_topic': LaunchConfiguration('target_topic'),
+            'parent_frame_fallback': LaunchConfiguration('parent_frame_fallback'),
+            'camera_axis': LaunchConfiguration('camera_axis'),
+            'publish_target': ParameterValue(
+                LaunchConfiguration('publish_target'), value_type=bool),
+            'publish_pose_array': False,
+            'stamp_from_image': False,
+            'publish_preview': True,
+            'rectified_input': False,
+        }],
+    )
+
+    return LaunchDescription(declared_arguments + [camera, camera_tf, red_quad, r1_block])

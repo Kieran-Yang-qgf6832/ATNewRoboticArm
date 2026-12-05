@@ -14,6 +14,9 @@
 | `tool_offset` | number ≥ 0 | 否 | 顶层配置 | 四轴 0.1165 |
 | `offset` | number[3] | 否 | 空 | 基座系附加位移 |
 
+全局参数 `box_move.max_age` 当前为 1.5 s：r1 RGB-D 分面单帧约 1~2 s，目标 stamp
+会比仿真时间旧约 1 s；若换回 30 Hz 的 `red_quad`，应收回到 0.5 s。
+
 ## 示例
 
 ```yaml

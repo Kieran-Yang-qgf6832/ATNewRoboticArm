@@ -117,6 +117,14 @@ def generate_launch_description():
             "sky_block=20cm 红蓝双拼天块（需同时把 mujoco_model 指向天块场景）"
         ),
     )
+    detector_arg = DeclareLaunchArgument(
+        "detector",
+        default_value="red_quad",
+        description=(
+            "检测器二选一：red_quad=现有红色色块（默认）；"
+            "r1_block=r1 RGB-D 分面（要求相机能看到顶面，如眼在手上场景）"
+        ),
+    )
     exit_when_idle_arg = DeclareLaunchArgument(
         "exit_when_idle",
         default_value="false",
@@ -157,6 +165,7 @@ def generate_launch_description():
             "display": LaunchConfiguration("vision_display"),
             "target_face_mode": LaunchConfiguration("target_face_mode"),
             "target_kind": LaunchConfiguration("target_kind"),
+            "detector": LaunchConfiguration("detector"),
         }.items(),
     )
 
@@ -172,6 +181,7 @@ def generate_launch_description():
             vision_display_arg,
             target_face_mode_arg,
             target_kind_arg,
+            detector_arg,
             exit_when_idle_arg,
             record_bag_arg,
             bag_dir_arg,

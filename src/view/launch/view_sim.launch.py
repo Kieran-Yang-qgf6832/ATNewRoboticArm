@@ -44,7 +44,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from robot_contracts.camera_pose import quat_from_xyaxes
 
@@ -60,35 +60,81 @@ INFO_TOPIC = '/vision_camera/camera_info'
 DEPTH_TOPIC = '/vision_camera/depth'
 
 
-def _camera_pose(scene_path, name):
-    """从 MJCF 里读出相机的 (pos, quat)；找不到或用了不支持的朝向写法就报错。"""
-    root = ET.parse(scene_path).getroot()
-    for camera in root.iter('camera'):
-        if camera.get('name') != name:
+def _parse_camera(root, name):
+    """在已展开的 XML 树里找 camera，返回 (pos, quat, 父帧) 或 None。"""
+    def find_parent(node):
+        for child in list(node):
+            if child.tag == 'camera' and child.get('name') == name:
+                return node
+            found = find_parent(child)
+            if found is not None:
+                return found
+        return None
+
+    parent = find_parent(root)
+    if parent is None:
+        return None
+    if parent.tag == 'worldbody':
+        parent_frame = BASE_FRAME
+    else:
+        parent_frame = parent.get('name')
+        if not parent_frame:
+            raise ValueError('camera %s 的父 body 没有 name，无法生成 TF 父帧' % name)
+    camera = next(child for child in parent
+                  if child.tag == 'camera' and child.get('name') == name)
+    pos = [float(value) for value in camera.get('pos', '0 0 0').split()]
+    if len(pos) != 3:
+        raise ValueError('camera %s 的 pos 必须是 3 个数' % name)
+    if camera.get('quat') is not None:
+        quat = [float(value) for value in camera.get('quat').split()]
+    elif camera.get('xyaxes') is not None:
+        values = [float(value) for value in camera.get('xyaxes').split()]
+        if len(values) != 6:
+            raise ValueError('camera %s 的 xyaxes 必须是 6 个数' % name)
+        quat = quat_from_xyaxes(values[:3], values[3:])
+    else:
+        raise ValueError(
+            'camera %s 需要显式写 quat 或 xyaxes；euler/axisangle/zaxis 未被本 launch '
+            '支持，避免静默按单位朝向处理而发布错误的 TF' % name)
+    if len(quat) != 4:
+        raise ValueError('camera %s 的 quat 必须是 4 个数' % name)
+    return pos, quat, parent_frame
+
+
+def _camera_pose(scene_path, name, seen=None):
+    """在 MJCF 及其 include 文件里找相机，返回 (pos, quat, 父帧)。
+
+    MJCF 的 include 是文本展开，MuJoCo 里的相机可能定义在被 include 的
+    机械臂文件中（eye-in-hand 就是这种结构）。这里递归展开，保证渲染与 TF
+    用的是同一份数值。
+    """
+    seen = set() if seen is None else seen
+    path = os.path.abspath(scene_path)
+    if path in seen:
+        raise RuntimeError('MJCF include 出现循环：%s' % path)
+    seen.add(path)
+    root = ET.parse(path).getroot()
+    found = _parse_camera(root, name)
+    if found is not None:
+        return found
+    for include in root.iter('include'):
+        relative = include.get('file')
+        if not relative:
             continue
-        pos = [float(value) for value in camera.get('pos', '0 0 0').split()]
-        if len(pos) != 3:
-            raise ValueError('camera %s 的 pos 必须是 3 个数' % name)
-        if camera.get('quat') is not None:
-            quat = [float(value) for value in camera.get('quat').split()]
-        elif camera.get('xyaxes') is not None:
-            values = [float(value) for value in camera.get('xyaxes').split()]
-            if len(values) != 6:
-                raise ValueError('camera %s 的 xyaxes 必须是 6 个数' % name)
-            quat = quat_from_xyaxes(values[:3], values[3:])
-        else:
-            raise ValueError(
-                'camera %s 需要显式写 quat 或 xyaxes；euler/axisangle/zaxis 未被本 launch '
-                '支持，避免静默按单位朝向处理而发布错误的 TF' % name)
-        if len(quat) != 4:
-            raise ValueError('camera %s 的 quat 必须是 4 个数' % name)
-        return pos, quat
-    raise RuntimeError('在 %s 里找不到 camera name="%s"' % (scene_path, name))
+        child = os.path.join(os.path.dirname(path), relative)
+        if not os.path.isfile(child):
+            continue
+        try:
+            return _camera_pose(child, name, seen)
+        except RuntimeError:
+            continue
+    raise RuntimeError('在 %s 及其 include 里找不到 camera name="%s"'
+                       % (scene_path, name))
 
 
 def _launch_setup(context, arm_model_share):
     scene_path = LaunchConfiguration('scene_path').perform(context)
-    position, rotation = _camera_pose(scene_path, CAMERA_NAME)
+    position, rotation, camera_parent = _camera_pose(scene_path, CAMERA_NAME)
 
     # target_kind 只在这里翻译成一组检测参数：默认 35cm 红箱保持原样，
     # sky_block 则套用 20cm 红蓝双拼的分割/尺寸/分面参数。
@@ -128,7 +174,7 @@ def _launch_setup(context, arm_model_share):
             '--qy', '%.9f' % rotation[1],
             '--qz', '%.9f' % rotation[2],
             '--qw', '%.9f' % rotation[3],
-            '--frame-id', BASE_FRAME,
+            '--frame-id', camera_parent,
             '--child-frame-id', LINK_FRAME,
         ],
         output='screen',
@@ -148,12 +194,15 @@ def _launch_setup(context, arm_model_share):
         output='screen',
     )
 
-    detector = Node(
+    detector_kind = LaunchConfiguration('detector')
+    red_quad = Node(
         package='view',
         executable='red_quad_detector',
         name='red_quad_detector',
         output='screen',
         emulate_tty=True,
+        condition=IfCondition(
+            PythonExpression(["'", detector_kind, "' == 'red_quad'"])),
         parameters=[{
             # 刻意**不**用 use_sim_time：mujoco_ros2_control 以物理频率（500 Hz）
             # 发布 /clock，rclpy 的 TimeSource 订阅它仅这一项就占约一个核（实测
@@ -177,7 +226,38 @@ def _launch_setup(context, arm_model_share):
         }],
     )
 
-    return [mount_tf, optical_tf, detector]
+    # r1 的检测结果直接发布 /target_face 与同名 TF；父帧是图像光学帧，
+    # 世界坐标由 base_link -> link4 -> 光学帧这条 TF 链补上。
+    r1_block = Node(
+        package='r1_block_pick',
+        executable='block_detector',
+        name='block_detector',
+        output='screen',
+        emulate_tty=True,
+        condition=IfCondition(
+            PythonExpression(["'", detector_kind, "' == 'r1_block'"])),
+        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
+        parameters=[{
+            # 图像时间戳就是仿真时间；不要开 use_sim_time 去订阅 500 Hz /clock。
+            'use_sim_time': False,
+            'color_topic': COLOR_TOPIC,
+            'depth_topic': DEPTH_TOPIC,
+            'info_topic': INFO_TOPIC,
+            'image_qos': 'reliable',
+            'world_frame': BASE_FRAME,
+            'child_frame_id': 'target_face',
+            'target_topic': 'target_face',
+            'parent_frame_fallback': OPTICAL_FRAME,
+            'camera_axis': 'optical',
+            'publish_target': True,
+            'publish_pose_array': False,
+            'stamp_from_image': True,
+            'publish_preview': True,
+            'rectified_input': False,
+        }],
+    )
+
+    return [mount_tf, optical_tf, red_quad, r1_block]
 
 
 def generate_launch_description():
@@ -206,10 +286,18 @@ def generate_launch_description():
             'sky_block=20cm 红蓝双拼天块（自动设置双色分割与 200mm 尺寸）'
         ))
 
+    detector_arg = DeclareLaunchArgument(
+        'detector', default_value='red_quad',
+        description=(
+            '检测器二选一：red_quad=现有红色色块检测（默认）；'
+            'r1_block=r1 RGB-D 分面检测（要求场景相机能看到箱体顶面）'
+        ))
+
     return LaunchDescription([
         scene_path_arg,
         display_arg,
         target_face_mode_arg,
         target_kind_arg,
+        detector_arg,
         OpaqueFunction(function=_launch_setup, args=[arm_model_share]),
     ])

@@ -30,12 +30,19 @@ ros2 launch view view_sim.launch.py \
 | `scene_path` | 与仿真同一个 MJCF |
 | `target_kind` | red_cube / sky_block |
 | `target_face_mode` | frontal / top |
+| `detector` | red_quad（默认）/ r1_block |
 | `single_face_max_reprojection_px` | 5.0（0 = 不限制） |
 | `display` | true |
 
+相机可以定义在场景直接写出的 worldbody 里，也可以定义在被 `<include>` 的机械臂
+文件里（眼在手上场景就是后者）。launch 会递归解析 include，并从相机所在的父 body
+决定静态 TF 的父帧：worldbody → `base_link`，link4 body → `link4`。
+
 ## 通过判据
 
-- 发布 base_link→vision_camera_link 与 optical 帧；TF 来自 MJCF。
+- 发布“相机父帧→vision_camera_link→optical”的 TF；数值来自 MJCF。
+- 固定场景父帧是 `base_link`；眼在手上场景是 `link4`，世界坐标由
+  `base_link→link4` 的动态 TF 补上。
 - 单面场景：`mode=single`、`has_box=true`、`position_source=POS_BOX_TOP`。
 
 ## 失败信号

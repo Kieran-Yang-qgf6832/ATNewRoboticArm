@@ -12,9 +12,12 @@ import math
 #   pos="0 -0.2 0.175" xyaxes="0.371391 0.928477 0  0 0 1"
 # MuJoCo 语义：前三个数是相机帧 X 轴（图像右），后三个数是 Y 轴（图像上），
 # Z = X × Y 指向相机背后，光轴沿 -Z。
-SIM_CAMERA_POS = (0.0, -0.2, 0.175)
-SIM_CAMERA_XYAXES = (0.371391, 0.928477, 0.0,
-                     0.0, 0.0, 1.0)
+SIM_CAMERA_POS = (-0.06, 0.06, 0.02)
+SIM_CAMERA_XYAXES = (1.0, 0.0, 0.0,
+                     0.0, 1.0, 0.0)
+
+CAMERA_LINK_YAW_DEG = 90.0
+CAMERA_LINK_PITCH_DEG = 90.0
 
 # ROS 光学帧（X 右、Y 下、Z 沿光轴）相对相机本体的规范旋转，等价于绕 X -90° 再绕 Z -90°。
 # RealSense 驱动发布的 camera_link -> camera_*_optical_frame 就是这个朝向，故可用它把
@@ -117,4 +120,10 @@ def sim_camera_link_pose():
     quat_optical = quat_multiply(quat_mujoco, MUJOCO_CAMERA_TO_OPTICAL_QUAT)
     # T_base_link = T_base_optical * inv(T_link_optical)；平移取零偏置，故位置直接沿用。
     quat_link = quat_multiply(quat_optical, quat_inverse(OPTICAL_FROM_LINK_QUAT))
+    yaw_half = math.radians(CAMERA_LINK_YAW_DEG) / 2.0
+    quat_yaw = (0.0, 0.0, math.sin(yaw_half), math.cos(yaw_half))
+    quat_link = quat_multiply(quat_yaw, quat_link)
+    pitch_half = math.radians(CAMERA_LINK_PITCH_DEG) / 2.0
+    quat_pitch = (0.0, math.sin(pitch_half), 0.0, math.cos(pitch_half))
+    quat_link = quat_multiply(quat_pitch, quat_link)
     return SIM_CAMERA_POS, tuple(canonical(quat_link))

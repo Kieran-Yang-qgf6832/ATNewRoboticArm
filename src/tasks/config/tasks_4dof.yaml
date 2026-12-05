@@ -99,6 +99,13 @@ points:
   above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
   above_box_end: [0.523599, 1.047198, 0.0, 0.0]
 
+  # 眼在手上天块观察位姿（scene_vision_eye_in_hand_skyblock.xml）：
+  # 相机挂在 link4 上、距顶面中心约 0.40 m、俯角约 53°，
+  # 顶面与一个侧面同时进画面，r1 的 min_sky_faces=2 才可能成立。
+  # 由 model_4dof/robotic_arm.urdf 的 FK 解出并校验：
+  # 相机光轴指向 (-0.75, 0, 0.2)，关节均在 URDF 限位内。
+  eih_see_box: [0.632, 0.742, -0.002, 0.719]
+
 # 基座系绝对目标点（pos_move 专用，单位：米）。只存 [x, y, z]，与上面 points 的
 # 4 维关节角不是一回事。2026-12-02 用 pinocchio 从当前 URDF 的 link4 frame 重算：
 #   ready=[0.8,1.2,-1.2,0.8] 时 translation=[-0.317929, 0.014646, 0.604317]
@@ -134,9 +141,12 @@ position_move:
 # offset（可选，3 维，基座系）：在视觉驻点上叠加的附加位移；box_move_demo 用它把抓取目标再下降 5 cm。
 box_move:
   frame: target_face
+  # r1 的 RGB-D 分面单帧约 1~2 s，仿真时间戳比目标发布晚 1 s 左右；
+  # 放宽到 1.5 s 以容纳该检测周期，箱体在等待窗口内静止。
+  max_age: 1.5
   tool_offset: 0.1165
   target_timeout: 5.0
-  max_age: 0.5
+  # max_age 已在上方 box_move 段统一设置为 1.5
 
 # 交互输入的门禁（joint_console 专用）：超限只提示重输，一个运动指令都不下发。
 # 单位是**度**，抄自 arm_model/model_4dof/robotic_arm.urdf 的 <limit>（弧度换成度）：
@@ -398,6 +408,24 @@ sequences:
       - {type: joint_move, to: above_box_end, duration: 4.0}
       - {type: tool, action: release}
       - {type: wait, duration: 0.2}
+      - {type: idel}
+
+  # 眼在手上观察位姿保持：只摆到 eih_see_box 并保持，给 check_sim_vision
+  # 采样用（不做 box_move）。
+  eih_observe:
+    steps:
+      - {type: reset}
+      - {type: joint_move, to: eih_see_box, duration: 4.0}
+      - {type: idel}
+
+  # 眼在手上天块的视觉移动闭环：只验证目标能被任务层消费并移动到驻点，
+  # 不吸附、不搬起。前置场景 scene_vision_eye_in_hand_skyblock.xml，
+  # 检测器用 detector:=r1_block，相机随 link4 运动。
+  box_move_eih_sky:
+    steps:
+      - {type: reset}
+      - {type: joint_move, to: eih_see_box, duration: 4.0}
+      - {type: box_move, duration: 4.0, tolerance: 0.06}
       - {type: idel}
 
   # ── 多路点 C3 轨迹（WaypointTrajCmd）────────────────────────────────────────

@@ -1,0 +1,19 @@
+block_detector:
+  ros__parameters:
+    # 实机 RealSense 默认话题；仿真由 view_sim.launch.py 覆盖成 /vision_camera/*
+    color_topic: /camera/camera/color/image_raw
+    depth_topic: /camera/camera/aligned_depth_to_color/image_raw
+    info_topic: /camera/camera/color/camera_info
+    # 目标位姿留在相机光学系；up 方向从这里到光学的 TF 求。
+    world_frame: base_link
+    child_frame_id: target_face
+    target_topic: target_face
+    parent_frame_fallback: camera_color_optical_frame
+    camera_axis: optical
+    publish_target: true
+    publish_pose_array: false
+    publish_preview: true
+    log_sky_faces: false
+    rectified_input: false
+    image_qos: sensor
+    max_input_age: 0.35
