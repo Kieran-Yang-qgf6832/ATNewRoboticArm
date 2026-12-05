@@ -136,7 +136,12 @@ def palette_mask(bgr: np.ndarray, config: DetectorConfig,
                  config.secondary_s_low, config.secondary_s_high,
                  config.secondary_v_low, config.secondary_v_high),
         config.morph_kernel)
-    return cv2.bitwise_or(primary, secondary), primary, secondary
+    union = cv2.bitwise_or(primary, secondary)
+    # 红蓝分界处的混合像素（正对时实测是 H≈150 的紫色）两套阈值都不收，
+    # 会形成一整行 1 px 空隙，把同一个天块切成两个连通域：双色校验失败、
+    # 四边形只剩红色部分。3x3 闭运算只桥接这条缝，外轮廓基本不变。
+    bridge = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    return cv2.morphologyEx(union, cv2.MORPH_CLOSE, bridge), primary, secondary
 
 
 def dual_color_ratios(component: np.ndarray, primary: np.ndarray,

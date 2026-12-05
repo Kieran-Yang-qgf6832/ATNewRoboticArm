@@ -60,8 +60,24 @@ def test_palette_mask_union_only_when_dual_color_enabled():
     union, primary, secondary = vision.palette_mask(
         image, DetectorConfig(dual_color=True))
     assert secondary is not None
-    assert np.array_equal(union, cv2.bitwise_or(primary, secondary))
+    # 联合 mask 允许对分界缝做 3x3 闭运算，因此不再与按位或逐像素相等；
+    # 语义仍是「主色 ∪ 次色」，且两种颜色都在同一个连通域里。
+    assert cv2.countNonZero(union) >= cv2.countNonZero(cv2.bitwise_or(primary, secondary))
     assert cv2.countNonZero(union) > cv2.countNonZero(red_only)
+    assert vision.is_dual_color(union, primary, secondary, 0.15)
+
+
+def test_dual_color_bridges_one_pixel_seam():
+    """红蓝分界整行差 1 px 时仍要当成一个目标（正对天块的真实失效模式）。"""
+    image = np.zeros((480, 640, 3), np.uint8)
+    cv2.rectangle(image, (200, 100), (300, 380), (0, 0, 255), -1)
+    cv2.rectangle(image, (302, 100), (402, 380), (255, 0, 0), -1)
+    assert cv2.countNonZero(vision.hsv_mask(image, 170, 10, 100, 255, 70, 255)) > 0
+
+    union, primary, secondary = vision.palette_mask(
+        image, DetectorConfig(dual_color=True))
+    assert vision.is_dual_color(union, primary, secondary, 0.15)
+    assert len(vision.detect_quads(union, 300)) == 1
 
 
 def test_detect_dual_color_accepts_red_blue_block():
