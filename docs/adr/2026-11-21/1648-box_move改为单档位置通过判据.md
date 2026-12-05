@@ -61,6 +61,6 @@
 
 - `src/robot_msgs/msg/CartTrajCmd.msg`
 - `src/arm_controller/lib/calculate/kinamic.hpp`（`set_solve_options` 第 5 个参数）
-- [02 仿真运行 § 5 维轨迹的两档角容差](../../execute/02-仿真运行.md#5-维轨迹的两档角容差)
-- [05 任务层与序列](../../execute/05-任务层与序列.md)
+- 两档角容差的 A/B 复核命令见本 ADR 正文。
+- [05 任务层与序列](../../execute/05-任务层与序列/README.md)
 - [变更记录](../../changelog/2026-11-21/1648-box_move单档通过判据与取消回退.md)

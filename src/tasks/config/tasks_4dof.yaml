@@ -128,7 +128,7 @@ position_move:
 #   0.1165 取 MJCF ee_site 到 link4 原点的距离；工具 -X 对准面 +Z 时吸盘尖贴面。
 #   box_move_tool_axis=true 时同时约束工具 -X 指向，验收看位置和轴误差。
 #   配套：检测器需 target_face_mode:=top（view_sim.launch.py 参数）：
-#   侧视相机看不到顶面，目标由可见侧面 + 箱体模型反算，见 docs/execute/03-视觉链路.md。
+#   侧视相机看不到顶面，目标由可见侧面 + 箱体模型反算，见 docs/execute/03-视觉链路/README.md。
 # target_timeout：等待 valid 目标的最长时间（秒）。
 # max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）；防止视觉节点卡住时用旧目标。
 # offset（可选，3 维，基座系）：在视觉驻点上叠加的附加位移；box_move_demo 用它把抓取目标再下降 5 cm。

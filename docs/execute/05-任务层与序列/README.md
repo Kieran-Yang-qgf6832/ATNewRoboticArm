@@ -1,0 +1,11 @@
+# 05 任务层与序列
+
+> 运行指南：步骤类型按 YAML 字段查，序列按启动命令查。设计原因见 ADR。
+
+## 步骤类型参数卡（14 类）
+
+[wait](steps/wait.md) · [idel](steps/idel.md) · [reset](steps/reset.md) · [joint_move](steps/joint_move.md) · [joint_waypoints](steps/joint_waypoints.md) · [joint_console](steps/joint_console.md) · [cart_move](steps/cart_move.md) · [cart_waypoints](steps/cart_waypoints.md) · [pos_move](steps/pos_move.md) · [box_move](steps/box_move.md) · [admittance_move](steps/admittance_move.md) · [tool](steps/tool.md) · [teach](steps/teach.md) · [measure](steps/measure.md)
+
+## 对外序列命令卡
+
+[reset_only](sequences/reset_only.md) · [reset_then_joint](sequences/reset_then_joint.md) · [ready_then_cart](sequences/ready_then_cart.md) · [pick_demo](sequences/pick_demo.md) · [cart_cycle_large](sequences/cart_cycle_large.md) · [pos_move_demo](sequences/pos_move_demo.md) · [pos_move_direct](sequences/pos_move_direct.md) · [pos_axis_demo](sequences/pos_axis_demo.md) · [box_move_demo](sequences/box_move_demo.md) · [box_move_demo_sky](sequences/box_move_demo_sky.md) · [admittance_demo](sequences/admittance_demo.md) · [teach_demo](sequences/teach_demo.md) · [joint_console_only](sequences/joint_console_only.md) · [joint_console_ui](sequences/joint_console_ui.md) · [real_compat_joint](sequences/real_compat_joint.md) · [real_compat_pos](sequences/real_compat_pos.md) · [real_compat_box](sequences/real_compat_box.md) · [waypoints 家族](sequences/waypoints.md) · [edge-cases](sequences/edge-cases.md)

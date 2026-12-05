@@ -25,7 +25,7 @@
 - **臂型 profile**：`src/launch_pack/config/arms/<arm_type>.yaml` 统一描述模型目录、关节列表、
   末端 frame、任务映射（六轴 `full_6dof` / 四轴 `xz_axis2d`）、增益与任务配置；launch 按
   `arm_type` 自动展开，切换臂型不需要改代码或 launch 文件。四轴细节见
-  [02 仿真运行 § 四轴臂型](docs/execute/02-仿真运行.md#四轴臂型arm_type4dof)。
+  [02 仿真运行 § 四轴臂型](docs/execute/02-仿真运行/task_sim.md)。
 - **配置驱动任务层**：任务写在 `src/tasks/config/tasks.yaml`（四轴为 `tasks_4dof.yaml`），
   新增任务不需要改 C++；步骤类型是封闭集合，集中在 `src/tasks/executor/step_types.cpp`。
 - **模型无关的计算分层**：`ArmSolve → IKSolver → ModelBase + TaskMapping`。
@@ -33,7 +33,7 @@
 - **参数辨识**：激励轨迹 + 真实 `qacc` 测量 + FIGAROH 辨识 + 物理投影，参数误差约 0.39%。
 - **视觉链路**：HSV → 四边形 → 深度分面 → PnP / 箱体顶面反算，发布 `TargetFace` 与目标面 TF
   （`target_face_mode=top` 时无论相机装在哪都发布箱体顶面）；同时支持 35cm 红色立方体与
-  20cm 红蓝双拼天块（`dual_color:=true`，见 `docs/execute/03-视觉链路.md`）。
+  20cm 红蓝双拼天块（`dual_color:=true`，见 `docs/execute/03-视觉链路/README.md`）。
 - **实时安全**：500 Hz 热路径不做 ROS 参数读写、不做动态内存分配；不可达目标在下发前拒绝。
 - **实机兼容**：5 自由度（joint6 锁死）、关节标定、real-compat 仿真与断链检查清单。
 
@@ -96,7 +96,7 @@ ros2 run arm_base_motion evaluate_inertial_hold.py --duration 30
 
 ### 实机
 
-> **先读 [实机首次运行与标定](docs/execute/04-实机首次运行与标定.md)**：USB 权限、loopback、
+> **先读 [实机首次运行与标定](docs/execute/04-实机首次运行与标定/README.md)**：USB 权限、loopback、
 > 关节标定、Phase 3.5 real-compat 验收、Phase 6.5 断链验证。未标定前只允许 `idel`。
 
 ```bash
@@ -113,7 +113,7 @@ ros2 launch launch_pack arm_real.launch.py arm_type:=4dof
 
 > 仿真与实机启动控制器时都自动录 rosbag（`/joint_states` + `/arm_controller/joint_command`），
 > 默认落在项目根的 `.ros/ros2bags/`；`record_bag:=false` 关闭。话题清单与回放见
-> [02 仿真运行](docs/execute/02-仿真运行.md#关节命令状态录制rosbag)。
+> [02 仿真运行](docs/execute/02-仿真运行/rosbag.md)。
 
 ### 参数辨识
 
