@@ -238,3 +238,53 @@ def test_thresholds_control_detection():
     color = vision.Frame(board_image(), 10.0)
     no_red = DetectorConfig(h_low=30, h_high=40)
     assert vision.detect(color, None, None, no_red).quads == []
+
+
+# ---------------- 单面到箱体 ----------------
+
+def projected_square_image(size_m, rvec, tvec):
+    """把已知位姿的正方形面投影成彩图，作为单面检测的合成输入。"""
+    points, _ = cv2.projectPoints(vision.square_object_points(size_m), rvec,
+                                  tvec, K, D)
+    quad = np.round(points.reshape(4, 2)).astype(np.int32)
+    image = np.zeros((480, 640, 3), np.uint8)
+    cv2.fillPoly(image, [quad], (0, 0, 255))
+    return image
+
+
+@pytest.mark.parametrize('edge_mm', [350.0, 200.0])
+def test_detect_single_face_infers_box_from_known_edge(edge_mm):
+    camera = vision.CameraModel(K, D, (640, 480))
+    rvec = np.array([0.15, -0.25, 0.05])
+    tvec = np.array([[0.02], [-0.01], [0.9]])
+    image = projected_square_image(edge_mm / 1000.0, rvec, tvec)
+    detection = vision.detect(vision.Frame(image, 10.0), None, camera,
+                              DetectorConfig(square_size_mm=edge_mm))
+
+    assert detection.mode == 'single'
+    assert detection.box is not None
+    assert np.allclose(detection.box.size, edge_mm / 1000.0)
+    pose = detection.poses[0]
+    rotation, _ = cv2.Rodrigues(pose.rvec)
+    normal = rotation[:, 2]
+    if float(normal @ pose.tvec.ravel()) > 0.0:
+        normal = -normal
+    expected = pose.tvec.ravel() - 0.5 * edge_mm / 1000.0 * normal
+    assert np.allclose(detection.box.center, expected, atol=1e-9)
+    axes = np.column_stack([detection.box.x_axis, detection.box.y_axis,
+                            detection.box.z_axis])
+    assert np.isclose(np.linalg.det(axes), 1.0)
+
+
+def test_single_face_box_gate_rejects_non_square_quad():
+    """两个面被 mask 并成一个四边形时重投影误差大，默认 5 px 门禁拒绝。"""
+    camera = vision.CameraModel(K, D, (640, 480))
+    detection = vision.detect(vision.Frame(board_image(), 10.0), None, camera,
+                              DetectorConfig())
+    assert detection.poses[0].error > 5.0
+    assert detection.box is None
+
+    # 0 = 不限制，用于显式关闭门禁
+    open_gate = vision.detect(vision.Frame(board_image(), 10.0), None, camera,
+                              DetectorConfig(single_face_max_reprojection_px=0.0))
+    assert open_gate.box is not None

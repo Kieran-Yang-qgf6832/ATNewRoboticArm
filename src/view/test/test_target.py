@@ -280,18 +280,92 @@ def test_top_face_rejects_box_tilted_beyond_threshold():
         mode='top', up=IMAGE_UP, max_tilt_deg=20.0) is None
 
 
-def test_top_mode_accepts_single_face_only_when_it_faces_up():
-    detection = _single_detection(distance=0.6)
-    # 相机垂直向下：世界「上」在相机系是 -Z，PnP 面法线也是 (0,0,-1)
+# ---------------- 单面到箱体 ----------------
+
+def test_box_from_single_face_uses_known_edge():
+    center = np.array([0.05, -0.02, 0.7])
+    rotation = np.array([[1.0, 0.0, 0.0],
+                         [0.0, -1.0, 0.0],
+                         [0.0, 0.0, -1.0]])
+    box = planes.box_from_single_face(center, rotation, 0.35)
+    # 面法线朝相机，箱心在面后半个边长处
+    assert np.allclose(box.center, center + 0.175 * np.array([0.0, 0.0, 1.0]))
+    assert np.allclose(box.size, 0.35)
+    assert np.allclose(box.z_axis, [0.0, 0.0, -1.0])
+    axes = np.column_stack([box.x_axis, box.y_axis, box.z_axis])
+    assert np.isclose(np.linalg.det(axes), 1.0)
+
+
+def test_box_from_single_face_flips_outward_axis_and_keeps_right_handed():
+    center = np.array([0.05, -0.02, 0.7])
+    rotation = np.eye(3)            # Z 背向相机，应被翻成朝相机
+    box = planes.box_from_single_face(center, rotation, 0.2)
+    assert np.allclose(box.center, center + 0.1 * np.array([0.0, 0.0, 1.0]))
+    assert np.allclose(box.z_axis, [0.0, 0.0, -1.0])
+    axes = np.column_stack([box.x_axis, box.y_axis, box.z_axis])
+    assert np.isclose(np.linalg.det(axes), 1.0)
+
+
+def test_top_mode_uses_single_side_face_box():
+    """只看到一个侧面时，顶面由箱心 + 半边长 × 朝上箱轴反算。"""
+    center = np.array([0.05, -0.02, 0.7])
+    rotation = np.array([[1.0, 0.0, 0.0],
+                         [0.0, -1.0, 0.0],
+                         [0.0, 0.0, -1.0]])
+    box = planes.box_from_single_face(center, rotation, 0.35)
+    detection = _detection(mode='single', box=box)
     sample = target.sample_from_detection(
-        detection, 350.0, mode='top', up=np.array([0.0, 0.0, -1.0]),
-        world_x=WORLD_X)
+        detection, 350.0, mode='top', up=IMAGE_UP, world_x=WORLD_X)
     assert sample is not None
     assert sample.mode == 'single'
-    assert np.allclose(sample.rotation[:, 2], -sample.normal)
-    # 相机水平：同一块面是侧面，箱子沿该面法线的深度无解
+    assert sample.position_source == 'box_top'
+    assert np.allclose(sample.center, box.center + 0.175 * IMAGE_UP)
+    assert np.allclose(sample.normal, IMAGE_UP)
+    assert np.allclose(sample.box_center, box.center)
+    assert np.allclose(sample.box_size, 0.35)
+
+
+def test_top_mode_uses_single_top_face_box():
+    """相机俯视只看到顶面时，顶面就是可见面本身。"""
+    center = np.array([0.05, -0.02, 0.7])
+    rotation = np.array([[1.0, 0.0, 0.0],
+                         [0.0, -1.0, 0.0],
+                         [0.0, 0.0, -1.0]])
+    box = planes.box_from_single_face(center, rotation, 0.35)
+    detection = _detection(mode='single', box=box)
+    up = np.array([0.0, 0.0, -1.0])
+    sample = target.sample_from_detection(
+        detection, 350.0, mode='top', up=up, world_x=WORLD_X)
+    assert sample is not None
+    assert np.allclose(sample.center, center, atol=1e-9)
+    assert np.allclose(sample.normal, up, atol=1e-9)
+    assert sample.position_source == 'box_top'
+
+
+def test_top_mode_without_box_returns_none():
+    """单面门禁拒绝后 Detection.box 为空，top 模式不能再拿面直接发布。"""
     assert target.sample_from_detection(
-        detection, 350.0, mode='top', up=IMAGE_UP, world_x=WORLD_X) is None
+        _single_detection(), 350.0, mode='top', up=IMAGE_UP,
+        world_x=WORLD_X) is None
+
+
+def test_frontal_single_face_carries_box_diagnostics():
+    center = np.array([0.05, -0.02, 0.7])
+    rotation = np.array([[1.0, 0.0, 0.0],
+                         [0.0, -1.0, 0.0],
+                         [0.0, 0.0, -1.0]])
+    box = planes.box_from_single_face(center, rotation, 0.35)
+    detection = _detection(mode='single', quads=[vision.Quad(
+        0, np.zeros((4, 2), np.float32), 1000.0, (320, 240))],
+        distances=[0.6],
+        poses=[vision.SquarePose(np.zeros((3, 1)), np.array([[0.0], [0.0], [0.6]]),
+                                 0.0, 0.6)],
+        box=box)
+    sample = target.sample_from_detection(detection, 350.0)
+    assert sample is not None
+    assert sample.mode == 'single'
+    assert np.allclose(sample.box_center, box.center)
+    assert np.allclose(sample.box_size, box.size)
 
 
 def test_top_mode_without_world_up_returns_none():

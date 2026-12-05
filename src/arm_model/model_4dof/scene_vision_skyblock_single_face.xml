@@ -1,0 +1,66 @@
+<mujoco model="robotic_arm_vision_skyblock_single_face_scene">
+  <!--
+    4 轴红蓝双拼天块的「只看到一个面」场景：scene_vision_skyblock.xml 的变体。
+
+    与 scene_vision_skyblock.xml 的差别只有箱体绕 z 的转角：
+      - 相机仍在 (0,-0.2,0.1)、箱心仍在 (-0.5,0,0.1)；
+      - 箱体 yaw 取 -21.801°，使 +x' 面法线正好指向相机；
+      - 这一整面同时包含下半 35% 蓝色与上半 65% 红色，主视觉链的红∪蓝
+        mask 把它当成一个完整 20cm 方形面，画面里只有这一个面可见。
+
+    用途：验收「单面到箱体」——square_size_mm=200 作已知边长反推箱心，
+    再由 target_face_mode=top 发布顶面。检测侧仍需 target_kind:=sky_block。
+
+    body 名保留 red_box：控制器叠加里的 suction_weld 和
+    FreeJointStatePublisherPlugin 都按这个名字找物体。
+  -->
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <include file="robotic_arm.xml"/>
+
+  <statistic center="0.35 -0.1 0.25" extent="1.4"/>
+
+  <visual>
+    <headlight diffuse="0.2 0.2 0.2" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <rgba haze="0 0 0 0"/>
+    <global offwidth="1920" offheight="1080"/>
+  </visual>
+
+  <default>
+    <geom group="2" rgba="0.5 0.5 0.9 0.35"/>
+  </default>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.35 0.55 0.75" rgb2="0.05 0.08 0.1" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.25 0.3" rgb2="0.12 0.16 0.2"
+      markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+
+  <worldbody>
+    <geom name="ground" type="plane" size="50 50 0.3" pos="0 0 0" material="groundplane" contype="1" conaffinity="1"/>
+    <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
+
+    <!-- 侧视相机：(0,-0.2,0.1)，光轴指向箱心 (-0.5,0,0.1)。
+         X=(0.371391,0.928477,0)、Y=(0,0,1)，Z=X×Y=(0.928477,-0.371391,0)。 -->
+    <camera name="vision_camera" pos="0 -0.2 0.1"
+            xyaxes="0.371391 0.928477 0  0 0 1"
+            fovy="60" resolution="640 480"/>
+
+    <!-- 20cm 红蓝天块：中心 (-0.5,0,0.1)，yaw=-21.801°。
+         下半 35% 蓝（世界 z=0~0.07）、上半 65% 红（z=0.07~0.20），
+         +x' 面正对相机，画面里只有这一整个 20cm 面。 -->
+    <body name="red_box" pos="-0.5 0 0.1" quat="0.981956369 0 0 -0.189107612">
+      <freejoint name="red_box_freejoint"/>
+      <inertial pos="0 0 0" mass="1.0" diaginertia="0.0067 0.0067 0.0067"/>
+      <geom name="sky_box_lower" type="box" size="0.1 0.1 0.035"
+            pos="0 0 -0.065" rgba="0 0 1 1" group="0"/>
+      <geom name="sky_box_upper" type="box" size="0.1 0.1 0.065"
+            pos="0 0 0.035" rgba="1 0 0 1" group="0"/>
+    </body>
+  </worldbody>
+
+  <!-- 吸盘 weld：body1=link4，body2=red_box（与 skyblock 场景一致）。 -->
+  <equality>
+    <weld name="suction_weld" body1="link4" body2="red_box" active="false" solref="0.005 1"/>
+  </equality>
+</mujoco>

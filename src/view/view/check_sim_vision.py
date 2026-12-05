@@ -20,12 +20,20 @@
 位置来源应为 cloud（分面点云），单面 PnP 的 depth/pnp 来源说明分面没跑起来。
 
 顶面模式（检测节点 target_face_mode=top）加 `-p target_kind:=top_face`：此时
-真值是箱体顶面中心（box_center 的 z 加半个边长）与外法线 +Z，并要求
-position_source 是 POS_BOX_TOP、mode 是 dual/triple。4dof 侧视场景的命令：
+真值是箱体顶面中心（box_center 的 z 加半个边长）与外法线 +Z，要求
+position_source 是 POS_BOX_TOP；mode 接受 single/dual/triple——单面场景只看到
+一个面时，箱心由已知边长反推，顶面反算走同一套箱体模型。4dof 双面场景：
 
     ros2 run view check_sim_vision --ros-args \
         -p target_kind:=top_face -p box_center:=[-0.5,0.0,0.175] \
         -p box_yaw_deg:=45.0
+
+单面场景（model_4dof/scene_vision_single_face.xml 等，箱体正对一个面）：
+
+    ros2 run view check_sim_vision --ros-args \
+        -p target_kind:=top_face -p box_center:=[-0.5,0.0,0.175] -p box_size:=0.35
+    ros2 run view check_sim_vision --ros-args \
+        -p target_kind:=top_face -p box_center:=[-0.5,0.0,0.1] -p box_size:=0.2
 """
 
 from __future__ import annotations
@@ -280,7 +288,8 @@ class SimVisionCheck(Node):
         modes = {}
         for sample in self._samples:
             modes[sample['mode']] = modes.get(sample['mode'], 0) + 1
-        split = (modes.get(TargetFace.MODE_DUAL, 0)
+        known = (modes.get(TargetFace.MODE_SINGLE, 0)
+                 + modes.get(TargetFace.MODE_DUAL, 0)
                  + modes.get(TargetFace.MODE_TRIPLE, 0))
         sources = {}
         for sample in self._samples:
@@ -311,7 +320,7 @@ class SimVisionCheck(Node):
         print('=' * 66)
 
         checks = [
-            ('mode 必须是 dual/triple', split == len(self._samples)),
+            ('mode 必须是 single/dual/triple', known == len(self._samples)),
             ('位置来源必须是 box_top', box_top == len(self._samples)),
             ('顶面心误差', center_error <= self._tol_face * 1000.0),
             ('法线夹角', normal_error <= self._tol_normal),

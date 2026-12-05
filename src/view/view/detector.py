@@ -40,8 +40,14 @@ TargetFace/TF）与红色立方体完全共用。
   base_link）的 +Z 变到相机系，因此相机装在哪都成立；查不到 TF 时目标
   一律 valid=false。目标帧 X 取世界 +X 在顶面内的投影，与相机位置无关。
 
-体心只在 TargetFace 里作诊断。下游必须先看 TargetFace.valid 与时间戳新鲜度，
-再决定能不能用于运动。
+只有一个可见面时（深度分面凑不出箱体），用 square_size_mm 作为已知立方体
+边长把该面补成完整箱体：箱心 = 面心 − 半边长 × 朝相机法线。补箱体受
+single_face_max_reprojection_px 门禁（默认 5 px，0 表示不限制），超限说明
+「四边形=一个完整方形面」的假设已不成立，此时 Detection.box 为空、top 模式
+继续判失效。frontal 模式仍发布可见面，只是消息里多出箱体诊断字段。
+
+体心在顶面模式下是位置来源，其余模式只作诊断。下游必须先看
+TargetFace.valid 与时间戳新鲜度，再决定能不能用于运动。
 """
 
 from __future__ import annotations

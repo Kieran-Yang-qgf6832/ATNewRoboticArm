@@ -28,14 +28,16 @@ uint8 POS_PNP=0
 uint8 POS_DEPTH_CORRECTED=1
 uint8 POS_DEPTH_CLOUD=2
 # 顶面模式：位置由可见面 + 箱体模型反算（箱心 + 半边长 × 朝上的箱轴），
-# 不是顶面本身的测量；此时 mode 仍填分面模式，box_center/box_size 一并给出。
+# 不是顶面本身的测量；双面时箱体来自深度分面，单面时由已知边长反推。
+# 此时 mode 仍填 single/dual/triple，box_center/box_size 一并给出。
 uint8 POS_BOX_TOP=3
 uint8 position_source
 # 新候选面连续占优的帧数，0 表示当前锁定稳定
 uint8 hysteresis_count
 string[] issues
 
-# 体心只作诊断，不发布独立 TF
+# 体心：顶面模式的位置来源，其余模式作诊断；单面时由已知边长反推。
+# 不发布独立 TF。
 bool has_box
 geometry_msgs/Point box_center
 geometry_msgs/Vector3 box_size

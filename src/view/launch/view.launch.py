@@ -147,6 +147,8 @@ def generate_launch_description():
         'box_size_x_mm': ('0.0', '箱体沿共用棱的边长（毫米），0 表示按测量', float),
         'box_size_y_mm': ('0.0', '箱体沿面 1 法线的边长（毫米），0 表示按测量', float),
         'box_size_z_mm': ('0.0', '箱体沿面 2 法线的边长（毫米），0 表示按测量', float),
+        'single_face_max_reprojection_px': (
+            '5.0', '单面反推箱体的最大 PnP 重投影误差（像素），0 表示不限制', float),
         'publish_rate': ('30.0', '检测与发布频率（Hz）', float),
         'target_switch_frames': ('5', '候选面连续占优多少帧后切换锁定', int),
         'target_angle_margin_deg': ('20.0', '同一物理面的法线夹角容差（度）', float),

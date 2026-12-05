@@ -292,6 +292,21 @@ def solve_square_pose(points: np.ndarray, camera_matrix: np.ndarray,
     return best
 
 
+def correct_center(tvec: np.ndarray, distance: float | None
+                   ) -> tuple[np.ndarray, str]:
+    """用 quad 中心深度中值校正 PnP 平移，返回 (中心, 位置来源)。
+
+    PnP 把四角当成 square_size_mm 的正方形来解，tvec 的 Z 与假定边长成正比；
+    深度图给的是沿光轴的 Z，所以按 Z 的比例缩放整个 tvec，方向与 X/Y 保持不变。
+    """
+    tvec = np.asarray(tvec, dtype=np.float64).reshape(3)
+    if distance is None or not np.isfinite(distance) or distance <= 0.0:
+        return tvec, 'pnp'
+    if tvec[2] <= 1e-9:
+        return tvec, 'pnp'
+    return tvec * (float(distance) / tvec[2]), 'depth'
+
+
 def usable_depth(color: Frame, depth: Frame | None,
                  max_age: float) -> tuple[Frame | None, str | None]:
     """筛掉不可用于测距的深度帧，返回 (可用帧, 原因)。"""
@@ -432,6 +447,17 @@ def detect(color: Frame, depth: Frame | None, camera: CameraModel | None,
     if config.face_split and paired is not None and pose_issue is None:
         faces, box, mode = split_faces(mask, paired.image, paired.scale,
                                        camera, config)
+
+    # 单面到箱体：没有分面结果时，用已知边长把可见面补成立方体。
+    # 门禁只拦新增的箱体反算，单面面目标仍按原逻辑发布。
+    if box is None and poses and poses[0] is not None:
+        limit = config.single_face_max_reprojection_px
+        if limit <= 0.0 or float(poses[0].error) <= limit:
+            rotation, _ = cv2.Rodrigues(poses[0].rvec)
+            distance = distances[0] if distances else None
+            center, _ = correct_center(poses[0].tvec, distance)
+            box = planes.box_from_single_face(
+                center, rotation, config.square_size_mm / 1000.0)
 
     return Detection(mask, quads, distances, poses,
                      tuple(dict.fromkeys(issues)), faces, box, mode)

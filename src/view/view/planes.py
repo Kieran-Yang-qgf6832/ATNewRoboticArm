@@ -391,6 +391,31 @@ def box_from_faces(face_a: Face, face_b: Face, edge_dir: np.ndarray,
     return Box(center, x, y, z, size)
 
 
+def box_from_single_face(center: np.ndarray, rotation: np.ndarray,
+                         size: float) -> Box:
+    """由单个可见面的 PnP 位姿与已知立方体边长反推箱体。
+
+    rotation 是面坐标系（列 X/Y/Z），Z 垂直面；若 Z 背向相机
+    （Z·center > 0）就翻成朝相机，并翻一根面内轴保持右手系。
+    箱心在可见面后方半个边长处：center - size/2 * Z。
+    面内两轴直接作为箱体的另外两根轴——立方体的面边缘就是箱体棱，
+    这是单面视角下唯一有观测依据的朝向。
+    """
+    center = np.asarray(center, dtype=np.float64).reshape(3)
+    rotation = np.asarray(rotation, dtype=np.float64).reshape(3, 3)
+    x = rotation[:, 0]
+    y = rotation[:, 1]
+    z = rotation[:, 2]
+    if float(z @ center) > 0.0:
+        z = -z
+    # 翻 Z 后 (X, Y, Z) 变成左手系；只翻 X，保留 Y 的「面内向上」语义
+    if float(np.cross(x, y) @ z) < 0.0:
+        x = -x
+    length = float(size)
+    return Box(center - 0.5 * length * z, x, y, z,
+               np.array([length, length, length]))
+
+
 def face_corners(face: Face) -> np.ndarray:
     """面的四个角，顺序为 -x-y、+x-y、+x+y、-x+y。"""
     hx, hy = face.width / 2.0, face.height / 2.0

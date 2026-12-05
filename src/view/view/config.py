@@ -67,6 +67,12 @@ FIELDS: dict[str, FieldSpec] = {
     'box_size_x_mm': FieldSpec(0.0, '箱体沿共用棱的边长，0 表示按测量', float, 0.0),
     'box_size_y_mm': FieldSpec(0.0, '箱体沿面 1 法线的边长，0 表示按测量', float, 0.0),
     'box_size_z_mm': FieldSpec(0.0, '箱体沿面 2 法线的边长，0 表示按测量', float, 0.0),
+    # 单面到箱体：只有一个可见面时，用 square_size_mm 作立方体边长反推箱心。
+    # 方形面的 PnP 重投影通常在 1~3 px；超过门限说明「四边形=一个完整方形面」
+    # 的假设已经不成立（两面并成一个 mask、面被遮挡），此时不生成箱体。
+    'single_face_max_reprojection_px': FieldSpec(
+        5.0, '单面反推箱体允许的最大 PnP 重投影误差（像素），0 表示不限制',
+        float, 0.0, 100.0),
     # 以下为目标面 TF / TargetFace 发布：帧名与话题名是启动时固定的字符串参数，
     # 不进 FIELDS（本表只校验数值与布尔），由节点单独 declare。
     'publish_target': FieldSpec(True, '是否发布目标面 TF 与 TargetFace 消息', bool),
@@ -117,6 +123,7 @@ class DetectorConfig:
     box_size_x_mm: float = 0.0
     box_size_y_mm: float = 0.0
     box_size_z_mm: float = 0.0
+    single_face_max_reprojection_px: float = 5.0
     publish_target: bool = True
     publish_rate: float = 30.0
     target_switch_frames: int = 5
@@ -192,6 +199,9 @@ def describe(config: DetectorConfig) -> str:
                     config.secondary_h_low, config.secondary_h_high,
                     config.dual_color_min_ratio * 100.0))
                 if config.dual_color else '关'))
+            + (' | 单面箱体门禁 %.1f px' % config.single_face_max_reprojection_px
+               if config.single_face_max_reprojection_px > 0.0 else
+               ' | 单面箱体门禁 关')
             + (' | 目标发布 %s（%.0f Hz / 切换 %d 帧 / 失效 %d ms）' % (
                 '开' if config.publish_target else '关',
                 config.publish_rate, config.target_switch_frames,

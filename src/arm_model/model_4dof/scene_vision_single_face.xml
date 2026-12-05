@@ -1,0 +1,66 @@
+<mujoco model="robotic_arm_vision_single_face_scene">
+  <!--
+    4 轴视觉单面场景：scene_vision.xml 的「只看到一个面」版本。
+
+    与 scene_vision.xml 的差别只有箱体绕 z 的转角：
+      - 相机仍在 (0,-0.2,0.175)、箱心仍在 (-0.5,0,0.175)；
+      - 箱体 yaw 取 -21.801°，使 +x' 面法线正好指向相机
+        （箱心->相机方向 (0.928477,-0.371391,0)，与 +x' 面法线重合）；
+      - 因此画面里只有这一整面可见，另一个侧面恰好掠射、投影面积为 0。
+
+    用途：验收「单面到箱体」——检测链在只有一个可见面时，用
+    square_size_mm=350 作已知边长反推箱心，再由 target_face_mode=top
+    发布顶面。两面的双面链路仍以 scene_vision.xml 为准。
+
+    相机安装位姿只在本文件定义一次：view_sim.launch.py 启动时直接解析
+    <camera> 元素（pos + xyaxes）生成 TF，渲染与算法用同一串数字。
+  -->
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <include file="robotic_arm.xml"/>
+
+  <statistic center="0.35 -0.1 0.3" extent="1.4"/>
+
+  <visual>
+    <headlight diffuse="0.2 0.2 0.2" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+    <rgba haze="0 0 0 0"/>
+    <global offwidth="1920" offheight="1080"/>
+  </visual>
+
+  <default>
+    <geom group="2" rgba="0.5 0.5 0.9 0.35"/>
+  </default>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.35 0.55 0.75" rgb2="0.05 0.08 0.1" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.25 0.3" rgb2="0.12 0.16 0.2"
+      markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+
+  <worldbody>
+    <geom name="ground" type="plane" size="50 50 0.3" pos="0 0 0" material="groundplane" contype="1" conaffinity="1"/>
+    <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
+
+    <!-- 侧视相机：位于 (0,-0.2,0.175)，光轴指向箱心 (-0.5,0,0.175)。
+         X=(0.371391,0.928477,0)、Y=(0,0,1)，Z=X×Y=(0.928477,-0.371391,0)，
+         光轴 -Z=(-0.928477,0.371391,0) 指向箱心。 -->
+    <camera name="vision_camera" pos="0 -0.2 0.175"
+            xyaxes="0.371391 0.928477 0  0 0 1"
+            fovy="60" resolution="640 480"/>
+
+    <!-- 35cm 红色立方体：中心 (-0.5,0,0.175)，yaw=-21.801°
+         （quat w=cos(θ/2), z=sin(θ/2)）。+x' 面正对相机，画面里只有这一个面。
+         仍带 freejoint + weld，可直接复用 box_move_demo 抓顶面。 -->
+    <body name="red_box" pos="-0.5 0 0.175" quat="0.981956369 0 0 -0.189107612">
+      <freejoint name="red_box_freejoint"/>
+      <inertial pos="0 0 0" mass="2.0" diaginertia="0.0204 0.0204 0.0204"/>
+      <geom name="red_box" type="box" size="0.175 0.175 0.175"
+            rgba="1 0 0 1" group="0"/>
+    </body>
+  </worldbody>
+
+  <!-- 吸盘 weld：body1=link4，body2=red_box（与 scene_vision.xml 一致）。 -->
+  <equality>
+    <weld name="suction_weld" body1="link4" body2="red_box" active="false" solref="0.005 1"/>
+  </equality>
+</mujoco>
