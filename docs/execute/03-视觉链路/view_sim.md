@@ -1,7 +1,7 @@
 # view_sim
 
 ## 用途
-MuJoCo 相机 TF + 检测节点。
+MuJoCo 相机 TF + `red_quad_detector` / `r1_block_detector`，用 `detector:=` 选择算法。
 
 ## 命令
 

@@ -7,7 +7,7 @@ import pytest
 from robot_msgs.msg import TargetFace
 from std_msgs.msg import Header
 
-from r1_block_pick.target_face import (box_center_cam, invalid_target,
+from view.r1_block.target_face import (box_center_cam, invalid_target,
                                        mode_from_faces,
                                        target_face_from_grasp,
                                        transform_from_target,

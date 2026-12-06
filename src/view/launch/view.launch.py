@@ -37,6 +37,12 @@
 
     ros2 launch view view.launch.py target_face_mode:=top
 
+切换到 r1 RGB-D 分面检测器；camera_only 只出预览、不发布 TargetFace/TF：
+
+    ros2 launch view view.launch.py detector:=r1_block
+    ros2 launch view view.launch.py detector:=r1_block camera_only:=true
+    ros2 run view r1_block_preview   # 主检测器已在跑时另开叠加图窗口
+
 相机 TF 由 view/camera_tf_broadcaster 统一发布，用 camera_tf_source 选数据源：
 
     manual   读 view/config/camera_extrinsics.yaml（XYZ + RPY 度，默认）
@@ -58,7 +64,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (AndSubstitution, LaunchConfiguration,
                                   PathJoinSubstitution, PythonExpression)
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from robot_contracts import TOPICS
 
@@ -153,17 +159,20 @@ def _launch_setup(context):
         parameters=[parameters],
     )
 
+    r1_config = PathJoinSubstitution([
+        FindPackageShare('view'), 'config', 'r1_block', 'block_pick.yaml'])
     r1_block = Node(
-        package='r1_block_pick',
-        executable='block_detector',
-        name='block_detector',
+        package='view',
+        executable='r1_block_detector',
+        name='r1_block_detector',
         output='screen',
         emulate_tty=True,
         additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
         condition=IfCondition(AndSubstitution(
             LaunchConfiguration('start_detector'),
             PythonExpression(["'", detector_kind, "' == 'r1_block'"]))),
-        parameters=[{
+        # YAML 提供默认话题/帧名，launch 参数在其后覆盖。
+        parameters=[ParameterFile(r1_config), {
             'use_sim_time': False,
             'color_topic': '/camera/camera/color/image_raw',
             'depth_topic': '/camera/camera/aligned_depth_to_color/image_raw',
@@ -180,6 +189,11 @@ def _launch_setup(context):
             'stamp_from_image': False,
             'publish_preview': True,
             'rectified_input': False,
+            'camera_only': ParameterValue(
+                LaunchConfiguration('camera_only'), value_type=bool),
+            'camera_pitch_deg': ParameterValue(
+                LaunchConfiguration('camera_pitch_deg'), value_type=float),
+            'camera_roi': LaunchConfiguration('camera_roi'),
         }],
     )
     return [red_quad, r1_block]
@@ -269,6 +283,15 @@ def generate_launch_description():
                 '检测器二选一：red_quad=现有红色色块检测（默认）；'
                 'r1_block=r1 RGB-D 分面检测（要求相机能看到箱体顶面）'
             )),
+        DeclareLaunchArgument(
+            'camera_only', default_value='false',
+            description='r1_block 专用：只出预览、不发布 TargetFace/TF'),
+        DeclareLaunchArgument(
+            'camera_pitch_deg', default_value='35.0',
+            description='r1_block camera_only 预览的镜头俯角（度）'),
+        DeclareLaunchArgument(
+            'camera_roi', default_value='',
+            description='r1_block 可选识别区域 x,y,width,height（像素）'),
     ]
 
     for name, (default, description, _) in TUNABLES.items():

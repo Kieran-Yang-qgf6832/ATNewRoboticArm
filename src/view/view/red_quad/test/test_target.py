@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from view import planes, target, vision
+from view.red_quad import planes, target, vision
 
 
 def _unit(vector):

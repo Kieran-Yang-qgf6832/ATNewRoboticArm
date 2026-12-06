@@ -1,12 +1,14 @@
 # view
 
 ## 用途
-实机 RealSense + red_quad_detector。
+实机 RealSense + `red_quad_detector` / `r1_block_detector`，用 `detector:=` 选择算法。
 
 ## 命令
 
 ```bash
 ros2 launch view view.launch.py
+ros2 launch view view.launch.py detector:=r1_block
+ros2 launch view view.launch.py detector:=r1_block camera_only:=true
 ros2 launch view view.launch.py start_camera:=false
 ros2 launch view view.launch.py target_face_mode:=top
 ```
@@ -23,6 +25,10 @@ ros2 launch view view.launch.py target_face_mode:=top
 | `square_size_mm` | 350 |
 | `dual_color` | false |
 | `single_face_max_reprojection_px` | 5.0（0 = 不限制） |
+| `detector` | red_quad（默认）/ r1_block |
+| `camera_only` | false（r1_block 纯预览） |
+| `camera_pitch_deg` | 35.0（r1_block camera_only 俯角） |
+| `camera_roi` | 空（r1_block 可选识别区域） |
 | `camera_tf_source` | manual（默认）/ handeye / none |
 | `extrinsics_file` | `view/config/camera_extrinsics.yaml` |
 | `calib_file` | 留空则按 `handeye_name` 查找 `.ros/easy_handeye2/<name>.calib` |

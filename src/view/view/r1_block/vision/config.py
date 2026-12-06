@@ -1,4 +1,4 @@
-"""配置加载：把 default.yaml 合并到一份可直接属性访问的结构里。"""
+"""配置加载：把默认 vision.yaml 合并到一份可直接属性访问的结构里。"""
 from __future__ import annotations
 
 import copy
@@ -36,7 +36,8 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 def load_config(path: str | Path | None = None, overrides: dict | None = None) -> Section:
     """读取配置；overrides 用于命令行临时覆盖（支持 'a.b.c' 扁平键）。"""
-    default_path = Path(get_package_share_directory("r1_block_pick")) / "config" / "vision.yaml"
+    default_path = (Path(get_package_share_directory("view"))
+                    / "config" / "r1_block" / "vision.yaml")
     raw = yaml.safe_load(default_path.read_text(encoding="utf-8"))
     if path:
         custom = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}

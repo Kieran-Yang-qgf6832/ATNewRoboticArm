@@ -1,6 +1,6 @@
 import pytest
 
-from view import config
+from view.red_quad import config
 
 
 def test_defaults_are_valid():

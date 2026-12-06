@@ -1,4 +1,4 @@
-block_detector:
+r1_block_detector:
   ros__parameters:
     # 实机 RealSense 默认话题；仿真由 view_sim.launch.py 覆盖成 /vision_camera/*
     color_topic: /camera/camera/color/image_raw

@@ -24,8 +24,8 @@ import numpy as np
 # 脚本放在 scripts/ 下，把上一级（包根）加进 sys.path 才能 import view
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from view import target, vision               # noqa: E402
-from view.config import DetectorConfig        # noqa: E402
+from view.red_quad import target, vision      # noqa: E402
+from view.red_quad.config import DetectorConfig  # noqa: E402
 
 WIDTH, HEIGHT = 640, 480
 INTRINSICS = dict(fx=608.24, fy=607.68, cx=334.65, cy=238.16)

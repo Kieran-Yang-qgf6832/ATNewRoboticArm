@@ -15,7 +15,7 @@ WINDOW = "R1 Block Detection"
 
 class PreviewViewer(Node):
     def __init__(self):
-        super().__init__("block_preview")
+        super().__init__("r1_block_preview")
         self.bridge = CvBridge()
         self.create_subscription(
             Image, "/r1/blocks/preview", self.show_frame, qos_profile_sensor_data,

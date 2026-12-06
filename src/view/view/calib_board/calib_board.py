@@ -42,8 +42,8 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import TransformBroadcaster
 
-from view import codec
-from view.vision import CameraModel, Frame
+from view.red_quad import codec
+from view.red_quad.vision import CameraModel, Frame
 
 # realsense2_camera 默认 camera_namespace=camera 且节点名 camera，
 # 所以话题是双前缀 /camera/camera/...

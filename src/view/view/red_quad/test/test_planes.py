@@ -1,6 +1,6 @@
 import numpy as np
 
-from view import planes
+from view.red_quad import planes
 
 
 class _Camera:

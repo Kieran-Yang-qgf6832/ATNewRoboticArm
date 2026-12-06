@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from sensor_msgs.msg import Image
 
-from view import codec
+from view.red_quad import codec
 
 
 def make_message(array, encoding, padding=0):

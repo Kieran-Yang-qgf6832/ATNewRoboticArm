@@ -3,14 +3,17 @@
 <package format="3">
   <name>view</name>
   <version>0.1.0</version>
-  <description>红色色块实时检测：HSV 二值化 + 四边形拟合</description>
+  <description>视觉检测集合：red_quad（HSV）、r1_block（RGB-D 分面）、calib_board（ChArUco）</description>
   <maintainer email="kangy@todo.todo">kangy</maintainer>
   <license>Apache-2.0</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>message_filters</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>realsense2_camera</exec_depend>
@@ -22,7 +25,6 @@
   <exec_depend>robot_msgs</exec_depend>
   <exec_depend>mujoco_ros2_control_msgs</exec_depend>
   <exec_depend>easy_handeye2</exec_depend>
-  <exec_depend>r1_block_pick</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

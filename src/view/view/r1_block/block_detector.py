@@ -5,7 +5,7 @@
 - TargetFace.header.stamp 与 TF stamp 完全一致，都是图像时间戳；
 - pose 是顶面中心、+Z 指向箱内，normal 是朝相机的顶面外法线。
 
-检测本身沿用 r1_block_pick 的 RGB-D 分面流程，坐标不再换到基座系：
+检测本身沿用 r1 RGB-D 分面流程，坐标不再换到基座系：
 相机外参只用于把世界 +Z 变到相机系（up_cam），目标位姿直接留在光学系，
 由 TF 链把它串到 base_link。
 """
@@ -57,7 +57,7 @@ def parse_camera_roi(value):
 
 class BlockDetector(Node):
     def __init__(self):
-        super().__init__("block_detector")
+        super().__init__("r1_block_detector")
         color = self.declare_parameter(
             "color_topic", "/camera/camera/color/image_raw").value
         depth = self.declare_parameter(

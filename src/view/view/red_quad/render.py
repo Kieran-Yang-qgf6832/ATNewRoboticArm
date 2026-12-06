@@ -12,9 +12,9 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from view import planes
-from view.target import TargetSample
-from view.vision import CameraModel, Detection
+from . import planes
+from .target import TargetSample
+from .vision import CameraModel, Detection
 
 WINDOW_TITLE = 'red quad detector  [q] quit'
 

@@ -44,8 +44,10 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterFile
+from launch_ros.substitutions import FindPackageShare
 
 # 相机名必须与 scene_vision.xml 的 <camera name="..."> 一致
 CAMERA_NAME = 'vision_camera'
@@ -136,16 +138,19 @@ def _launch_setup(context):
 
     # r1 的检测结果直接发布 /target_face 与同名 TF；父帧是图像光学帧，
     # 世界坐标由 base_link -> 相机链的 TF 补上。
+    r1_config = PathJoinSubstitution([
+        FindPackageShare('view'), 'config', 'r1_block', 'block_pick.yaml'])
     r1_block = Node(
-        package='r1_block_pick',
-        executable='block_detector',
-        name='block_detector',
+        package='view',
+        executable='r1_block_detector',
+        name='r1_block_detector',
         output='screen',
         emulate_tty=True,
         condition=IfCondition(
             PythonExpression(["'", detector_kind, "' == 'r1_block'"])),
         additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
-        parameters=[{
+        # YAML 提供默认话题/帧名，下面的仿真参数在其后覆盖。
+        parameters=[ParameterFile(r1_config), {
             # 图像时间戳就是仿真时间；不要开 use_sim_time 去订阅 500 Hz /clock。
             'use_sim_time': False,
             'color_topic': COLOR_TOPIC,

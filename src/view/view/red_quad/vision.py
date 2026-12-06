@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from view import planes
-from view.config import DetectorConfig
+from . import planes
+from .config import DetectorConfig
 
 # 深度帧比彩色帧旧超过这个时间就不参与测距（避免把上一秒的距离标在当前的框上）
 DEFAULT_DEPTH_MAX_AGE = 0.5

@@ -7,7 +7,7 @@
 import numpy as np
 import pytest
 
-from view import calib_board
+from view.calib_board import calib_board
 
 
 def test_layout_defaults_match_pdf():

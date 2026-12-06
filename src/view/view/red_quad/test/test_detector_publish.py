@@ -7,7 +7,7 @@ import rclpy
 from robot_msgs.msg import TargetFace
 from sensor_msgs.msg import CameraInfo, Image
 
-from view.detector import RedQuadDetector
+from view.red_quad.detector import RedQuadDetector
 
 WIDTH, HEIGHT = 640, 480
 K = [610.0, 0.0, 320.0, 0.0, 612.0, 240.0, 0.0, 0.0, 1.0]

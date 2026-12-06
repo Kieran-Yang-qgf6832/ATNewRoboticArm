@@ -2,8 +2,8 @@ import cv2
 import numpy as np
 import pytest
 
-from view import vision
-from view.config import DetectorConfig
+from view.red_quad import vision
+from view.red_quad.config import DetectorConfig
 
 K = np.array([[610.0, 0.0, 320.0], [0.0, 612.0, 240.0], [0.0, 0.0, 1.0]])
 D = np.array([0.1, -0.2, 0.001, 0.0, 0.0])

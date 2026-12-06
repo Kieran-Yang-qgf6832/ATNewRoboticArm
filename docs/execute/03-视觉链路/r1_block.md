@@ -1,8 +1,9 @@
-# r1_block_pick
+# r1_block
 
 ## 用途
 
-r1 的 RGB-D 分面检测器，作为 `/target_face` 的另一个生产者（`detector:=r1_block`）。
+`view/view/r1_block/` 下的 RGB-D 分面检测器，可执行文件 `r1_block_detector`，
+作为 `/target_face` 的另一个生产者（`detector:=r1_block`）。
 它输出 `robot_msgs/TargetFace` 与同名 `target_face` 动态 TF，位姿在相机光学系、
 顶面中心 + `+Z=-normal` 语义，`position_source=POS_BOX_TOP`。
 
@@ -25,7 +26,7 @@ ros2 launch launch_pack arm_task_vision_sim.launch.py \
 不吸附、不搬起。通过判据：
 
 - `box_move: target age ... face [-0.752, 0, 0.200]`，面心与真值误差约 2mm；
-- `box_move finished, position error 0.0411 m`（容差 0.06）。
+- `box_move finished, position error 0.0417 m`（容差 0.06）。
 
 只启动仿真视觉节点（不含任务层）：
 
@@ -73,19 +74,19 @@ ros2 launch view view.launch.py detector:=r1_block
 
 ## 预览 UI
 
-检测叠加图发布在 `/r1/blocks/preview`，UI 是独立的 `block_preview` 节点。
+检测叠加图发布在 `/r1/blocks/preview`，UI 是独立的 `r1_block_preview` 节点。
 检测节点只有在该话题有订阅者时才发预览图（`publish_preview` 默认 true）。
 
 **实机一键预览**（RealSense + camera_only 检测 + OpenCV 窗口）：
 
 ```bash
-ros2 launch r1_block_pick camera_preview.launch.py
+ros2 launch view view.launch.py detector:=r1_block camera_only:=true
 # 已经起了 RealSense 时
-ros2 launch r1_block_pick camera_preview.launch.py start_camera:=false
+ros2 launch view view.launch.py detector:=r1_block camera_only:=true start_camera:=false
 ```
 
-`camera_preview` 走 `camera_only=true` 的独立预览链路，**不要与主检测器
-`block_detector` 同时启动**；`camera_pitch_deg` 按实际镜头俯角填（默认 35°）。
+`camera_only=true` 走只出预览、不发布 TargetFace/TF 的链路，**不要与主检测器
+`r1_block_detector` 同时启动**；`camera_pitch_deg` 按实际镜头俯角填（默认 35°）。
 相机和测试区固定时可用 `camera_roi:=120,100,400,280` 缩小处理区域
 （左上角 X、左上角 Y、宽、高，单位像素），给待识别物块的顶面和侧面留出余量。
 
@@ -95,13 +96,7 @@ ros2 launch r1_block_pick camera_preview.launch.py start_camera:=false
 **只开窗口**（主检测器或仿真已经在跑时，另开终端）：
 
 ```bash
-ros2 run r1_block_pick block_preview
-```
-
-独立跑检测器时也可以一条命令带窗口：
-
-```bash
-ros2 launch r1_block_pick block_pick.launch.py show_preview:=true
+ros2 run view r1_block_preview
 ```
 
 窗口名 `R1 Block Detection`，`q` 或 `Esc` 退出。headless 仿真没有 `DISPLAY` 时，
@@ -123,12 +118,16 @@ ros2 run rqt_image_view rqt_image_view
 | `publish_target` | true | 发布 TargetFace + TF |
 | `publish_pose_array` | false | 旧 `/r1/blocks/{sky,earth}` 诊断输出 |
 | `publish_preview` | true | 发布 `/r1/blocks/preview` |
+| `camera_only` | false | 只出预览、不发布 TargetFace/TF |
+| `camera_pitch_deg` | 35.0 | camera_only 预览的镜头俯角（度） |
 | `camera_roi` | 空 | 可选识别区域 `x,y,width,height`（像素），内参原点同步平移 |
 | `max_input_age` | 0.35 | 彩色/深度帧龄上限（秒）；`stamp_from_image=true` 时跳过 |
 | `stamp_from_image` | false | 仿真图像是仿真时间、节点是墙钟，仿真必须 true |
 | `image_qos` | `sensor` | 仿真 CameraPlugin 用 `reliable` |
 
-检测参数在 `config/vision.yaml`，launch 只覆盖话题/帧名/开关。
+检测参数在 `config/r1_block/vision.yaml`；ROS 参数默认值在
+`config/r1_block/block_pick.yaml`，`view.launch.py` / `view_sim.launch.py`
+先加载它，再用 launch 参数覆盖话题/帧名/开关。
 
 ## 失败信号
 

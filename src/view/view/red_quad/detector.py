@@ -74,11 +74,11 @@ from robot_contracts import PARAMS, TOPICS
 from tf2_ros import (Buffer, TransformBroadcaster, TransformException,
                      TransformListener)
 
-from view import codec, render, target, vision
-from view import config as config_module
-from view.config import DetectorConfig, ParameterError
-from view.target import TrackerState, TargetSample
-from view.vision import CameraModel, Frame
+from . import codec, render, target, vision
+from . import config as config_module
+from .config import DetectorConfig, ParameterError
+from .target import TrackerState, TargetSample
+from .vision import CameraModel, Frame
 
 # realsense2_camera 默认 camera_namespace=camera 且节点名 camera，
 # 所以话题是双前缀 /camera/camera/...

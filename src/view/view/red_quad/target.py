@@ -22,8 +22,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from view import planes
-from view.vision import Detection, correct_center
+from . import planes
+from .vision import Detection, correct_center
 
 # 光学系里图像竖直向上是 -Y；法线与它接近平行时改用图像右方向
 CAMERA_UP = np.array([0.0, -1.0, 0.0])
