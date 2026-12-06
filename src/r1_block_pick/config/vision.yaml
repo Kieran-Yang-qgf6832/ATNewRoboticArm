@@ -83,7 +83,7 @@ rules:
   min_sky_faces: 2              # 顶面 + 至少一个侧面，设为 3 时必须有两个正交侧面
   min_earth_faces: 2            # 地块同样要求两个完整面；单平面键盘不得判为地块
   face_orthogonal_dot_max: 0.35 # 两面法向点积绝对值上限，近似立方体直角
-  require_dual_color: true      # true = 必须红蓝双色才判为天块
+  require_dual_color: false      # true = 必须红蓝双色才判为天块
   dual_color_bonus: 0.15        # 双色证据带来的置信度加成
 
 robot:

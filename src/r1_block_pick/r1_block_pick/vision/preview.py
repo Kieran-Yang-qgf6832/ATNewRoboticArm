@@ -59,7 +59,7 @@ def draw_preview(result, targets, status, up_cam=None, show_reasons=False):
         else:
             continue
         corners = np.array(block.skybox.corners_xy, dtype=np.int32)
-        if kind == EARTH or (kind == SKY and target is not None):
+        if kind in (EARTH, SKY) and block.verified_faces:
             draw_faces(image, block, result.frame.K, target.up_cam if target is not None else up_cam)
         else:
             cv2.polylines(image, [corners], True, color, 2, cv2.LINE_AA)
