@@ -6,8 +6,16 @@
 # 默认值与 4dof 眼在手上场景的相机朝向一致（对应的 MuJoCo xyaxes 为 "0 1 0  0 0 1"）。
 # 平移取实机值 -0.06；仿真为避开 link4 网格自遮挡用的是 -0.12，不改这里。
 # RealSense 彩色光心的 cm 级偏置按零处理，需要精确补偿时直接吸收进 position_m。
+#
+# 临时修正（待手眼标定替换）：实机相机相对上面的仿真默认朝向绕自身光轴多转了 90 度，
+# 照搬仿真值会让「世界向上」在相机系里绕光轴偏 90 度，target_face_mode:=top 的
+# top_face_max_tilt_deg（默认 20 度）门禁因此判不出顶面、目标与 TF 都不发布。
+# 这里把 rpy_deg 从 [90, 0, 90] 改成等价于「绕光轴 +90 度」的 [0, 90, 0]
+# （已用 view.camera_geometry 校验：new == old @ Rz(90)，误差 4e-16）。
+# 实测修正前 up_cam=(0.615,-0.002,-0.789)，修正后 (-0.002,-0.615,-0.789)，
+# 与实测顶面法线 (-0.031,-0.484,-0.874) 夹角 3.5~9.1 度，小于 20 度门限。
 parent_frame: link4
 child_frame: camera_link
 optical_frame: camera_color_optical_frame
 position_m: [-0.06, 0.06, 0.02]
-rpy_deg: [90.0, 0.0, 90.0]
+rpy_deg: [0.0, 90.0, 0.0]

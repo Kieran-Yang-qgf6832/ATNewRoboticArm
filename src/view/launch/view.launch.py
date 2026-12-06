@@ -14,11 +14,13 @@
 
     ros2 param set /red_quad_detector h_low 165
 
-红蓝双拼 20cm 天块（主色红 + 次色蓝，两色都要可见）：
+红蓝双拼 20cm 天块（主色红 + 次色蓝，两色都要可见；一个参数即可）：
 
-    ros2 launch view view.launch.py dual_color:=true \
-        square_size_mm:=200 box_size_x_mm:=200 box_size_y_mm:=200 box_size_z_mm:=200 \
-        min_area:=120 plane_min_points:=200
+    ros2 launch view view.launch.py target_kind:=sky_block
+
+抓取需要发布箱体顶面时仍传 target_face_mode:=top：
+
+    ros2 launch view view.launch.py target_kind:=sky_block target_face_mode:=top
 
 关掉深度分面（只做单面 PnP）：
 
@@ -49,7 +51,8 @@
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            OpaqueFunction)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (AndSubstitution, LaunchConfiguration,
@@ -60,14 +63,133 @@ from launch_ros.substitutions import FindPackageShare
 from robot_contracts import TOPICS
 
 
+# 参数名 -> (默认值, 说明, 类型)
+TUNABLES = {
+    'h_low': ('170', 'H 下限（H 用 OpenCV 原生 0~179）', int),
+    'h_high': ('10', 'H 上限；小于下限即按色相环绕处理，红色就是 170~10', int),
+    's_low': ('100', 'S 下限（0~255）', int),
+    's_high': ('255', 'S 上限（0~255）', int),
+    'v_low': ('70', 'V 下限（0~255）', int),
+    'v_high': ('255', 'V 上限（0~255）', int),
+    'dual_color': ('false', '是否识别红蓝双拼天块（两色都要可见）', bool),
+    'secondary_h_low': ('95', '次色 H 下限（蓝色默认 95）', int),
+    'secondary_h_high': ('135', '次色 H 上限（蓝色默认 135）', int),
+    'secondary_s_low': ('180', '次色 S 下限（0~255）；调高可排除蓝灰背景', int),
+    'secondary_s_high': ('255', '次色 S 上限（0~255）', int),
+    'secondary_v_low': ('30', '次色 V 下限（0~255）', int),
+    'secondary_v_high': ('255', '次色 V 上限（0~255）', int),
+    'dual_color_min_ratio': ('0.15', '双拼目标中每种颜色的最小像素占比', float),
+    'min_area': ('300', '轮廓最小面积（像素），滤掉噪点', int),
+    'morph_kernel': ('5', '形态学核尺寸，0 表示不做开闭运算', int),
+    'square_size_mm': ('350.0', '色块边长（毫米），PnP 的目标尺寸', float),
+    'plane_min_points': ('600', '单个平面最少内点数', int),
+    'box_size_x_mm': ('0.0', '箱体沿共用棱的边长（毫米），0 表示按测量', float),
+    'box_size_y_mm': ('0.0', '箱体沿面 1 法线的边长（毫米），0 表示按测量', float),
+    'box_size_z_mm': ('0.0', '箱体沿面 2 法线的边长（毫米），0 表示按测量', float),
+    'single_face_max_reprojection_px': (
+        '5.0', '单面反推箱体的最大 PnP 重投影误差（像素），0 表示不限制', float),
+    'publish_rate': ('30.0', '检测与发布频率（Hz）', float),
+    'target_switch_frames': ('5', '候选面连续占优多少帧后切换锁定', int),
+    'target_angle_margin_deg': ('20.0', '同一物理面的法线夹角容差（度）', float),
+    'target_center_margin_mm': ('80.0', '同一物理面的中心距容差（毫米）', float),
+    'target_incidence_margin_deg': ('5.0', '候选面比锁定记录差多少度以上就拒绝切换', float),
+    'target_lost_timeout_ms': ('200', '检测失效后继续广播旧 TF 的时长（毫秒）', int),
+    'max_stamp_drift_s': ('5.0', '图像时间戳与节点时钟的最大偏差（秒）', float),
+}
+
+
+def _launch_setup(context):
+    """按 target_kind 生成检测器节点；sky_block 用一组参数覆盖默认红箱配置。"""
+    target_kind = LaunchConfiguration('target_kind').perform(context).strip().lower()
+    if target_kind == 'sky_block':
+        sky_params: dict[str, object] = {
+            'dual_color': True,
+            'secondary_h_low': 95,
+            'secondary_h_high': 135,
+            'secondary_s_low': 180,
+            'secondary_s_high': 255,
+            'secondary_v_low': 30,
+            'secondary_v_high': 255,
+            'dual_color_min_ratio': 0.15,
+            'square_size_mm': 200.0,
+            'box_size_x_mm': 200.0,
+            'box_size_y_mm': 200.0,
+            'box_size_z_mm': 200.0,
+            'min_area': 120,
+            'plane_min_points': 200,
+        }
+    elif target_kind != 'red_cube':
+        raise RuntimeError('target_kind 只支持 red_cube / sky_block（收到 %r）'
+                           % target_kind)
+    else:
+        sky_params = {}
+
+    parameters = {
+        'display': ParameterValue(LaunchConfiguration('display'), value_type=bool),
+        'face_split': ParameterValue(LaunchConfiguration('face_split'), value_type=bool),
+        'publish_target': ParameterValue(LaunchConfiguration('publish_target'),
+                                         value_type=bool),
+        'parent_frame_fallback': LaunchConfiguration('parent_frame_fallback'),
+        'child_frame_id': LaunchConfiguration('child_frame_id'),
+        'target_topic': LaunchConfiguration('target_topic'),
+        'camera_axis': LaunchConfiguration('camera_axis'),
+        'target_face_mode': LaunchConfiguration('target_face_mode'),
+        'world_frame': LaunchConfiguration('world_frame'),
+    }
+    for name, (_, _, value_type) in TUNABLES.items():
+        parameters[name] = ParameterValue(LaunchConfiguration(name), value_type=value_type)
+    parameters.update(sky_params)
+
+    detector_kind = LaunchConfiguration('detector')
+    red_quad = Node(
+        package='view',
+        executable='red_quad_detector',
+        name='red_quad_detector',
+        output='screen',
+        emulate_tty=True,
+        condition=IfCondition(AndSubstitution(
+            LaunchConfiguration('start_detector'),
+            PythonExpression(["'", detector_kind, "' == 'red_quad'"]))),
+        parameters=[parameters],
+    )
+
+    r1_block = Node(
+        package='r1_block_pick',
+        executable='block_detector',
+        name='block_detector',
+        output='screen',
+        emulate_tty=True,
+        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
+        condition=IfCondition(AndSubstitution(
+            LaunchConfiguration('start_detector'),
+            PythonExpression(["'", detector_kind, "' == 'r1_block'"]))),
+        parameters=[{
+            'use_sim_time': False,
+            'color_topic': '/camera/camera/color/image_raw',
+            'depth_topic': '/camera/camera/aligned_depth_to_color/image_raw',
+            'info_topic': '/camera/camera/color/camera_info',
+            'image_qos': 'sensor',
+            'world_frame': LaunchConfiguration('world_frame'),
+            'child_frame_id': LaunchConfiguration('child_frame_id'),
+            'target_topic': LaunchConfiguration('target_topic'),
+            'parent_frame_fallback': LaunchConfiguration('parent_frame_fallback'),
+            'camera_axis': LaunchConfiguration('camera_axis'),
+            'publish_target': ParameterValue(
+                LaunchConfiguration('publish_target'), value_type=bool),
+            'publish_pose_array': False,
+            'stamp_from_image': False,
+            'publish_preview': True,
+            'rectified_input': False,
+        }],
+    )
+    return [red_quad, r1_block]
+
+
 def generate_launch_description():
     rgb_profile = LaunchConfiguration('rgb_profile')
     depth_profile = LaunchConfiguration('depth_profile')
     align_depth = LaunchConfiguration('align_depth')
     start_camera = LaunchConfiguration('start_camera')
-    start_detector = LaunchConfiguration('start_detector')
-    display = LaunchConfiguration('display')
-    face_split = LaunchConfiguration('face_split')
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -136,6 +258,12 @@ def generate_launch_description():
                 '不能填随臂运动的 link4；需要它到相机光学系的 TF'
             )),
         DeclareLaunchArgument(
+            'target_kind', default_value='red_cube',
+            description=(
+                '视觉目标类型：red_cube=默认 35cm 红箱；'
+                'sky_block=20cm 红蓝双拼天块（一键套用双色分割与 200mm 尺寸）'
+            )),
+        DeclareLaunchArgument(
             'detector', default_value='red_quad',
             description=(
                 '检测器二选一：red_quad=现有红色色块检测（默认）；'
@@ -143,40 +271,7 @@ def generate_launch_description():
             )),
     ]
 
-    # 参数名 -> (默认值, 说明, 类型)
-    tunables = {
-        'h_low': ('170', 'H 下限（H 用 OpenCV 原生 0~179）', int),
-        'h_high': ('10', 'H 上限；小于下限即按色相环绕处理，红色就是 170~10', int),
-        's_low': ('100', 'S 下限（0~255）', int),
-        's_high': ('255', 'S 上限（0~255）', int),
-        'v_low': ('70', 'V 下限（0~255）', int),
-        'v_high': ('255', 'V 上限（0~255）', int),
-        'dual_color': ('false', '是否识别红蓝双拼天块（两色都要可见）', bool),
-        'secondary_h_low': ('95', '次色 H 下限（蓝色默认 95）', int),
-        'secondary_h_high': ('135', '次色 H 上限（蓝色默认 135）', int),
-        'secondary_s_low': ('180', '次色 S 下限（0~255）；调高可排除蓝灰背景', int),
-        'secondary_s_high': ('255', '次色 S 上限（0~255）', int),
-        'secondary_v_low': ('30', '次色 V 下限（0~255）', int),
-        'secondary_v_high': ('255', '次色 V 上限（0~255）', int),
-        'dual_color_min_ratio': ('0.15', '双拼目标中每种颜色的最小像素占比', float),
-        'min_area': ('300', '轮廓最小面积（像素），滤掉噪点', int),
-        'morph_kernel': ('5', '形态学核尺寸，0 表示不做开闭运算', int),
-        'square_size_mm': ('350.0', '色块边长（毫米），PnP 的目标尺寸', float),
-        'plane_min_points': ('600', '单个平面最少内点数', int),
-        'box_size_x_mm': ('0.0', '箱体沿共用棱的边长（毫米），0 表示按测量', float),
-        'box_size_y_mm': ('0.0', '箱体沿面 1 法线的边长（毫米），0 表示按测量', float),
-        'box_size_z_mm': ('0.0', '箱体沿面 2 法线的边长（毫米），0 表示按测量', float),
-        'single_face_max_reprojection_px': (
-            '5.0', '单面反推箱体的最大 PnP 重投影误差（像素），0 表示不限制', float),
-        'publish_rate': ('30.0', '检测与发布频率（Hz）', float),
-        'target_switch_frames': ('5', '候选面连续占优多少帧后切换锁定', int),
-        'target_angle_margin_deg': ('20.0', '同一物理面的法线夹角容差（度）', float),
-        'target_center_margin_mm': ('80.0', '同一物理面的中心距容差（毫米）', float),
-        'target_incidence_margin_deg': ('5.0', '候选面比锁定记录差多少度以上就拒绝切换', float),
-        'target_lost_timeout_ms': ('200', '检测失效后继续广播旧 TF 的时长（毫秒）', int),
-        'max_stamp_drift_s': ('5.0', '图像时间戳与节点时钟的最大偏差（秒）', float),
-    }
-    for name, (default, description, _) in tunables.items():
+    for name, (default, description, _) in TUNABLES.items():
         declared_arguments.append(
             DeclareLaunchArgument(name, default_value=default, description=description))
 
@@ -211,62 +306,5 @@ def generate_launch_description():
         }],
     )
 
-    parameters = {
-        'display': ParameterValue(display, value_type=bool),
-        'face_split': ParameterValue(face_split, value_type=bool),
-        'publish_target': ParameterValue(LaunchConfiguration('publish_target'),
-                                         value_type=bool),
-        'parent_frame_fallback': LaunchConfiguration('parent_frame_fallback'),
-        'child_frame_id': LaunchConfiguration('child_frame_id'),
-        'target_topic': LaunchConfiguration('target_topic'),
-        'camera_axis': LaunchConfiguration('camera_axis'),
-        'target_face_mode': LaunchConfiguration('target_face_mode'),
-        'world_frame': LaunchConfiguration('world_frame'),
-    }
-    for name, (_, _, value_type) in tunables.items():
-        parameters[name] = ParameterValue(LaunchConfiguration(name), value_type=value_type)
-
-    detector_kind = LaunchConfiguration('detector')
-    red_quad = Node(
-        package='view',
-        executable='red_quad_detector',
-        name='red_quad_detector',
-        output='screen',
-        emulate_tty=True,
-        condition=IfCondition(AndSubstitution(
-            LaunchConfiguration('start_detector'),
-            PythonExpression(["'", detector_kind, "' == 'red_quad'"]))),
-        parameters=[parameters],
-    )
-
-    r1_block = Node(
-        package='r1_block_pick',
-        executable='block_detector',
-        name='block_detector',
-        output='screen',
-        emulate_tty=True,
-        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
-        condition=IfCondition(AndSubstitution(
-            LaunchConfiguration('start_detector'),
-            PythonExpression(["'", detector_kind, "' == 'r1_block'"]))),
-        parameters=[{
-            'use_sim_time': False,
-            'color_topic': '/camera/camera/color/image_raw',
-            'depth_topic': '/camera/camera/aligned_depth_to_color/image_raw',
-            'info_topic': '/camera/camera/color/camera_info',
-            'image_qos': 'sensor',
-            'world_frame': LaunchConfiguration('world_frame'),
-            'child_frame_id': LaunchConfiguration('child_frame_id'),
-            'target_topic': LaunchConfiguration('target_topic'),
-            'parent_frame_fallback': LaunchConfiguration('parent_frame_fallback'),
-            'camera_axis': LaunchConfiguration('camera_axis'),
-            'publish_target': ParameterValue(
-                LaunchConfiguration('publish_target'), value_type=bool),
-            'publish_pose_array': False,
-            'stamp_from_image': False,
-            'publish_preview': True,
-            'rectified_input': False,
-        }],
-    )
-
-    return LaunchDescription(declared_arguments + [camera, camera_tf, red_quad, r1_block])
+    return LaunchDescription(declared_arguments + [
+        camera, camera_tf, OpaqueFunction(function=_launch_setup)])
