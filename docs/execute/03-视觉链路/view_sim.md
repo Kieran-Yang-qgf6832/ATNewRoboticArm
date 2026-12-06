@@ -28,6 +28,7 @@ ros2 launch view view_sim.launch.py \
 | 参数 | 常用值 |
 | --- | --- |
 | `scene_path` | 与仿真同一个 MJCF |
+| `camera_name` | vision_camera（必须与 MJCF 一致） |
 | `target_kind` | red_cube / sky_block |
 | `target_face_mode` | frontal / top |
 | `detector` | red_quad（默认）/ r1_block |
@@ -35,17 +36,19 @@ ros2 launch view view_sim.launch.py \
 | `display` | true |
 
 相机可以定义在场景直接写出的 worldbody 里，也可以定义在被 `<include>` 的机械臂
-文件里（眼在手上场景就是后者）。launch 会递归解析 include，并从相机所在的父 body
-决定静态 TF 的父帧：worldbody → `base_link`，link4 body → `link4`。
+文件里（眼在手上场景就是后者）。相机 TF 由 `view/camera_tf_broadcaster` 的
+`source:=mjcf` 发布：它递归解析 include，并从相机所在的父 body 决定父帧：
+worldbody → `base_link`，link4 body → `link4`。帧名与实机统一为
+`camera_link` / `camera_color_optical_frame`。
 
 ## 通过判据
 
-- 发布“相机父帧→vision_camera_link→optical”的 TF；数值来自 MJCF。
+- 发布“相机父帧→camera_link→camera_color_optical_frame”的 TF；数值来自 MJCF。
 - 固定场景父帧是 `base_link`；眼在手上场景是 `link4`，世界坐标由
   `base_link→link4` 的动态 TF 补上。
 - 单面场景：`mode=single`、`has_box=true`、`position_source=POS_BOX_TOP`。
 
 ## 失败信号
 
-- MJCF 用 euler/axisangle/zaxis；use_sim_time=true；image_qos=sensor。
+- MJCF 用 euler/axisangle/zaxis；找不到 `camera_name`；use_sim_time=true；image_qos=sensor。
 - 单面 PnP 重投影超过 `single_face_max_reprojection_px` → `has_box=false`，top 模式 `valid=false`。

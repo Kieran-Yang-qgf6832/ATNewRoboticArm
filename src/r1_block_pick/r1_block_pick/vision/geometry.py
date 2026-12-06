@@ -122,8 +122,9 @@ def rect_fill_ratio(points2d: np.ndarray, rect: Rect2D, bins: int = 12) -> float
     iu = np.floor((su + half_u) / (2 * half_u) * bins).astype(np.int64)
     iv = np.floor((sv + half_v) / (2 * half_v) * bins).astype(np.int64)
     ok = (iu >= 0) & (iu < bins) & (iv >= 0) & (iv < bins)
-    occupied = np.unique(iv[ok] * bins + iu[ok]).size
-    return float(occupied) / float(bins * bins)
+    occupied = np.zeros((bins, bins), dtype=bool)
+    occupied[iv[ok], iu[ok]] = True
+    return float(np.count_nonzero(occupied)) / float(bins * bins)
 
 
 def order_corners(corners: np.ndarray) -> np.ndarray:

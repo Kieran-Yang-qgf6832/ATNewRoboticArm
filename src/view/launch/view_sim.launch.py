@@ -1,6 +1,11 @@
-"""仿真视觉链路：仿真相机 TF + 红色色块检测节点（只在 MuJoCo 仿真里用）。
+"""仿真视觉链路：相机 TF + 红色色块检测节点（只在 MuJoCo 仿真里用）。
 
 实机请继续用 view.launch.py（RealSense），本文件不会启动任何真实硬件。
+
+相机 TF 由 view/camera_tf_broadcaster 的 ``source:=mjcf`` 统一发布，帧名与实机
+对齐：``父 body -> camera_link -> camera_color_optical_frame``。仿真场景里相机
+定义在哪个 body（worldbody 或 link4），父帧就自动取哪个；相机位姿直接解析
+MJCF 的 ``<camera pos/quat/xyaxes>``，渲染和算法用同一串数字。
 
 用法（三条命令，顺序无关，但仿真要先起来话题才有数据）：
 
@@ -20,25 +25,20 @@
         scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model_4dof/scene_vision_skyblock.xml \
         target_kind:=sky_block target_face_mode:=top
 
-相机安装位姿在整个工程里只有 scene_vision.xml 一个来源：本 launch 启动时直接解析
-该文件的 <camera> 元素（pos + xyaxes/quat），再发布 base_link -> vision_camera_link，
-因此渲染用的位姿和算法用的 TF 是同一串数字，不会漂移。
+坐标系：MuJoCo 相机帧是 X 右、Y 上、光轴沿 -Z；ROS 光学帧是 X 右、Y 下、光轴
+沿 +Z。两者只差一个绕 X 的 180°，由 camera_tf_broadcaster 在 ``camera_link ->
+camera_color_optical_frame`` 这一段固定承担。检测节点只接受 optical 父帧，
+父帧不对会直接禁用目标 TF。
 
-坐标系：MuJoCo 相机帧是 X 右、Y 上、光轴沿 -Z；ROS 光学帧是 X 右、Y 下、光轴沿 +Z。
-两者只差一个绕 X 的 180°，所以第二段静态 TF 永久固定为 q=(1, 0, 0, 0)，不含任何
-可调参数。检测节点只接受 optical 父帧（camera_axis=optical），父帧不对会直接禁用
-目标 TF。
-
-注意：本 launch 不启动仿真，也不持有时钟源。检测节点刻意关闭 use_sim_time，改用
-stamp_from_image=true 直接拿图像的仿真时间戳发 TF——mujoco_ros2_control 的 /clock
-是 500 Hz，rclpy 的 TimeSource 订阅它单这一项就吃掉约一个核，检测主循环会从 30 Hz
-掉到 1 Hz 量级（见 detector.py 中 stamp_from_image 的注释）。
+注意：本 launch 不启动仿真，也不持有时钟源。检测节点刻意关闭 use_sim_time，
+改用 stamp_from_image=true 直接拿图像的仿真时间戳发 TF——mujoco_ros2_control 的
+/clock 是 500 Hz，rclpy 的 TimeSource 订阅它单这一项就吃掉约一个核，检测主循环
+会从 30 Hz 掉到 1 Hz 量级（见 detector.py 中 stamp_from_image 的注释）。
 """
 
 from __future__ import annotations
 
 import os
-import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -46,13 +46,12 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
-from robot_contracts.camera_pose import quat_from_xyaxes
 
 # 相机名必须与 scene_vision.xml 的 <camera name="..."> 一致
 CAMERA_NAME = 'vision_camera'
 BASE_FRAME = 'base_link'
-LINK_FRAME = 'vision_camera_link'
-OPTICAL_FRAME = 'vision_camera_optical_frame'
+CHILD_FRAME = 'camera_link'
+OPTICAL_FRAME = 'camera_color_optical_frame'
 
 # 仿真话题；与 ros2_controller.yaml 里 vision_camera_plugin 的配置必须一致
 COLOR_TOPIC = '/vision_camera/color'
@@ -60,81 +59,8 @@ INFO_TOPIC = '/vision_camera/camera_info'
 DEPTH_TOPIC = '/vision_camera/depth'
 
 
-def _parse_camera(root, name):
-    """在已展开的 XML 树里找 camera，返回 (pos, quat, 父帧) 或 None。"""
-    def find_parent(node):
-        for child in list(node):
-            if child.tag == 'camera' and child.get('name') == name:
-                return node
-            found = find_parent(child)
-            if found is not None:
-                return found
-        return None
-
-    parent = find_parent(root)
-    if parent is None:
-        return None
-    if parent.tag == 'worldbody':
-        parent_frame = BASE_FRAME
-    else:
-        parent_frame = parent.get('name')
-        if not parent_frame:
-            raise ValueError('camera %s 的父 body 没有 name，无法生成 TF 父帧' % name)
-    camera = next(child for child in parent
-                  if child.tag == 'camera' and child.get('name') == name)
-    pos = [float(value) for value in camera.get('pos', '0 0 0').split()]
-    if len(pos) != 3:
-        raise ValueError('camera %s 的 pos 必须是 3 个数' % name)
-    if camera.get('quat') is not None:
-        quat = [float(value) for value in camera.get('quat').split()]
-    elif camera.get('xyaxes') is not None:
-        values = [float(value) for value in camera.get('xyaxes').split()]
-        if len(values) != 6:
-            raise ValueError('camera %s 的 xyaxes 必须是 6 个数' % name)
-        quat = quat_from_xyaxes(values[:3], values[3:])
-    else:
-        raise ValueError(
-            'camera %s 需要显式写 quat 或 xyaxes；euler/axisangle/zaxis 未被本 launch '
-            '支持，避免静默按单位朝向处理而发布错误的 TF' % name)
-    if len(quat) != 4:
-        raise ValueError('camera %s 的 quat 必须是 4 个数' % name)
-    return pos, quat, parent_frame
-
-
-def _camera_pose(scene_path, name, seen=None):
-    """在 MJCF 及其 include 文件里找相机，返回 (pos, quat, 父帧)。
-
-    MJCF 的 include 是文本展开，MuJoCo 里的相机可能定义在被 include 的
-    机械臂文件中（eye-in-hand 就是这种结构）。这里递归展开，保证渲染与 TF
-    用的是同一份数值。
-    """
-    seen = set() if seen is None else seen
-    path = os.path.abspath(scene_path)
-    if path in seen:
-        raise RuntimeError('MJCF include 出现循环：%s' % path)
-    seen.add(path)
-    root = ET.parse(path).getroot()
-    found = _parse_camera(root, name)
-    if found is not None:
-        return found
-    for include in root.iter('include'):
-        relative = include.get('file')
-        if not relative:
-            continue
-        child = os.path.join(os.path.dirname(path), relative)
-        if not os.path.isfile(child):
-            continue
-        try:
-            return _camera_pose(child, name, seen)
-        except RuntimeError:
-            continue
-    raise RuntimeError('在 %s 及其 include 里找不到 camera name="%s"'
-                       % (scene_path, name))
-
-
-def _launch_setup(context, arm_model_share):
+def _launch_setup(context):
     scene_path = LaunchConfiguration('scene_path').perform(context)
-    position, rotation, camera_parent = _camera_pose(scene_path, CAMERA_NAME)
 
     # target_kind 只在这里翻译成一组检测参数：默认 35cm 红箱保持原样，
     # sky_block 则套用 20cm 红蓝双拼的分割/尺寸/分面参数。
@@ -161,37 +87,19 @@ def _launch_setup(context, arm_model_share):
         raise RuntimeError('target_kind 只支持 red_cube / sky_block（收到 %r）'
                            % target_kind)
 
-    # 第一段：MuJoCo 相机位姿，从场景文件原样搬运
-    mount_tf = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='vision_camera_mount_tf',
-        arguments=[
-            '--x', '%.9f' % position[0],
-            '--y', '%.9f' % position[1],
-            '--z', '%.9f' % position[2],
-            '--qx', '%.9f' % rotation[0],
-            '--qy', '%.9f' % rotation[1],
-            '--qz', '%.9f' % rotation[2],
-            '--qw', '%.9f' % rotation[3],
-            '--frame-id', camera_parent,
-            '--child-frame-id', LINK_FRAME,
-        ],
+    # 相机 TF：从 MJCF（含 include）解析相机位姿，父帧取相机所在 body。
+    camera_tf = Node(
+        package='view',
+        executable='camera_tf_broadcaster',
+        name='camera_tf_broadcaster',
         output='screen',
-    )
-
-    # 第二段：MuJoCo 相机帧 -> ROS 光学帧，永久固定绕 X 转 180°
-    optical_tf = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='vision_camera_optical_tf',
-        arguments=[
-            '--x', '0', '--y', '0', '--z', '0',
-            '--qx', '1', '--qy', '0', '--qz', '0', '--qw', '0',
-            '--frame-id', LINK_FRAME,
-            '--child-frame-id', OPTICAL_FRAME,
-        ],
-        output='screen',
+        parameters=[{
+            'source': 'mjcf',
+            'scene_path': scene_path,
+            'camera_name': LaunchConfiguration('camera_name'),
+            'child_frame': CHILD_FRAME,
+            'optical_frame': OPTICAL_FRAME,
+        }],
     )
 
     detector_kind = LaunchConfiguration('detector')
@@ -219,15 +127,15 @@ def _launch_setup(context, arm_model_share):
             'parent_frame_fallback': OPTICAL_FRAME,
             'display': LaunchConfiguration('display'),
             'target_face_mode': LaunchConfiguration('target_face_mode'),
-            # 世界「上」的来源：本 launch 已经把 base_link -> 相机 的静态 TF
-            # 发出来了，检测节点据此把世界 +Z 变到相机系（顶面模式用）
+            # 世界「上」的来源：camera_tf_broadcaster 已经把相机链固定到 link4，
+            # 这里再通过 robot_state_publisher 的 base_link -> link4 动态链接上。
             'world_frame': BASE_FRAME,
             **sky_params,
         }],
     )
 
     # r1 的检测结果直接发布 /target_face 与同名 TF；父帧是图像光学帧，
-    # 世界坐标由 base_link -> link4 -> 光学帧这条 TF 链补上。
+    # 世界坐标由 base_link -> 相机链的 TF 补上。
     r1_block = Node(
         package='r1_block_pick',
         executable='block_detector',
@@ -257,7 +165,7 @@ def _launch_setup(context, arm_model_share):
         }],
     )
 
-    return [mount_tf, optical_tf, red_quad, r1_block]
+    return [camera_tf, red_quad, r1_block]
 
 
 def generate_launch_description():
@@ -266,7 +174,11 @@ def generate_launch_description():
     scene_path_arg = DeclareLaunchArgument(
         'scene_path',
         default_value=os.path.join(arm_model_share, 'model', 'scene_vision.xml'),
-        description='含 <camera name="vision_camera"> 的 MJCF 场景；相机 TF 直接从这里解析')
+        description='含 <camera name="vision_camera"> 的 MJCF 场景；相机 TF 从它解析')
+
+    camera_name_arg = DeclareLaunchArgument(
+        'camera_name', default_value=CAMERA_NAME,
+        description='MJCF 里的相机名；必须与 <camera name="..."> 一致')
 
     display_arg = DeclareLaunchArgument(
         'display', default_value='true',
@@ -295,9 +207,10 @@ def generate_launch_description():
 
     return LaunchDescription([
         scene_path_arg,
+        camera_name_arg,
         display_arg,
         target_face_mode_arg,
         target_kind_arg,
         detector_arg,
-        OpaqueFunction(function=_launch_setup, args=[arm_model_share]),
+        OpaqueFunction(function=_launch_setup),
     ])

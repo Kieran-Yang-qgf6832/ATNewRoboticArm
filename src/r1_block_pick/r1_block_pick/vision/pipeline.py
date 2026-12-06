@@ -49,7 +49,7 @@ class PipelineResult:
     notes: list[str] = field(default_factory=list)
 
 
-def run(frame: Frame, cfg) -> PipelineResult:
+def run(frame: Frame, cfg, *, executor=None) -> PipelineResult:
     """执行完整识别流程。"""
     masks = cand.build_color_masks(frame.color, cfg.color)
     cloud = cand.build_candidate_cloud(frame, masks, cfg)
@@ -68,13 +68,27 @@ def run(frame: Frame, cfg) -> PipelineResult:
         notes.append("聚类为空：可适当增大 cluster.eps_m 或降低 min_points")
 
     blocks: list[Block] = []
-    for sel in clusters:
-        _process_cluster(sel, 0, cloud, frame, cfg, notes, blocks)
+    if executor is not None and len(clusters) > 1:
+        def measure(sel):
+            cluster_blocks, cluster_notes = [], []
+            _process_cluster(sel, 0, cloud, frame, cfg, cluster_notes, cluster_blocks)
+            return cluster_blocks, cluster_notes
+
+        for cluster_blocks, cluster_notes in executor.map(measure, clusters):
+            notes.extend(cluster_notes)
+            for block in cluster_blocks:
+                block.index = len(blocks)
+                blocks.append(block)
+    else:
+        for sel in clusters:
+            _process_cluster(sel, 0, cloud, frame, cfg, notes, blocks)
 
     # 每个物块都提取轮廓，天块与地块都要给出外接矩形四角点
+    color_mask = masks.candidate
     for block in blocks:
         block.skybox = extract_block_contour(frame.color, block.us, block.vs,
-                                            masks.candidate, cfg.color)
+                                            color_mask, cfg.color,
+                                            bridge_seam=block.decision.label == SKY and block.dual_color)
         if block.skybox is None:
             notes.append(f"物块 #{block.index} 轮廓提取失败")
         if block.decision.label in (SKY, EARTH):

@@ -1,0 +1,13 @@
+# 实机相机手动外参（眼在手上，父帧 link4）。
+#
+# position_m: MuJoCo 相机机体原点（光心）相对父帧的位置，与 MJCF <camera pos> 同语义。
+# rpy_deg:    相机机体相对父帧的姿态，父帧固定轴依次 Rz(yaw)·Ry(pitch)·Rx(roll)，单位度。
+#
+# 默认值与 4dof 眼在手上场景的相机朝向一致（对应的 MuJoCo xyaxes 为 "0 1 0  0 0 1"）。
+# 平移取实机值 -0.06；仿真为避开 link4 网格自遮挡用的是 -0.12，不改这里。
+# RealSense 彩色光心的 cm 级偏置按零处理，需要精确补偿时直接吸收进 position_m。
+parent_frame: link4
+child_frame: camera_link
+optical_frame: camera_color_optical_frame
+position_m: [-0.06, 0.06, 0.02]
+rpy_deg: [90.0, 0.0, 90.0]

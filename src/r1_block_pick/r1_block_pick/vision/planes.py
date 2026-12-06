@@ -131,8 +131,10 @@ def _fit_plane_ransac(points: np.ndarray, cfg) -> tuple[np.ndarray, np.ndarray] 
     normals = normals[valid] / lengths[valid][:, None]
     offsets = -np.einsum("ij,ij->i", normals, p0[valid])
 
-    dist = np.abs(sample @ normals.T + offsets[None, :])
-    counts = (dist < threshold).sum(axis=0)
+    dist = sample @ normals.T
+    dist += offsets[None, :]
+    np.abs(dist, out=dist)
+    counts = (dist < threshold).sum(axis=0, dtype=np.int32)
     best = int(np.argmax(counts))
     normal = normals[best].astype(np.float64)
     offset = float(offsets[best])
@@ -213,15 +215,14 @@ def fit_visible_faces(points: np.ndarray, K: np.ndarray, plane_cfg,
             normal, offset = -normal, -offset
 
         view = -centroid / (np.linalg.norm(centroid) + 1e-12)
-        if abs(float(normal @ view)) < float(cfg.visibility_dot):
-            remaining = np.setdiff1d(remaining, inlier_idx, assume_unique=False)
-            continue
+        if abs(float(normal @ view)) >= float(cfg.visibility_dot):
+            face = _measure_face(face_pts, inlier_idx, normal, offset, centroid, K, mcfg)
+            if face is not None and not _is_coplanar_with(face, faces, cfg):
+                faces.append(face)
 
-        face = _measure_face(face_pts, inlier_idx, normal, offset, centroid, K, mcfg)
-        if face is not None and not _is_coplanar_with(face, faces, cfg):
-            faces.append(face)
-
-        remaining = np.setdiff1d(remaining, inlier_idx, assume_unique=False)
+        keep = np.ones(remaining.size, dtype=bool)
+        keep[inlier_local] = False
+        remaining = remaining[keep]
 
     faces.sort(key=lambda f: f.indices.size, reverse=True)
     return faces
@@ -414,7 +415,7 @@ def _interior_depth_jump_ratio(us: np.ndarray, vs: np.ndarray, depth: np.ndarray
     if not np.any(inner):
         return 0.0
 
-    d = depth[y0:y1, x0:x1].astype(np.float32).copy()
+    d = depth[y0:y1, x0:x1].astype(np.float32)
     d[d <= 0] = np.nan
     gx = np.abs(np.diff(d, axis=1, prepend=np.nan))
     gy = np.abs(np.diff(d, axis=0, prepend=np.nan))

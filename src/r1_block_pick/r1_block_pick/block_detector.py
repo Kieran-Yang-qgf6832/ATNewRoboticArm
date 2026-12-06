@@ -11,6 +11,7 @@
 """
 
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import math
 import time
 
@@ -38,6 +39,20 @@ from .vision.grasp import build_targets
 from .vision.pipeline import run
 from .vision.preview import draw_preview, label
 from .vision.rules import EARTH, SKY, UNKNOWN
+
+MAX_FUTURE_S = 0.025
+
+
+def parse_camera_roi(value):
+    if not value.strip():
+        return None
+    try:
+        x, y, width, height = map(int, value.split(","))
+        if x >= 0 and y >= 0 and width > 0 and height > 0:
+            return x, y, width, height
+    except ValueError:
+        pass
+    raise ValueError("camera_roi 必须是空字符串或 x,y,width,height 四个像素整数")
 
 
 class BlockDetector(Node):
@@ -78,9 +93,11 @@ class BlockDetector(Node):
             raise ValueError("max_input_age 必须在 0.05 至 1.0 秒之间")
         self.rectified = bool(
             self.declare_parameter("rectified_input", False).value)
+        self.camera_roi = parse_camera_roi(
+            str(self.declare_parameter("camera_roi", "").value))
         # 仿真图像的 stamp 是 MuJoCo 仿真时间，而节点时钟（use_sim_time=false）
-        # 是墙钟；两者相差极大时 fresh() 会把每一帧都判过期。这个开关让节点
-        # 直接信任图像时间戳，与 view/red_quad_detector 的 stamp_from_image 同义。
+        # 是墙钟；两者相差极大时 frame_age_error() 会把每一帧都判过期。这个开关让
+        # 节点直接信任图像时间戳，与 view/red_quad_detector 的 stamp_from_image 同义。
         self.stamp_from_image = bool(
             self.declare_parameter("stamp_from_image", False).value)
         qos_name = str(
@@ -153,38 +170,61 @@ class BlockDetector(Node):
             self.inputs, 4, 0.025)
         self.sync.registerCallback(self.queue_frame)
         self.inputs[0].registerCallback(self.remember_color)
+        self.cluster_workers = ThreadPoolExecutor(
+            max_workers=4, thread_name_prefix="r1-vision")
         self.timer = self.create_timer(0.02, self.process_frame)
+
+    def destroy_node(self):
+        self.cluster_workers.shutdown()
+        return super().destroy_node()
 
     def remember_color(self, color):
         self.latest_color = color
 
     def queue_frame(self, color, depth, info):
+        error = self.frame_age_error(color, depth, self.get_clock().now())
+        if error:
+            self.get_logger().warning(
+                f"收到同步帧时，{error}", throttle_duration_sec=2.0)
+            return
         self.pending.append((color, depth, info))
 
     def process_frame(self):
-        """取最新一帧处理；TF 查询在 publish_frame 里做（带最新时刻兜底）。"""
+        """取最新一帧未过期的图像处理；TF 查询在 publish_frame 里做。"""
         now = self.get_clock().now()
-        if self.pending:
-            color, depth, info = self.pending[-1]
-            if self.fresh(Time.from_msg(color.header.stamp), now):
-                self.pending.clear()
-                self.publish_frame(color, depth, info)
-                return
+        for index in range(len(self.pending) - 1, -1, -1):
+            color, depth, info = self.pending[index]
+            if self.frame_age_error(color, depth, now):
+                continue
+            for _ in range(index + 1):
+                self.pending.popleft()
+            self.publish_frame(color, depth, info)
+            return
         if (self.latest_color is None or not self.preview
                 or not self.preview.get_subscription_count()
                 or time.monotonic() - self.last_preview < 0.2):
             return
         self.publish_preview(
             self.latest_color, None, {},
-            "Waiting for synchronized RGB-D")
+            "Waiting for fresh synchronized RGB-D")
 
-    def fresh(self, stamp, now):
-        if stamp.nanoseconds == 0:
-            return False
+    def frame_age_error(self, color, depth, now):
+        """RGB-D 双时间戳都新鲜才返回 None；仿真直接信任图像时间戳。"""
+        color_stamp = Time.from_msg(color.header.stamp)
+        depth_stamp = Time.from_msg(depth.header.stamp)
+        if not color_stamp.nanoseconds or not depth_stamp.nanoseconds:
+            return "RGB-D 含零时间戳"
         if self.stamp_from_image:
-            return True
-        age = (now - stamp).nanoseconds / 1e9
-        return -0.025 <= age <= self.max_age
+            return None
+        color_age = (now - color_stamp).nanoseconds / 1e9
+        depth_age = (now - depth_stamp).nanoseconds / 1e9
+        if all(-MAX_FUTURE_S <= age <= self.max_age
+               for age in (color_age, depth_age)):
+            return None
+        return (f"RGB-D 帧龄超限（彩色 {color_age * 1000:+.1f} ms，"
+                f"深度 {depth_age * 1000:+.1f} ms，"
+                f"允许 {-MAX_FUTURE_S * 1000:.0f} 到 "
+                f"{self.max_age * 1000:.0f} ms）")
 
     def publish_frame(self, color, depth, info):
         stamp = color.header.stamp
@@ -221,7 +261,7 @@ class BlockDetector(Node):
         targets = []
         try:
             analysis = run(self.decode_frame(color, depth, info),
-                           self.config)
+                           self.config, executor=self.cluster_workers)
             targets = build_targets(analysis, self.config)
         except (cv2.error, CvBridgeError, TransformException,
                 ValueError) as exc:
@@ -311,7 +351,7 @@ class BlockDetector(Node):
         elif tf_error:
             status = "Waiting for camera TF"
         if self.preview and self.preview.get_subscription_count():
-            self.publish_preview(color, analysis, accepted, status)
+            self.publish_preview(color, analysis, accepted, status, up_cam)
 
     def publish_pose_arrays(self, targets, parent, stamp):
         results = {kind: PoseArray() for kind in self.pose_pubs}
@@ -342,7 +382,7 @@ class BlockDetector(Node):
             self.get_logger().warning(
                 f"目标 {self.child_frame_id} 已失效（valid=false）")
 
-    def publish_preview(self, color, analysis, accepted, status):
+    def publish_preview(self, color, analysis, accepted, status, up_cam=None):
         self.last_preview = time.monotonic()
         try:
             if analysis is None:
@@ -350,8 +390,9 @@ class BlockDetector(Node):
                 label(image, status, (10, 21), (250, 250, 250))
             else:
                 image = draw_preview(
-                    analysis, accepted, status, up_cam=self.preview_up,
-                    show_reasons=self.camera_only)
+                    analysis, accepted, status,
+                    up_cam=up_cam if up_cam is not None else self.preview_up,
+                    show_reasons=True)
             msg = self.bridge.cv2_to_imgmsg(image, encoding="bgr8")
             msg.header = color.header
             self.preview.publish(msg)
@@ -360,10 +401,10 @@ class BlockDetector(Node):
                 f"预览图像失败：{exc}", throttle_duration_sec=2.0)
 
     def decode_frame(self, color, depth, info):
-        stamp = Time.from_msg(color.header.stamp)
         frame_id = color.header.frame_id
-        if not self.fresh(stamp, self.get_clock().now()):
-            raise ValueError("RGB-D 时间戳超出允许范围")
+        error = self.frame_age_error(color, depth, self.get_clock().now())
+        if error:
+            raise ValueError(f"开始识别时，{error}")
         if not frame_id or any(msg.header.frame_id != frame_id
                                for msg in (depth, info)):
             raise ValueError("彩色、对齐深度与内参必须使用同一光学坐标系")
@@ -376,6 +417,13 @@ class BlockDetector(Node):
         if not np.isfinite(intrinsics).all() or min(
                 intrinsics[0, 0], intrinsics[1, 1]) <= 0.0:
             raise ValueError("相机缺少有效内参")
+        if self.camera_roi is not None:
+            x, y, w, h = self.camera_roi
+            if x + w > info.width or y + h > info.height:
+                raise ValueError("camera_roi 超出相机画幅")
+            rows, cols = slice(y, y + h), slice(x, x + w)
+        else:
+            rows, cols = slice(None), slice(None)
         bgr = self.bridge.imgmsg_to_cv2(color, "bgr8")
         depth_image = self.bridge.imgmsg_to_cv2(depth, "passthrough")
         if depth.encoding not in ("16UC1", "32FC1") or (
@@ -395,8 +443,16 @@ class BlockDetector(Node):
                     intrinsics, np.asarray(info.d), None, intrinsics,
                     (info.width, info.height), cv2.CV_32FC1)
                 self.rectification = key, maps
-            bgr = cv2.remap(bgr, *maps, cv2.INTER_LINEAR)
-            depth_image = cv2.remap(depth_image, *maps, cv2.INTER_NEAREST)
+            roi_maps = tuple(rect[rows, cols] for rect in maps)
+            bgr = cv2.remap(bgr, *roi_maps, cv2.INTER_LINEAR)
+            depth_image = cv2.remap(
+                depth_image, *roi_maps, cv2.INTER_NEAREST)
+        else:
+            bgr, depth_image = bgr[rows, cols], depth_image[rows, cols]
+        if self.camera_roi is not None:
+            intrinsics = intrinsics.copy()
+            intrinsics[0, 2] -= x
+            intrinsics[1, 2] -= y
         scale = 0.001 if depth.encoding == "16UC1" else 1.0
         return Frame(color=bgr,
                      depth=depth_image.astype(np.float32) * scale,

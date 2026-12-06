@@ -11,6 +11,14 @@ import numpy as np
 from .pipeline import Block, PipelineResult
 from .rules import EARTH, SKY, UNKNOWN
 
+MIN_TOP_UP_DOT = float(np.cos(np.deg2rad(25.0)))
+
+
+def cube_top_candidate(block, up_cam):
+    if up_cam is None:
+        return None
+    return max(block.verified_faces, key=lambda face: face.normal @ up_cam, default=None)
+
 
 @dataclass
 class GraspTarget:
@@ -188,8 +196,8 @@ def _cube_contact(block, up_cam, reference_x, cfg, edge_m, min_faces):
 
     if up_cam is None:
         return fail("无世界 up，无法解算箱体")
-    top = max(block.verified_faces, key=lambda face: face.normal @ up_cam, default=None)
-    if top is None or top.normal @ up_cam < np.cos(np.deg2rad(25.0)):
+    top = cube_top_candidate(block, up_cam)
+    if top is None or top.normal @ up_cam < MIN_TOP_UP_DOT:
         return fail("无可信顶面（法向与 up 夹角超过 25°）")
     view = -top.center_3d / np.linalg.norm(top.center_3d)
     if top.normal @ view < float(cfg.grasp.min_top_facing):

@@ -18,7 +18,8 @@ def generate_launch_description():
         DeclareLaunchArgument("show_preview", default_value="false",
                               description="打开天空块识别预览窗口"),
         Node(package="r1_block_pick", executable="block_detector", output="screen",
-             parameters=[params, {"use_sim_time": use_sim_time}]),
+             parameters=[params, {"use_sim_time": use_sim_time}],
+             additional_env={"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "2"}),
         Node(package="r1_block_pick", executable="block_preview", output="screen",
              condition=IfCondition(LaunchConfiguration("show_preview"))),
     ])

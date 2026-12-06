@@ -134,7 +134,7 @@ ros2 run tasks task_runner --ros-args \
 # 终端 1：实机控制链路
 ros2 launch launch_pack arm_real.launch.py arm_type:=4dof
 
-# 终端 2：相机 + 检测；占位外参与 4dof 仿真一致，默认发布 base_link -> camera_link
+# 终端 2：相机 + 检测；外参取 view/config/camera_extrinsics.yaml，发布 link4 -> camera_link
 ros2 launch view view.launch.py target_face_mode:=top
 
 # 终端 3：任务层
@@ -154,13 +154,10 @@ ros2 run tasks task_runner --ros-args \
 # 终端 1：实机控制链路
 ros2 launch launch_pack arm_real.launch.py
 
-# 终端 2：手眼外参（先按 09 完成标定；不要再用 view 的占位外参）
-ros2 launch launch_pack handeye.launch.py
+# 终端 2：相机 + 检测 + 手眼外参（先按 09 完成标定）
+ros2 launch view view.launch.py camera_tf_source:=handeye
 
-# 终端 3：相机 + 检测，关闭占位外参避免双重 base_link -> camera_link
-ros2 launch view view.launch.py publish_camera_tf:=false
-
-# 终端 4：任务层
+# 终端 3：任务层
 ros2 run tasks task_runner --ros-args \
   -p task_sequence:="box_move_demo"
 ```

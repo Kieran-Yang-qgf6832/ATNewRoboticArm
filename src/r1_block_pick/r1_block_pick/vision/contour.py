@@ -24,7 +24,7 @@ class BlockBox:
 
 
 def extract_block_contour(color: np.ndarray, us: np.ndarray, vs: np.ndarray,
-                          color_mask: np.ndarray, cfg) -> BlockBox | None:
+                          color_mask: np.ndarray, cfg, *, bridge_seam=False) -> BlockBox | None:
     """以聚类像素为种子，取回同一物块的完整彩色轮廓，再拟合最小外接旋转矩形。"""
     h, w = color_mask.shape
     if us.size == 0:
@@ -34,26 +34,38 @@ def extract_block_contour(color: np.ndarray, us: np.ndarray, vs: np.ndarray,
     pad = 8
     x0, x1 = max(0, int(us.min()) - pad), min(w, int(us.max()) + pad + 1)
     y0, y1 = max(0, int(vs.min()) - pad), min(h, int(vs.max()) + pad + 1)
-    seed = np.zeros((y1 - y0, x1 - x0), np.uint8)
-    seed[vs - y0, us - x0] = 255
-    seed = _fill_holes(_close(seed, 7))
+    depth_seed = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    depth_seed[vs - y0, us - x0] = 255
+    seed = _fill_holes(_close(depth_seed, 7))
     region = color_mask[y0:y1, x0:x1].copy()
     region = _open(_close(region, 5), 3)
 
     # 红蓝两个色面可分离，但每个保留色面必须被本物块的深度种子支持。
     count, labels, stats, _ = cv2.connectedComponentsWithStats(region, connectivity=8)
-    selected = np.zeros_like(region)
+    if count <= 1:
+        return None
     seed_dilated = cv2.dilate(seed, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    support = seed_dilated > 0
     min_support = max(5, int(us.size * 0.002))
-    for idx in range(1, count):
-        component = labels == idx
-        if (stats[idx, cv2.CC_STAT_AREA] >= 20
-                and np.count_nonzero(component & (seed_dilated > 0)) >= min_support):
-            selected[component & (seed_dilated > 0)] = 255
+    if count == 2:
+        selected = cv2.bitwise_and(region, seed_dilated)
+        if stats[1, cv2.CC_STAT_AREA] < 20 or cv2.countNonZero(selected) < min_support:
+            return None
+    else:
+        supported_counts = np.bincount(labels[support], minlength=count)
+        keep = (stats[:, cv2.CC_STAT_AREA] >= 20) & (supported_counts >= min_support)
+        keep[0] = False
+        selected = (keep[labels] & support).astype(np.uint8) * 255
     # 深度种子可补齐颜色边缘的小缺口，但不能单独形成远离彩色区域的外凸飞点。
     if not np.any(selected):
         return None
     union = cv2.bitwise_or(selected, cv2.bitwise_and(seed, cv2.dilate(selected, np.ones((3, 3), np.uint8))))
+    used_components = _count_components(union)
+    if bridge_seam and used_components > 1:
+        # 只用本簇种子支持的窄缝补轮廓，保留宽缺口和无深度连接的分离候选。
+        bridged = cv2.bitwise_or(union, cv2.bitwise_and(_close(union, 9), _close(depth_seed, 9)))
+        if _count_components(bridged) == 1:
+            union, used_components = bridged, 1
     pts = _component_outline_points(union)
     if pts.shape[0] < 4:
         return None
@@ -66,7 +78,7 @@ def extract_block_contour(color: np.ndarray, us: np.ndarray, vs: np.ndarray,
     full_mask = np.zeros((h, w), np.uint8)
     full_mask[y0:y1, x0:x1] = union
     return BlockBox(quad=quad, rect=rect, area_px=float(rect[1][0] * rect[1][1]),
-                  mask=full_mask, outline=pts, used_components=_count_components(union))
+                  mask=full_mask, outline=pts, used_components=used_components)
 
 
 def _component_outline_points(mask: np.ndarray) -> np.ndarray:
@@ -110,8 +122,7 @@ def _close(mask: np.ndarray, k: int) -> np.ndarray:
 
 def _fill_holes(mask: np.ndarray) -> np.ndarray:
     h, w = mask.shape
-    flood = mask.copy()
-    flood_mask = np.zeros((h + 2, w + 2), np.uint8)
-    cv2.floodFill(flood, flood_mask, (0, 0), 255)
-    holes = cv2.bitwise_not(flood)
+    flood = cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    cv2.floodFill(flood, None, (0, 0), 255)
+    holes = cv2.bitwise_not(flood[1:h + 1, 1:w + 1])
     return cv2.bitwise_or(mask, holes)

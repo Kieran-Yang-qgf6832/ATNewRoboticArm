@@ -57,8 +57,8 @@ ros2 run view check_sim_vision --ros-args \
 
 当前结果：顶面心 1.42mm、法线 0.03°、箱心 4.59mm，mode=dual、`position_source=3`，PASS。
 
-> `check_sim_vision` 的 `parent_frame` 默认取 `PARAMS['base_frame']`（当前
-> `contracts.yaml` 是 `link4`）；验收 r1 时必须显式传 `base_link`。
+> `check_sim_vision` 的 `parent_frame` 默认取 `PARAMS['base_frame']`，当前
+> `contracts.yaml` 是 `base_link`；除非改过契约，验收 r1 时不用再显式传。
 
 ## 实机
 
@@ -67,8 +67,9 @@ ros2 launch view view.launch.py detector:=r1_block
 ```
 
 默认话题是 RealSense 的 `/camera/camera/*`；`world_frame` 默认 `base_link`（固定根，
-不要填随臂运动的 `link4`）。相机链由 `publish_camera_tf` 的 `link4→camera_link`
-占位外参或 `handeye.launch.py` 提供。
+不要填随臂运动的 `link4`）。相机链由 `view.launch.py` 的 `camera_tf_source` 统一提供：
+`manual` 读 `view/config/camera_extrinsics.yaml`，`handeye` 读 `.calib`，
+`none` 表示外部已有发布器。
 
 ## 预览 UI
 
@@ -85,6 +86,11 @@ ros2 launch r1_block_pick camera_preview.launch.py start_camera:=false
 
 `camera_preview` 走 `camera_only=true` 的独立预览链路，**不要与主检测器
 `block_detector` 同时启动**；`camera_pitch_deg` 按实际镜头俯角填（默认 35°）。
+相机和测试区固定时可用 `camera_roi:=120,100,400,280` 缩小处理区域
+（左上角 X、左上角 Y、宽、高，单位像素），给待识别物块的顶面和侧面留出余量。
+
+预览中青色 `TOP?` 表示该拟合面是最接近向上的候选面，但法向与 up 偏差超过 25°；
+这种帧不会发布天块目标，可据此判断相机俯角或观察位姿是否合适。
 
 **只开窗口**（主检测器或仿真已经在跑时，另开终端）：
 
@@ -117,6 +123,8 @@ ros2 run rqt_image_view rqt_image_view
 | `publish_target` | true | 发布 TargetFace + TF |
 | `publish_pose_array` | false | 旧 `/r1/blocks/{sky,earth}` 诊断输出 |
 | `publish_preview` | true | 发布 `/r1/blocks/preview` |
+| `camera_roi` | 空 | 可选识别区域 `x,y,width,height`（像素），内参原点同步平移 |
+| `max_input_age` | 0.35 | 彩色/深度帧龄上限（秒）；`stamp_from_image=true` 时跳过 |
 | `stamp_from_image` | false | 仿真图像是仿真时间、节点是墙钟，仿真必须 true |
 | `image_qos` | `sensor` | 仿真 CameraPlugin 用 `reliable` |
 

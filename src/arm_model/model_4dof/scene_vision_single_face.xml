@@ -12,8 +12,9 @@
     square_size_mm=350 作已知边长反推箱心，再由 target_face_mode=top
     发布顶面。两面的双面链路仍以 scene_vision.xml 为准。
 
-    相机安装位姿只在本文件定义一次：view_sim.launch.py 启动时直接解析
-    <camera> 元素（pos + xyaxes）生成 TF，渲染与算法用同一串数字。
+    相机安装位姿只在本文件定义一次：view_sim.launch.py 启动的
+    view/camera_tf_broadcaster（source:=mjcf）直接解析 <camera> 元素
+    （pos + xyaxes）生成 TF，渲染与算法用同一串数字。
   -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>

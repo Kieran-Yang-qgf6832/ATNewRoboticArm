@@ -13,6 +13,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
+        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -24,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'red_quad_detector = view.detector:main',
+            'camera_tf_broadcaster = view.camera_tf_broadcaster:main',
             'check_sim_vision = view.check_sim_vision:main',
             'check_grab_4dof = view.check_grab_4dof:main',
             'calib_board_detector = view.calib_board:main',

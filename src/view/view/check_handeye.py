@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """手眼标定复测：把标靶固定在桌面上，换多个机械臂姿态看 `base_link -> calib_board` 是否恒定。
 
-用法（先起 `ros2 launch launch_pack handeye.launch.py`，再起检测节点）：
+用法（先起 `ros2 launch view view.launch.py camera_tf_source:=handeye`，再起检测节点）：
 
     ros2 run view check_handeye
 
@@ -165,7 +165,8 @@ class HandeyeVerifier(Node):
                     self._missing += 1
                     if self._missing in (20, 200):
                         self.get_logger().warning(
-                            '查不到 %s -> %s：确认 handeye.launch.py 已发布 base->camera，'
+                            '查不到 %s -> %s：确认 view.launch.py 的 '
+                            'camera_tf_source:=handeye 已发布相机 TF，'
                             '且检测节点看到了标靶' % (self._base, self._marker))
                     time.sleep(period)
                     continue

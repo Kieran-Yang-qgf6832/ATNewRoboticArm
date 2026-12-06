@@ -5,7 +5,7 @@
 
     用途：在 5 自由度下验收 box_move（位置 + 工具轴 5 维 + 视觉）。
     相机安装位姿仍只在本文件定义一次，view_sim.launch.py 的 scene_path 必须指向
-    同一个文件，否则 TF 与渲染会不一致。
+    同一个文件（camera_tf_broadcaster 也从它解析 TF），否则 TF 与渲染会不一致。
   -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm_real_compat.xml"/>

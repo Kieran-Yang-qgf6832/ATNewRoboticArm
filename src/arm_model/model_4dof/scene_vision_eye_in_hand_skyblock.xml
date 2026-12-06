@@ -6,8 +6,9 @@
       - 相机不再固定在 worldbody，而是挂在 link4 里（见
         robotic_arm_eye_in_hand.xml），随机械臂运动；
       - 相机位姿取实机外参：相对 link4 平移 (-0.06, 0.06, 0.02)，
-        光轴沿 -link4 X；view_sim.launch.py 从机械臂 MJCF 解析这台相机，
-        发 link4 -> vision_camera_optical_frame 的静态 TF；
+        光轴沿 -link4 X；view_sim.launch.py 启动的 camera_tf_broadcaster
+        （source:=mjcf）从机械臂 MJCF 解析这台相机，发
+        link4 -> camera_link -> camera_color_optical_frame 的静态 TF；
       - 目标仍是 20cm 红蓝双拼天块，中心 (-0.5, 0, 0.1)、绕 z 45°，
         但观察位姿改成斜俯视：任务序列先关节运动到
         tasks_4dof.yaml 的 eih_see_box，再执行 box_move。

@@ -56,8 +56,8 @@ def build_color_masks(bgr: np.ndarray, cfg) -> ColorMasks:
     # 两色互斥：重叠像素归给饱和度更高的一方
     both = (red > 0) & (blue > 0)
     if np.any(both):
-        s = hsv[..., 1].astype(np.int16)
-        red_votes = (hsv[..., 0].astype(np.int16) < 12) | (hsv[..., 0] > 168)
+        hue = hsv[..., 0]
+        red_votes = (hue < 12) | (hue > 168)
         red[both & ~red_votes] = 0
         blue[both & red_votes] = 0
     return ColorMasks(red=red, blue=blue)
@@ -90,12 +90,18 @@ def _drop_small_components(mask: np.ndarray, min_area: int) -> np.ndarray:
 
 def fly_pixel_mask(depth: np.ndarray, threshold_m: float) -> np.ndarray:
     """深度阶跃处的前景-背景混合像素(飞点)。"""
-    d = depth.astype(np.float32).copy()
+    d = depth.astype(np.float32)
     d[d <= 0] = np.nan
-    gx = np.abs(np.diff(d, axis=1, prepend=np.nan))
-    gy = np.abs(np.diff(d, axis=0, prepend=np.nan))
-    jump = np.nan_to_num(np.maximum(gx, gy), nan=0.0, posinf=0.0) > threshold_m
-    jump = jump.astype(np.uint8)
+    # 左边界和上边界缺少一项差分。其余位置保留原来补 NaN 差分的 float64 精度。
+    gx = np.subtract(d[1:, 1:], d[1:, :-1], dtype=np.float64)
+    gy = np.subtract(d[1:, 1:], d[:-1, 1:], dtype=np.float64)
+    np.abs(gx, out=gx)
+    np.abs(gy, out=gy)
+    np.maximum(gx, gy, out=gx)
+    jump = np.full(d.shape, threshold_m < 0, dtype=np.uint8)
+    # 原先将无效差分记作零，正的深度阈值下只比较有效差分。
+    gx[~np.isfinite(gx)] = 0
+    jump[1:, 1:] = gx > threshold_m
     jump = cv2.dilate(jump, np.ones((3, 3), np.uint8), iterations=1)
     return jump.astype(bool)
 
@@ -107,7 +113,7 @@ def statistical_outlier_mask(points: np.ndarray, knn: int, std_ratio: float) -> 
     try:
         import open3d as o3d
 
-        pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points.astype(np.float64)))
+        pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points))
         _, ind = pcd.remove_statistical_outlier(nb_neighbors=int(knn), std_ratio=float(std_ratio))
         keep = np.zeros(points.shape[0], dtype=bool)
         keep[np.asarray(ind, dtype=np.int64)] = True
@@ -130,13 +136,21 @@ def build_candidate_cloud(frame: Frame, masks: ColorMasks, cfg) -> CandidateClou
 
     raw = masks.candidate > 0
     valid_depth = (depth > dmin) & (depth < dmax)
-    fly = fly_pixel_mask(depth, float(pc.fly_edge_m))
-
-    keep = raw & valid_depth & ~fly
+    keep = raw & valid_depth
+    fly_count = 0
+    if np.any(keep):
+        x, y, w, h = cv2.boundingRect(keep.view(np.uint8))
+        # 差分与膨胀各需一像素邻域，保留两像素再局部计算。
+        rows = slice(max(0, y - 2), y + h + 2)
+        cols = slice(max(0, x - 2), x + w + 2)
+        candidate = keep[rows, cols]
+        fly = fly_pixel_mask(depth[rows, cols], float(pc.fly_edge_m))
+        fly_count = int(np.count_nonzero(candidate & fly))
+        candidate &= ~fly
     dropped = {
         "color_px": int(raw.sum()),
         "invalid_depth_px": int((raw & ~valid_depth).sum()),
-        "fly_px": int((raw & valid_depth & fly).sum()),
+        "fly_px": fly_count,
         "background_px": 0,
         "outlier_pts": 0,
     }

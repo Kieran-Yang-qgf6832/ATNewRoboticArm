@@ -5,14 +5,16 @@
     往里面加一个可碰撞箱子会让激励轨迹在它不知道的情况下撞上去，按 docs/bugs.md O11
     的教训，接触冲量会直接污染辨识数据。默认仿真仍加载 scene.xml，不受本文件影响。
 
-    相机安装位姿只在本文件定义一次：view_sim.launch.py 启动时直接解析下面的
-    <camera> 元素（pos + xyaxes）生成 TF，渲染与算法用的是同一串数字。
+    相机安装位姿只在本文件定义一次：view_sim.launch.py 启动的
+    view/camera_tf_broadcaster（source:=mjcf）直接解析下面的 <camera> 元素
+    （pos + xyaxes）生成 TF，渲染与算法用的是同一串数字。
 
     MuJoCo 相机约定：X 右、Y 上、光轴沿 -Z。这里 Y 取世界 +Z，因此光轴严格水平；
     X 取 (-0.18429, -0.98288, 0)，光轴 -Z = (0.98288, -0.18429, 0)，正好指向箱心
     (0.8, 0, 0.175)——相机在 base_link 的 +y 0.15 m、与箱心同高 z=0.175。
-    ROS 光学帧（X 右、Y 下、Z 前）与相机帧差一个绕 X 的 180°，由 launch 的第二段
-    静态 TF 固定承担，本文件不掺和。
+    ROS 光学帧（X 右、Y 下、Z 前）与相机帧差一个绕 X 的 180°，由
+    camera_tf_broadcaster 的 camera_link -> camera_color_optical_frame 固定承担，
+    本文件不掺和。
   -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>

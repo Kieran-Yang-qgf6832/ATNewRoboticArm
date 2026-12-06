@@ -23,7 +23,9 @@ ros2 launch view view.launch.py target_face_mode:=top
 | `square_size_mm` | 350 |
 | `dual_color` | false |
 | `single_face_max_reprojection_px` | 5.0（0 = 不限制） |
-| `publish_camera_tf` | true |
+| `camera_tf_source` | manual（默认）/ handeye / none |
+| `extrinsics_file` | `view/config/camera_extrinsics.yaml` |
+| `calib_file` | 留空则按 `handeye_name` 查找 `.ros/easy_handeye2/<name>.calib` |
 | `target_face_mode` | frontal/top |
 
 ## 通过判据
@@ -33,5 +35,5 @@ ros2 launch view view.launch.py target_face_mode:=top
 
 ## 失败信号
 
-- 父帧非 optical；top 缺 world→相机 TF；publish_camera_tf 与 handeye 抢 TF。
+- 父帧非 optical；top 缺 world→相机 TF；`camera_tf_source` 指向的外参/标定文件缺失。
 - 单面 PnP 重投影超过 `single_face_max_reprojection_px` → `has_box=false`。

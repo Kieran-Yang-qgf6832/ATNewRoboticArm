@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from .geometry import backproject
+from .grasp import MIN_TOP_UP_DOT, cube_top_candidate
 from .rules import EARTH, SKY, UNKNOWN
 
 
@@ -14,12 +15,14 @@ def label(image, value, origin, color):
 
 
 def draw_faces(image, block, intrinsics, up_cam):
+    top = cube_top_candidate(block, up_cam)
     for face in block.verified_faces:
         name, color = "FACE", (255, 195, 70)
         if up_cam is not None:
             alignment = float(face.normal @ up_cam)
-            if alignment >= np.cos(np.deg2rad(25.0)):
-                name, color = "TOP", (255, 220, 35)
+            if face is top and alignment > np.sqrt(0.5):
+                name = "TOP" if alignment >= MIN_TOP_UP_DOT else "TOP?"
+                color = (255, 220, 35)
             elif abs(alignment) <= .35:
                 name, color = "SIDE", (25, 170, 255)
         # Fit in the face plane, then project its four corners back into the image.
@@ -29,7 +32,7 @@ def draw_faces(image, block, intrinsics, up_cam):
         if block.decision.label == SKY:
             # Keep the top face's centre clear for the suction point marker.
             value = name
-            y += 16 if name == "TOP" else 0
+            y += 16 if name.startswith("TOP") else 0
         else:
             value = f"{name} {100 * face.edge_est:.1f} cm"
         text_width, _ = cv2.getTextSize(value, cv2.FONT_HERSHEY_SIMPLEX, .52, 1)[0]
@@ -59,8 +62,9 @@ def draw_preview(result, targets, status, up_cam=None, show_reasons=False):
         else:
             continue
         corners = np.array(block.skybox.corners_xy, dtype=np.int32)
+        # Validated face fits can be inspected before the grasp pose passes its checks.
         if kind in (EARTH, SKY) and block.verified_faces:
-            draw_faces(image, block, result.frame.K, target.up_cam if target is not None else up_cam)
+            draw_faces(image, block, result.frame.K, up_cam)
         else:
             cv2.polylines(image, [corners], True, color, 2, cv2.LINE_AA)
         if kind == SKY and target is not None:
@@ -76,6 +80,15 @@ def draw_preview(result, targets, status, up_cam=None, show_reasons=False):
         if show_reasons and target is None:
             if kind != UNKNOWN:
                 reason = "Pose geometry failed"
+                if kind == SKY and up_cam is None:
+                    reason = "Waiting for camera-to-base TF"
+                elif kind == SKY:
+                    top = cube_top_candidate(block, up_cam)
+                    if top is not None:
+                        alignment = float(top.normal @ up_cam)
+                        if alignment < MIN_TOP_UP_DOT:
+                            angle = np.degrees(np.arccos(np.clip(alignment, -1.0, 1.0)))
+                            reason = f"Normal to up: {angle:.0f} deg (>25)"
             elif block.boundary.truncated:
                 reason = "Image edge"
             elif block.boundary.occluded:

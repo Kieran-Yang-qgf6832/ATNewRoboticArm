@@ -35,13 +35,17 @@
 
     ros2 launch view view.launch.py target_face_mode:=top
 
-占位相机外参：默认 publish_camera_tf:=true 会发布一条 `base_link -> camera_link` 静态 TF，
-位姿取的正是 4dof 仿真场景（arm_model/model_4dof/scene_vision.xml）里相机的安装位置，
-因此实机视觉看到的外参和仿真完全一致，不需要先做手眼标定就能用顶面模式。
-它只是占位值：真做了标定（launch_pack/handeye.launch.py 发的也是同一对帧）之后要关掉，
-否则两路发布器会抢同一个子帧：
+相机 TF 由 view/camera_tf_broadcaster 统一发布，用 camera_tf_source 选数据源：
 
-    ros2 launch view view.launch.py publish_camera_tf:=false
+    manual   读 view/config/camera_extrinsics.yaml（XYZ + RPY 度，默认）
+    handeye  读 easy_handeye2 的 .calib
+    none     外部已有发布器，本 launch 不发相机 TF
+
+实机默认发布 `link4 -> camera_link`，光学段由 RealSense 驱动补上：
+
+    ros2 launch view view.launch.py camera_tf_source:=manual
+    ros2 launch view view.launch.py camera_tf_source:=handeye \\
+        calib_file:=/abs/path/xxx.calib
 """
 
 from launch import LaunchDescription
@@ -53,13 +57,7 @@ from launch.substitutions import (AndSubstitution, LaunchConfiguration,
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
-from robot_contracts import PARAMS, TOPICS
-from robot_contracts.camera_pose import sim_camera_link_pose
-
-
-def _fmt(value):
-    """格式化 TF 参数，顺手把 -0.0 抹成 0.0，命令行里好看。"""
-    return '%.9f' % (value if abs(value) > 5e-10 else 0.0)
+from robot_contracts import TOPICS
 
 
 def generate_launch_description():
@@ -88,11 +86,22 @@ def generate_launch_description():
             'start_detector', default_value='true',
             description='是否同时启动红色色块检测节点'),
         DeclareLaunchArgument(
-            'publish_camera_tf', default_value='true',
+            'camera_tf_source', default_value='manual',
             description=(
-                '发布与 4dof 仿真位姿一致的占位外参 base_link -> camera_link；'
-                '真做过手眼标定后要置 false，否则会和 handeye.launch.py 抢同一对帧'
+                '相机 TF 源：manual=读 extrinsics_file；'
+                'handeye=读 calib_file/.calib；none=外部已有发布器'
             )),
+        DeclareLaunchArgument(
+            'extrinsics_file',
+            default_value=PathJoinSubstitution([
+                FindPackageShare('view'), 'config', 'camera_extrinsics.yaml']),
+            description='manual 源使用的 XYZ+RPY 外参 YAML'),
+        DeclareLaunchArgument(
+            'calib_file', default_value='',
+            description='handeye 源的 .calib 路径；留空则按 handeye_name 在工作区查找'),
+        DeclareLaunchArgument(
+            'handeye_name', default_value='arm5dof_realsense',
+            description='handeye 源的标定名，用于查找 .ros/easy_handeye2/<name>.calib'),
         DeclareLaunchArgument(
             'display', default_value='true',
             description='是否开 OpenCV 预览窗口'),
@@ -185,27 +194,21 @@ def generate_launch_description():
         }.items(),
     )
 
-    # 占位相机外参：与仿真同一套数字（换算见 robot_contracts.camera_pose）。
-    # 子帧用 camera_link 而不是光学帧——RealSense 驱动里光学帧已经有父帧
-    # camera_color_frame，再挂一个父帧会把驱动那段 TF 覆盖掉。
-    camera_tf_position, camera_tf_rotation = sim_camera_link_pose()
+    # 相机 TF 统一由 camera_tf_broadcaster 发布；source 单值枚举避免手动外参
+    # 和手眼标定同时抢 camera_link。
     camera_tf = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='camera_mount_tf',
+        package='view',
+        executable='camera_tf_broadcaster',
+        name='camera_tf_broadcaster',
         output='screen',
-        condition=IfCondition(LaunchConfiguration('publish_camera_tf')),
-        arguments=[
-            '--x', _fmt(camera_tf_position[0]),
-            '--y', _fmt(camera_tf_position[1]),
-            '--z', _fmt(camera_tf_position[2]),
-            '--qx', _fmt(camera_tf_rotation[0]),
-            '--qy', _fmt(camera_tf_rotation[1]),
-            '--qz', _fmt(camera_tf_rotation[2]),
-            '--qw', _fmt(camera_tf_rotation[3]),
-            '--frame-id', PARAMS['base_frame'],
-            '--child-frame-id', 'camera_link',
-        ],
+        condition=IfCondition(PythonExpression([
+            "'", LaunchConfiguration('camera_tf_source'), "' != 'none'"])),
+        parameters=[{
+            'source': LaunchConfiguration('camera_tf_source'),
+            'extrinsics_file': LaunchConfiguration('extrinsics_file'),
+            'calib_file': LaunchConfiguration('calib_file'),
+            'handeye_name': LaunchConfiguration('handeye_name'),
+        }],
     )
 
     parameters = {

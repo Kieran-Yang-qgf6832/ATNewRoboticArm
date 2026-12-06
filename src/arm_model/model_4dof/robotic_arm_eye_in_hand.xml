@@ -7,15 +7,16 @@
     vision_camera。除这台相机外，关节限位、惯量、几何、执行器、传感器
     必须与 robotic_arm.xml 保持一致；改源模型时两份一起同步。
 
-    相机安装值来自实机外参（robot_contracts.camera_pose 的 SIM_CAMERA_POS /
-    SIM_CAMERA_XYAXES 加 CAMERA_LINK_YAW/PITCH=90° 的等效结果）：
+    相机安装值来自实机外参（view/config/camera_extrinsics.yaml 的 XYZ+RPY
+    等价结果）：
       相对 link4 平移 (-0.12, 0.06, 0.02)；实机外参是 -0.06，但仿真
       link4 的 mesh 比实机外形大，-0.06 处相机位于 mesh 内部（mj_ray 到
-      目标只走 1.8cm 就撞到自身），因此视觉场景沿光轴前移 6cm（含 RealSense 光心相对 camera_link 的偏置）；实机
-      launch 仍用实机值 -0.06。
+      目标只走 1.8cm 就撞到自身），因此视觉场景沿光轴前移 6cm（含 RealSense
+      光心相对 camera_link 的偏置）；实机 launch 仍用实机值 -0.06。
       MuJoCo 相机 X 轴 = link4 Y，Y 轴 = link4 Z，光轴 -Z = -link4 X。
-    view_sim.launch.py 从本文件解析这台相机，发 link4 -> 光学帧的静态 TF；
-    世界坐标由 robot_state_publisher 的 base_link -> link4 动态链补上。
+    view_sim.launch.py 启动的 camera_tf_broadcaster（source:=mjcf）从本文件
+    解析这台相机，发 link4 -> camera_link -> camera_color_optical_frame 的静态
+    TF；世界坐标由 robot_state_publisher 的 base_link -> link4 动态链补上。
     ==========================================================================
     关节限位必须与 robotic_arm.urdf 的 <limit> 完全一致。控制器用 URDF 建立模型：
     IKSolver 会把逆解种子按 URDF 限位截断，并把迭代步长限制在限位之内。若 MJCF
