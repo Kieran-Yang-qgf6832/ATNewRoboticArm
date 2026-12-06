@@ -13,8 +13,9 @@
 # 注意：这里只声明 suction_plugin 一个新 key，不会影响基础 yaml 里的
 # vision_camera_plugin（ROS2 参数按 key 合并，同名 key 才覆盖）。
 
-# 位置收敛判据放宽到 5 cm（基础 yaml 是 1 mm）。俯视抓块下降段在奇异点
-# 附近 IK 跳分支，1 mm 收敛会把 joint3 推出限位；5 cm 对吸盘取放足够。
+# 位置**通过**容差放宽到 5 cm（基础 yaml 是 1 mm）；收敛容差仍继承基础 yaml 的
+# pos_move_convergence_tolerance=1 mm。通过容差只负责“追不上时允许停在附近”，
+# 不能再拿去当收敛判据，否则 IK 会每 ~5 cm 才更新一次命令，形成 0.13 rad 阶梯。
 arm_controller:
   ros__parameters:
     pos_move_tolerance: 0.05

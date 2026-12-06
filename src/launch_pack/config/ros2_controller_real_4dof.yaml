@@ -5,8 +5,8 @@
 # 四轴实机在最后叠加本文件，把下面几项改回四轴 profile 的语义：
 #   - task_mapping：四轴是 xz_axis2d（[x, z, 工具 -x 偏航/俯仰]，让出 y）；
 #   - allow_constrained_traj：实机抓块需要放行 pos_move / box_move / cart_waypoints；
-#   - pos_move_tolerance：与 ros2_controller_vision_4dof.yaml 一致放宽到 5 cm，
-#     俯视抓块下降段在奇异点附近 IK 跳分支，1 mm 收敛会把 joint3 推出限位；
+#   - pos_move_tolerance：位置**通过**容差，放宽到 5 cm；收敛容差继承基础 yaml 的
+#     pos_move_convergence_tolerance=1 mm（不再用 5 cm 当收敛判据，否则命令会阶梯跳变）；
 #   - default_kp/default_kd：共享 real yaml 的六轴数组会覆盖四轴 profile 的增益，
 #     这里恢复 4dof.yaml 的值（固件不接收 kp/kd，控制器仍用它们计算 effort）。
 #

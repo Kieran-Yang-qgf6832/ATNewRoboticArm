@@ -15,16 +15,9 @@ public:
     //                  求解失败时其内容保持不变（不会清零）。
     bool inverse_kinematic(const Eigen::VectorXd& task_pos, Eigen::VectorXd* joint_pos);
 
-    /// 设置按轨迹生效的收敛容差与零空间偏好权重（仅标量赋值，实时路径安全）
-    /// @param tolerance >0 时替代 IKSolver::Tuning::tolerance（米）；<=0 用默认值
-    /// @param axis_tolerance >0 时启用位置/工具轴分离判据（弧度）；<=0 用单一误差范数
-    /// @param nullspace_weight 0 = 关闭偏好
-    /// @param axis_accept_tolerance >0 时工具轴的通过容差（弧度，应 >= axis_tolerance）；
-    ///        <=0 表示与收敛容差相同（严格行为）
-    /// @param position_accept_tolerance >0 时位置的通过容差（米，应 >= tolerance）；
-    ///        <=0 表示与收敛容差相同（严格行为）
-    void set_solve_options(double tolerance, double axis_tolerance, double nullspace_weight,
-                           double axis_accept_tolerance = 0.0, double position_accept_tolerance = 0.0);
+    /// 设置按轨迹生效的收敛容差、通过容差与零空间偏好权重（仅标量赋值，实时路径安全）
+    /// @param options 字段语义见 @ref SolveOptions；0 哨兵语义与 IKSolver 一致
+    void set_solve_options(const SolveOptions& options);
 
     /// 设置/清除零空间偏好的参考位形（轨迹起点关节角）
     void set_posture_reference(const Eigen::VectorXd& reference);

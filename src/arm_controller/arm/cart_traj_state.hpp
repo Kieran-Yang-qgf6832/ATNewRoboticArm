@@ -96,16 +96,19 @@ private:
 
     /// 当前轨迹的任务空间模式（由 CartTrajCmd.mode 决定，默认 6 维）
     PoseMode pose_mode_{PoseMode::kFullPose};
-    /// 位置约束类轨迹的容差：纯位置容差（米）、工具 z 轴角容差（弧度）、零空间偏好权重
-    double position_tolerance_{1e-3};
-    /// 位置**通过**容差（米）：由 CartTrajCmd.position_pass_tolerance 按轨迹下发。
-    /// 迭代收敛判据仍是 position_tolerance_；跑完未收敛时，停在最近可达位姿上，
-    /// 位置误差在该值以内仍算成功。0 = 与收敛判据相同（严格）。
-    double position_pass_tolerance_{0.0};
-    /// 工具 z 轴的**通过**容差（弧度）；仅 position-and-axis 模式使用，与任务层验收同值
-    double axis_tolerance_{8.726646259971648e-2}; ///< 5°
-    /// 工具 z 轴的**收敛**容差（弧度）：迭代一进入就停，保证能对齐的目标精确对齐
-    double axis_converge_tolerance_{1.7453292519943296e-2}; ///< 1°
+    /// 位置收敛容差（米）：迭代停止判据，参数 pos_move_convergence_tolerance。
+    /// 必须保持紧值（默认 1 mm），否则热启动解在容差内会让命令变成阶梯式跳变。
+    double position_convergence_tolerance_{1e-3};
+    /// 位置通过容差（米）：参数 pos_move_tolerance；迭代跑完仍未收敛时，停滞点
+    /// 位置误差在该值以内仍判成功（允许停在最近可达位姿）。
+    double position_accept_tolerance_{1e-3};
+    /// 单条轨迹的位置通过容差覆盖值（米）：来自 CartTrajCmd.position_pass_tolerance。
+    /// 0 = 使用 position_accept_tolerance_；非 0 时与收敛容差取 max。
+    double position_accept_tolerance_override_{0.0};
+    /// 工具 z 轴的收敛容差（弧度）：迭代一进入就停，保证能对齐的目标精确对齐
+    double axis_convergence_tolerance_{1.7453292519943296e-2}; ///< 1°
+    /// 工具 z 轴的通过容差（弧度）；仅 position-and-axis 模式使用，与任务层验收同值
+    double axis_accept_tolerance_{8.726646259971648e-2}; ///< 5°
     double nullspace_weight_{0.0};
     Eigen::VectorXd posture_reference_;            ///< 位置约束轨迹起点的关节角（构造期分配）
     /// 位置约束类轨迹的预检中间采样点数（构造期按实时预算 clamp）

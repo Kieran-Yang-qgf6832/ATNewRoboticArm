@@ -222,7 +222,7 @@ bool InertialHoldState::enter(const std::string& last_state, const rclcpp::Time&
 
     // 逆解按「热启动 + 紧迭代预算」配置；离开时在 exit() 里恢复默认 200 次。
     factory->arm_solve_->set_iteration_limit(ik_iterations_);
-    factory->arm_solve_->set_solve_options(0.0, 0.0, 0.0);
+    factory->arm_solve_->set_solve_options(SolveOptions{});
     factory->arm_solve_->clear_posture_reference();
 
     write_command(true);

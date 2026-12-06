@@ -66,13 +66,24 @@ int main(int argc, char** argv) {
     IKSolver solver(model, mapping);
     constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
     if (axis_mode) {
-        // 与控制器 yaml 的默认值一致：收敛 1°、通过 5°。只按收敛判据会报 Unreachable，
-        // 看不出「差 3° 但已经能用」，排查放宽区间时容易误判；--accept-axis 1 可回到严格行为。
+        // 与控制器 yaml 的默认值一致：位置收敛 1 mm、通过 accept_position；轴收敛 1°、通过 5°。
+        // 只按收敛判据会报 Unreachable，看不出「差 3° 但已经能用」；
+        // --accept-axis 1 可回到严格行为。
         mapping->set_pose_mode(PoseMode::kPositionAndToolAxis);
-        solver.set_solve_options(1e-3, 1.0 * kDegToRad, 0.005, accept_axis_deg * kDegToRad, accept_position_m);
+        SolveOptions options;
+        options.position_convergence_tolerance = 1e-3;
+        options.position_accept_tolerance      = accept_position_m;
+        options.axis_convergence_tolerance     = 1.0 * kDegToRad;
+        options.axis_accept_tolerance          = accept_axis_deg * kDegToRad;
+        options.nullspace_weight               = 0.005;
+        solver.set_solve_options(options);
     } else if (position_only) {
         mapping->set_pose_mode(PoseMode::kPositionOnly);
-        solver.set_solve_options(1e-3, 0.0, 0.005, 0.0, accept_position_m);
+        SolveOptions options;
+        options.position_convergence_tolerance = 1e-3;
+        options.position_accept_tolerance      = accept_position_m;
+        options.nullspace_weight               = 0.005;
+        solver.set_solve_options(options);
     }
 
     const int dof = model->dof();

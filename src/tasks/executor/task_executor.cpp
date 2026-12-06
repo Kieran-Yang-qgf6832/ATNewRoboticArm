@@ -1960,8 +1960,8 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
         constrain_tool_axis ? robot_msgs::msg::CartTrajCmd::MODE_POSITION_AND_TOOL_AXIS : robot_msgs::msg::CartTrajCmd::MODE_POSITION_ONLY;
     const std::vector<std::vector<float>> points{to_float(start_pose), to_float(target_pose)};
     const std::vector<float> seconds{0.0f, static_cast<float>(step.duration)};
-    // 位置通过容差随轨迹下发：控制器收敛判据不变，追不上时停在最近可达位姿，
-    // 误差在该值以内仍执行。0 = 严格（与控制器 pos_move_tolerance 相同）。
+    // 位置通过容差随轨迹下发：控制器收敛判据不变（pos_move_convergence_tolerance=1 mm），
+    // 追不上时停在最近可达位姿，误差在该值以内仍执行。0 = 用控制器全局通过容差。
     if (!ctx_->publish_cart_traj(points, seconds, mode, position_pass_tolerance)) {
         return fail("failed to publish the position-constrained trajectory");
     }

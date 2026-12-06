@@ -17,13 +17,12 @@ IKSolver::Tuning& IKSolver::tuning() {
     return instance;
 }
 
-void IKSolver::set_solve_options(double tolerance, double axis_tolerance, double nullspace_weight, double axis_accept_tolerance,
-                                 double position_accept_tolerance) {
-    tolerance_override_          = tolerance;
-    axis_tolerance_override_     = axis_tolerance;
-    nullspace_weight_            = nullspace_weight;
-    axis_accept_tolerance_       = axis_accept_tolerance;
-    position_accept_tolerance_   = position_accept_tolerance;
+void IKSolver::set_solve_options(const SolveOptions& options) {
+    tolerance_override_        = options.position_convergence_tolerance;
+    axis_tolerance_override_   = options.axis_convergence_tolerance;
+    nullspace_weight_          = options.nullspace_weight;
+    axis_accept_tolerance_     = options.axis_accept_tolerance;
+    position_accept_tolerance_ = options.position_accept_tolerance;
 }
 
 void IKSolver::set_iteration_limit(int limit) {

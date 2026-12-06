@@ -63,31 +63,46 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
         static_cast<double>(comp_freeze_fault_ns_) / 1e6, ik_iterations_);
 
     // C6：参数必须在 on_init 里 auto_declare 才能读到；构造期读一次并打出实际生效值。
-    position_tolerance_    = factory->node_->get_parameter("pos_move_tolerance").as_double();
-    nullspace_weight_      = factory->node_->get_parameter("pos_move_nullspace_weight").as_double();
-    precheck_sample_count_ = factory->node_->get_parameter("pos_move_precheck_samples").as_int();
-    real_mode_             = factory->node_->get_parameter("real_mode").as_bool();
-    allow_constrained_traj_ = factory->node_->get_parameter("allow_constrained_traj").as_bool();
-    if (!(position_tolerance_ > 0.0)) {
-        position_tolerance_ = 1e-3;
+    // 收敛容差决定 IK 每拍是否真正更新；通过容差只在追不上时放行，两者不能混用。
+    position_convergence_tolerance_ = factory->node_->get_parameter("pos_move_convergence_tolerance").as_double();
+    position_accept_tolerance_      = factory->node_->get_parameter("pos_move_tolerance").as_double();
+    nullspace_weight_               = factory->node_->get_parameter("pos_move_nullspace_weight").as_double();
+    precheck_sample_count_          = factory->node_->get_parameter("pos_move_precheck_samples").as_int();
+    real_mode_                      = factory->node_->get_parameter("real_mode").as_bool();
+    allow_constrained_traj_         = factory->node_->get_parameter("allow_constrained_traj").as_bool();
+    if (!(position_convergence_tolerance_ > 0.0)) {
+        position_convergence_tolerance_ = 1e-3;
+    }
+    if (!(position_accept_tolerance_ > 0.0)) {
+        position_accept_tolerance_ = position_convergence_tolerance_;
+    }
+    if (position_convergence_tolerance_ > position_accept_tolerance_) {
+        // 收敛判据不能比通过判据更松：否则 IK 会在目标还差很远时提前停止更新命令。
+        const double configured_convergence = position_convergence_tolerance_;
+        position_convergence_tolerance_     = position_accept_tolerance_;
+        RCLCPP_WARN(
+            factory->node_->get_logger(),
+            "pos_move_convergence_tolerance (%.3g m) > pos_move_tolerance (%.3g m); "
+            "using the pass tolerance for both",
+            configured_convergence, position_accept_tolerance_);
     }
     if (!(nullspace_weight_ > 0.0)) {
         nullspace_weight_ = 0.0;
     }
     // 工具 z 轴角容差：配置单位是度，内部统一用弧度。非法值退回 5°（通过）/ 1°（收敛）。
     // 两档的语义：迭代先按收敛容差走，进入即停；跑完仍未达到时再用通过容差裁决。
-    const double axis_tolerance_deg = factory->node_->get_parameter("pos_move_axis_tolerance_deg").as_double();
-    axis_tolerance_                 = axis_tolerance_deg > 0.0 ? axis_tolerance_deg * kDegToRad : 5.0 * kDegToRad;
-    const double axis_converge_deg  = factory->node_->get_parameter("pos_move_axis_converge_tolerance_deg").as_double();
-    axis_converge_tolerance_        = axis_converge_deg > 0.0 ? axis_converge_deg * kDegToRad : kDegToRad;
-    if (axis_converge_tolerance_ > axis_tolerance_) {
+    const double axis_accept_deg   = factory->node_->get_parameter("pos_move_axis_tolerance_deg").as_double();
+    axis_accept_tolerance_         = axis_accept_deg > 0.0 ? axis_accept_deg * kDegToRad : 5.0 * kDegToRad;
+    const double axis_converge_deg = factory->node_->get_parameter("pos_move_axis_converge_tolerance_deg").as_double();
+    axis_convergence_tolerance_    = axis_converge_deg > 0.0 ? axis_converge_deg * kDegToRad : kDegToRad;
+    if (axis_convergence_tolerance_ > axis_accept_tolerance_) {
         // 收敛判据比通过判据还松时没有任何意义（迭代会比验收更早停），clamp 并提示。
-        axis_converge_tolerance_ = axis_tolerance_;
+        axis_convergence_tolerance_ = axis_accept_tolerance_;
         RCLCPP_WARN(
             factory->node_->get_logger(),
             "pos_move_axis_converge_tolerance_deg (%.3g deg) > pos_move_axis_tolerance_deg (%.3g deg); "
             "using the pass tolerance for both",
-            axis_converge_deg, axis_tolerance_deg);
+            axis_converge_deg, axis_accept_deg);
     }
     precheck_sample_count_          = std::clamp(precheck_sample_count_, 0, kMaxPrecheckSamples);
     precheck_samples_.resize(static_cast<std::size_t>(kMaxPrecheckSamples));
@@ -111,10 +126,10 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
 
     RCLCPP_INFO(
         factory->node_->get_logger(),
-        "cart constraint: position_tolerance=%.3g m, axis_tolerance=%.3g deg (converge %.3g deg), nullspace_weight=%.3g, "
-        "precheck_samples=%d (max %d), real_mode=%s, allow_constrained_traj=%s",
-        position_tolerance_, axis_tolerance_ / kDegToRad, axis_converge_tolerance_ / kDegToRad, nullspace_weight_,
-        precheck_sample_count_, kMaxPrecheckSamples,
+        "cart constraint: position converge=%.3g m / pass=%.3g m, axis pass=%.3g deg (converge %.3g deg), "
+        "nullspace_weight=%.3g, precheck_samples=%d (max %d), real_mode=%s, allow_constrained_traj=%s",
+        position_convergence_tolerance_, position_accept_tolerance_, axis_accept_tolerance_ / kDegToRad,
+        axis_convergence_tolerance_ / kDegToRad, nullspace_weight_, precheck_sample_count_, kMaxPrecheckSamples,
         real_mode_ ? "true" : "false",
         allow_constrained_traj_ ? "true" : "false (position-constrained trajectories disabled)");
 
@@ -159,8 +174,8 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
             }
             factory->task_map_->set_pose_mode(pose_mode_);
 
-            // 位置**通过**容差由消息按轨迹下发：收敛判据仍是 pos_move_tolerance，
-            // 跑完未收敛时用它裁决「停在最近可达位姿算不算成功」。0 / 非法值 = 严格。
+            // 位置**通过**容差由消息按轨迹下发：收敛判据仍是 pos_move_convergence_tolerance，
+            // 跑完未收敛时用它裁决「停在最近可达位姿算不算成功」。0 / 非法值 = 用全局通过容差。
             double position_pass = msg.position_pass_tolerance;
             if (!std::isfinite(position_pass) || position_pass < 0.0) {
                 position_pass = 0.0;
@@ -171,13 +186,22 @@ CartTrajState::CartTrajState(const std::string& name, std::any ctx)
                     kMaxPositionPassTolerance);
                 position_pass = kMaxPositionPassTolerance;
             }
-            position_pass_tolerance_ = constrained ? position_pass : 0.0;
+            position_accept_tolerance_override_ = constrained ? position_pass : 0.0;
 
             // 分离判据只在位置约束类轨迹启用；6 维位姿用默认混合范数。
-            // 第 2 个参数是迭代停止用的收敛容差，第 4/5 个是跑完后的放宽通过容差，别写反。
-            factory->arm_solve_->set_solve_options(
-                constrained ? position_tolerance_ : 0.0, tool_axis_only ? axis_converge_tolerance_ : 0.0,
-                constrained ? nullspace_weight_ : 0.0, tool_axis_only ? axis_tolerance_ : 0.0, position_pass_tolerance_);
+            // 收敛与通过容差由 SolveOptions 的字段名显式区分，不再靠参数位置。
+            SolveOptions options;
+            if (constrained) {
+                options.position_convergence_tolerance = position_convergence_tolerance_;
+                options.position_accept_tolerance =
+                    std::max(position_accept_tolerance_override_ > 0.0 ? position_accept_tolerance_override_
+                                                                      : position_accept_tolerance_,
+                             position_convergence_tolerance_);
+                options.axis_convergence_tolerance = tool_axis_only ? axis_convergence_tolerance_ : 0.0;
+                options.axis_accept_tolerance      = tool_axis_only ? axis_accept_tolerance_ : 0.0;
+                options.nullspace_weight           = nullspace_weight_;
+            }
+            factory->arm_solve_->set_solve_options(options);
 
             // 可达性预检使用已经投影到任务空间的终点。
             precheck_target_ = traj.back().pos;
@@ -286,7 +310,7 @@ void CartTrajState::on_waypoint_command(const robot_msgs::msg::WaypointTrajCmd& 
     // 6 维完整位姿逆解：清掉可能残留的位置约束模式与零空间偏好。
     pose_mode_ = PoseMode::kFullPose;
     factory->task_map_->set_pose_mode(pose_mode_);
-    factory->arm_solve_->set_solve_options(0.0, 0.0, 0.0);
+    factory->arm_solve_->set_solve_options(SolveOptions{});
 
     const auto odo               = static_cast<Eigen::Index>(joint_count_);
     const Eigen::VectorXd& lower = factory->model_->lower_joint_limit();
@@ -517,7 +541,7 @@ bool CartTrajState::enter(const std::string& last_state, const rclcpp::Time& tim
     // 泄露到别的也用 IK 的状态。新轨迹的 mode 会由订阅回调重新设置。
     pose_mode_ = PoseMode::kFullPose;
     factory->task_map_->set_pose_mode(pose_mode_);
-    factory->arm_solve_->set_solve_options(0.0, 0.0, 0.0);
+    factory->arm_solve_->set_solve_options(SolveOptions{});
     factory->arm_solve_->clear_posture_reference();
     // 进入时锁存一次当前位置。保持命令必须基于固定目标：若每个周期重新读取实测值，
     // 位置误差恒为 0，kp 再大也不产生恢复力，机械臂会在重力下缓慢坠落。
@@ -554,7 +578,7 @@ bool CartTrajState::exit(const std::string& next_state) {
     reject_constrained_traj_ = false;
     pose_mode_               = PoseMode::kFullPose;
     factory->task_map_->set_pose_mode(pose_mode_);
-    factory->arm_solve_->set_solve_options(0.0, 0.0, 0.0);
+    factory->arm_solve_->set_solve_options(SolveOptions{});
     factory->arm_solve_->clear_posture_reference();
     return true;
 }
@@ -638,8 +662,10 @@ bool CartTrajState::run(const rclcpp::Time& time) {
         const bool relaxed_position = factory->arm_solve_->last_ik_used_relaxed_position();
         const double relaxed_axis_deg    = factory->arm_solve_->last_ik_axis_error_norm() / kDegToRad;
         const double relaxed_position_m  = factory->arm_solve_->last_ik_position_error_norm();
-        // 位置通过容差 0 表示「与收敛判据相同」，日志里统一打印实际生效值。
-        const double position_pass_m = position_pass_tolerance_ > position_tolerance_ ? position_pass_tolerance_ : position_tolerance_;
+        // 位置通过容差 0 表示用全局值；日志里统一打印实际生效值。
+        const double position_accept_m =
+            std::max(position_accept_tolerance_override_ > 0.0 ? position_accept_tolerance_override_ : position_accept_tolerance_,
+                     position_convergence_tolerance_);
         for (int i = 0; reachable && i < precheck_count_; ++i) {
             reachable = check_target_reachable(precheck_samples_[static_cast<std::size_t>(i)], &residual);
         }
@@ -673,8 +699,8 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                         "reachable pose is still %.6f m away in position and %.3f deg away in tool-axis direction "
                         "(position converge %.1e m / pass %.1e m, axis converge %.3g deg / pass %.3g deg). "
                         "Fix the target, not the solver.",
-                        position_residual, axis_residual_deg, position_tolerance_, position_pass_m,
-                        axis_converge_tolerance_ / kDegToRad, axis_tolerance_ / kDegToRad);
+                        position_residual, axis_residual_deg, position_convergence_tolerance_, position_accept_m,
+                        axis_convergence_tolerance_ / kDegToRad, axis_accept_tolerance_ / kDegToRad);
                 } else {
                     RCLCPP_ERROR(
                         factory->node_->get_logger(),
@@ -684,7 +710,8 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                 }
             } else {
                 const char* unit       = position_only ? "m (position only)" : "mixed m+rad (6-D pose)";
-                const double tolerance = position_only ? position_tolerance_ : IKSolver::tuning().tolerance;
+                const double convergence =
+                    position_only ? position_convergence_tolerance_ : IKSolver::tuning().tolerance;
                 if (unreachable) {
                     // 这是「目标不可达」，不是「求解器坏了」：报出最近可达位姿离终点还有多远，
                     // 让操作者知道该改目标，而不是去查逆解器。
@@ -695,14 +722,14 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                             "reachable pose is still %.6f m away from it (position converge %.1e m / pass %.1e m). "
                             "Without this pre-check the arm would have walked to the edge of its workspace and only then "
                             "aborted. Fix the target, not the solver.",
-                            residual, tolerance, position_pass_m);
+                            residual, convergence, position_accept_m);
                     } else {
                         RCLCPP_ERROR(
                             factory->node_->get_logger(),
                             "Cartesian trajectory REJECTED before any motion: the target is UNREACHABLE — the nearest reachable "
                             "pose is still %.6f %s away from it (IK tolerance is %.1e %s). Without this pre-check the arm would "
                             "have walked to the edge of its workspace and only then aborted. Fix the target, not the solver.",
-                            residual, unit, tolerance, unit);
+                            residual, unit, convergence, unit);
                     }
                 } else {
                     RCLCPP_ERROR(
@@ -721,7 +748,7 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                 factory->node_->get_logger(),
                 "target accepted with the relaxed position pass tolerance: nearest reachable pose is %.4f m away "
                 "(converge %.1e m, pass %.1e m); the arm will stop short",
-                relaxed_position_m, position_tolerance_, position_pass_m);
+                relaxed_position_m, position_convergence_tolerance_, position_accept_m);
         }
         if (pose_mode_ == PoseMode::kPositionAndToolAxis && relaxed_axis) {
             // 预检通过，但终点只是靠放宽的通过容差成立：1° 收敛判据其实达不到。
@@ -730,7 +757,7 @@ bool CartTrajState::run(const rclcpp::Time& time) {
                 factory->node_->get_logger(),
                 "5D target accepted with the relaxed tool-axis tolerance: nearest reachable axis error %.3f deg "
                 "(convergence target %.3g deg, pass tolerance %.3g deg); the tool will NOT be exactly aligned",
-                relaxed_axis_deg, axis_converge_tolerance_ / kDegToRad, axis_tolerance_ / kDegToRad);
+                relaxed_axis_deg, axis_convergence_tolerance_ / kDegToRad, axis_accept_tolerance_ / kDegToRad);
         }
     }
 

@@ -77,7 +77,10 @@ arm_controller:
     # IKSolver 全局 1e-3「米+弧度」混合范数。
     # 控制器在**构造阶段**读这些参数，改这里必须重启控制器（docs/bugs.md C6）；
     # 实际生效值会打在控制器日志的 "cart constraint:" 那一行，不要只看本文件写了什么。
-    #   tolerance：位置收敛判据（米）。
+    #   convergence_tolerance：位置**收敛**判据（米），决定 IK 每拍是否真正更新命令。
+    #     必须保持紧值（默认 1 mm）；overlay 里的 pos_move_tolerance 是通过容差，
+    #     不能再拿来当收敛判据，否则热启动解在 5 cm 容差内会让命令变成阶梯式跳变。
+    #   tolerance：位置**通过**判据（米），迭代跑完仍未收敛时允许停在最近可达位姿。
     #   axis_tolerance_deg：MODE_POSITION_AND_TOOL_AXIS 下工具 z 轴的**通过**角容差（度）。
     #     与位置判据**分别**检查（不是混合范数）；任务层 tasks.yaml 的
     #     position_move.axis_tolerance_deg 应保持一致，否则会出现一侧判失败、
@@ -91,6 +94,7 @@ arm_controller:
     #     工具朝向——姿态漂移靠任务层的告警观测。
     #   precheck_samples：终点之外再等分采样的中间点数。单次 IK 最坏约 386 us、
     #     控制周期 2 ms，内部会 clamp 到 3（含终点最多 4 次）。
+    pos_move_convergence_tolerance: 0.001
     pos_move_tolerance: 0.001
     pos_move_axis_tolerance_deg: 5.0
     pos_move_axis_converge_tolerance_deg: 1.0

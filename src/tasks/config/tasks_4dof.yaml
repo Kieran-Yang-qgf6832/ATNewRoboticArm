@@ -63,7 +63,7 @@ tool:
 # 35cm 红箱与 20cm 天块都在最后一步以 axis error > 1° 失败（实测 8.14°/5.71°）。
 executor:
   tool_axis: minus_x
-  box_move_tool_axis: false
+  box_move_tool_axis: true
 
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 # 4 自由度模型的目标点（joint1..joint4 关节角，行程见 URDF）：
@@ -90,7 +90,7 @@ points:
   # 在 box_move 中跳到 -π 分支；同时留 2° 避开 xz_axis2d 的竖直奇异）；
   # IK 解让 link4 原点落在 (-0.5, 0.02740, 0.61650)，y 由映射让出，
   # 吸盘尖横向残差约 28 mm，仍在顶面内。
-  above_box: [1.318592, 1.806812, -0.005399, 2.023718]
+  above_box: [0.0, 1.0472, 0.0, 1.5708]
   # 20cm 红蓝天块：箱心 (-0.5,0,0.1)、顶面 z=0.2、驻点 z=0.3165、
   # 上方 15cm 即 link4 原点 z=0.4665；同一工具轴 pitch=-88°/yaw=8°。
   # 用当前 model_4dof/robotic_arm.urdf 对 [x,z,yaw,pitch] 做 IK（y 让出），
@@ -98,7 +98,7 @@ points:
   above_box_sky: [1.183242, 1.289799, -0.004868, 1.642058]
   # above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
   above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
-  above_box_way_sky: [0.523599, 1.047198, 0.0, 1.570796]
+  above_box_way_sky: [0.045030, 0.439474, 0.0, 1.185430]
   above_box_end: [0.523599, 1.047198, 0.0, 0.0]
 
   # 眼在手上天块观察位姿（scene_vision_eye_in_hand_skyblock.xml）：
@@ -388,7 +388,8 @@ sequences:
       - {type: reset}
       - {type: joint_move, to: above_box_way, duration: 4.0}
       - {type: joint_move, to: above_box, duration: 4.0}
-      - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, -0.05]}
+      - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, 15.0]}
+      - {type: cart_move, offset: [0.0, 0.0, -0.16], duration: 2.0}
       - {type: tool, action: suck}
       - {type: wait, duration: 0.5}
       - {type: joint_move, to: above_box_end, duration: 4.0}
@@ -411,12 +412,16 @@ sequences:
   box_move_demo_sky:
     steps:
       - {type: reset}
-      - {type: joint_move, to: above_box_way_sky, duration: 4.0}
-      - {type: joint_move, to: above_box_sky, duration: 4.0}
-      - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, -0.05]}
+      - {type: joint_move, to: above_box_way_sky, duration: 2.0}
+      # - {type: joint_move, to: above_box_sky, duration: 4.0}
+      # 先用 box_move 在有效 TF 下走到顶面上方 10 cm（到位后相机可能太近，TF 停发）；
+      # 再用 cart_move 保持当前姿态、相对下降 10 cm 到驻点，不再依赖视觉。
+      - {type: wait, duration: 0.5}
+      - {type: box_move, duration: 4.0, tolerance: 0.06, offset: [0.0, 0.0, 0.10]}
+      - {type: cart_move, offset: [0.0, 0.0, -0.12], duration: 2.0}
       - {type: tool, action: suck}
       - {type: wait, duration: 0.5}
-      - {type: joint_move, to: above_box_end, duration: 4.0}
+      - {type: joint_move, to: above_box_end, duration: 2.0}
       - {type: tool, action: release}
       - {type: wait, duration: 0.2}
       - {type: idel}

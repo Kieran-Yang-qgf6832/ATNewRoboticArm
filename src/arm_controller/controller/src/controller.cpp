@@ -270,8 +270,9 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<std::string>("task_mapping", "full_6dof");
     auto_declare<std::string>("end_effector_frame", "link6");
     // pos_move / box_move 的求解参数。构造阶段读取，改 yaml 必须重启控制器（C6）。
-    //   tolerance：position-only / position-and-axis 的位置收敛判据（米），
-    //              与 6 维「米+弧度」混合范数分开；
+    //   convergence_tolerance：position-only / position-and-axis 的位置**收敛**判据（米），
+    //              决定 IK 每拍是否真正更新命令；必须保持紧值，不能拿通过容差代替；
+    //   tolerance：位置**通过**容差（米），跑完仍未收敛时允许停在最近可达位姿；
     //   axis_tolerance_deg：position-and-axis 模式下工具 z 轴的**通过**角容差（度），
     //              与位置判据分别检查，避免混合范数把两者绑死；任务层最终验收用同一个值；
     //   axis_converge_tolerance_deg：工具 z 轴的**收敛**角容差（度）。迭代一进入该值就停，
@@ -279,6 +280,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
     //              两档并存是为了让「能对齐的目标精确对齐，只有确实对不齐才落到放宽区间」；
     //   nullspace_weight：零空间「就近」偏好权重，0 = 关闭；
     //   precheck_samples：终点之外再等分采样的中间点数，受实时预算限制（见 arm_fsm.cpp）。
+    auto_declare<double>("pos_move_convergence_tolerance", 1e-3);
     auto_declare<double>("pos_move_tolerance", 1e-3);
     auto_declare<double>("pos_move_axis_tolerance_deg", 5.0);
     auto_declare<double>("pos_move_axis_converge_tolerance_deg", 1.0);

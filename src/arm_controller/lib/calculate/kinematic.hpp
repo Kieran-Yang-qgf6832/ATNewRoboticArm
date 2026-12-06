@@ -6,6 +6,25 @@
 #include <memory>
 
 /**
+ * @brief 一次 IK 求解的收敛/通过容差与零空间选项
+ *
+ * 收敛容差决定迭代什么时候停；通过容差只在迭代停不下来时做最后一次放宽裁决。
+ * 两者语义不同，禁止再用位置参数混传：
+ * - `position_convergence_tolerance`：位置迭代停止判据（米）；<= 0 用 Tuning::tolerance。
+ * - `position_accept_tolerance`：位置的通过判据（米）；<= 0 表示与收敛判据相同。
+ * - `axis_convergence_tolerance`：工具轴迭代停止判据（弧度）；<= 0 关闭轴分离判据。
+ * - `axis_accept_tolerance`：工具轴的通过判据（弧度）；<= 0 表示与收敛判据相同。
+ * - `nullspace_weight`：零空间「就近」偏好权重；0 = 关闭。
+ */
+struct SolveOptions {
+    double position_convergence_tolerance{0.0};
+    double position_accept_tolerance{0.0};
+    double axis_convergence_tolerance{0.0};
+    double axis_accept_tolerance{0.0};
+    double nullspace_weight{0.0};
+};
+
+/**
  * @brief 阻尼最小二乘逆解器（信赖域 + Levenberg-Marquardt）
  *
  * 迭代策略：
@@ -94,23 +113,10 @@ public:
 
     /**
      * @brief 设置求解选项（只做标量赋值，可在实时路径每周期调用）
-     * @param tolerance position-only / position-and-axis 模式使用的位置容差（米）；
-     *                  <= 0 表示沿用 Tuning::tolerance
-     * @param axis_tolerance position-and-axis 模式的工具 z 轴角**收敛**容差（弧度）：
-     *                  迭代一进入该值就返回 Converged，精度优先；
-     *                  <= 0 表示不启用分离判据，仍用单一误差范数
-     * @param nullspace_weight 零空间「就近」偏好权重；0 = 关闭
-     * @param axis_accept_tolerance 工具 z 轴的**通过**容差（弧度，应 >= axis_tolerance）：
-     *                  迭代跑完仍未进入收敛容差时，用它做最后一次判定；<= 0 表示
-     *                  与 axis_tolerance 相同（严格行为）
-     * @param position_accept_tolerance 位置的**通过**容差（米，应 >= tolerance）：
-     *                  迭代跑完仍未进入收敛容差时，停滞点（最近可达位姿）的位置误差
-     *                  在该值以内同样判为成功；<= 0 表示与 tolerance 相同（严格行为）。
-     *                  6 维混合范数模式不使用它。
-     * @note 五个值都是 IKSolver 实例状态，调用方须在每次 solve() 之前按当前轨迹模式设好。
+     * @param options 收敛容差、通过容差与零空间权重；字段语义见 @ref SolveOptions
+     * @note 这些值都是 IKSolver 实例状态，调用方须在每次 solve() 之前按当前轨迹模式设好。
      */
-    void set_solve_options(double tolerance, double axis_tolerance, double nullspace_weight,
-                           double axis_accept_tolerance = 0.0, double position_accept_tolerance = 0.0);
+    void set_solve_options(const SolveOptions& options);
 
     /**
      * @brief 限制单次 solve() 的迭代上限（<= 0 表示沿用 @ref Tuning::max_iterations）
