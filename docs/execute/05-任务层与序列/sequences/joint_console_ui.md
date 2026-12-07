@@ -1,7 +1,7 @@
 # joint_console_ui
 
 ## 用途
-Qt 交互式关节运动（arm_task_sim 默认）。
+Qt 交互式关节运动（arm_task_sim 默认）；窗口中的当前值、目标值与限位均为弧度。
 
 ## 命令
 

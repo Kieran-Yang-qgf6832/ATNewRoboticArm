@@ -26,7 +26,6 @@
 namespace {
 
 constexpr double kPi      = 3.14159265358979323846;
-constexpr double kDegToRad = kPi / 180.0;
 
 /// 拦截窗口关闭：运动中先 stop，再结束步骤
 class CloseFilter : public QObject {
@@ -45,11 +44,11 @@ private:
     std::function<void()> callback_;
 };
 
-QString limits_text(double min_deg, double max_deg) {
-    if (!std::isfinite(min_deg) || !std::isfinite(max_deg)) {
+QString limits_text(double min_rad, double max_rad) {
+    if (!std::isfinite(min_rad) || !std::isfinite(max_rad)) {
         return QStringLiteral("unlimited");
     }
-    return QStringLiteral("[%1, %2]").arg(min_deg, 0, 'f', 1).arg(max_deg, 0, 'f', 1);
+    return QStringLiteral("[%1, %2]").arg(min_rad, 0, 'f', 4).arg(max_rad, 0, 'f', 4);
 }
 
 } // namespace
@@ -103,16 +102,16 @@ void JointConsoleUi::build_ui() {
     main_layout->addWidget(title);
 
     auto* hint = new QLabel(QStringLiteral(
-        "输入目标角度（度）与执行时间，点 Execute（或在输入框里按 Enter）下发；"
+        "输入目标关节角（弧度）与执行时间，点 Execute（或在输入框里按 Enter）下发；"
         "运动中 Stop 会切回 idel 并就地保持。"));
     hint->setWordWrap(true);
     main_layout->addWidget(hint);
 
     auto* grid = new QGridLayout();
     grid->addWidget(new QLabel(QStringLiteral("Joint")), 0, 0);
-    grid->addWidget(new QLabel(QStringLiteral("Current (deg)")), 0, 1);
-    grid->addWidget(new QLabel(QStringLiteral("Target (deg)")), 0, 2);
-    grid->addWidget(new QLabel(QStringLiteral("Limits (deg)")), 0, 3);
+    grid->addWidget(new QLabel(QStringLiteral("Current (rad)")), 0, 1);
+    grid->addWidget(new QLabel(QStringLiteral("Target (rad)")), 0, 2);
+    grid->addWidget(new QLabel(QStringLiteral("Limits (rad)")), 0, 3);
 
     const QFont fixed_font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     for (std::size_t i = 0; i < joint_names_.size(); ++i) {
@@ -128,19 +127,19 @@ void JointConsoleUi::build_ui() {
         current_labels_.push_back(current_label);
         grid->addWidget(current_label, row, 1);
 
-        const double min_deg = std::isfinite(joint_min_[i]) ? joint_min_[i] / kDegToRad : -360.0;
-        const double max_deg = std::isfinite(joint_max_[i]) ? joint_max_[i] / kDegToRad : 360.0;
+        const double min_rad = std::isfinite(joint_min_[i]) ? joint_min_[i] : -2.0 * kPi;
+        const double max_rad = std::isfinite(joint_max_[i]) ? joint_max_[i] : 2.0 * kPi;
 
         auto* target_spin = new QDoubleSpinBox();
-        target_spin->setRange(min_deg, max_deg);
-        target_spin->setDecimals(2);
-        target_spin->setSingleStep(0.1);
-        target_spin->setSuffix(QStringLiteral(" °"));
+        target_spin->setRange(min_rad, max_rad);
+        target_spin->setDecimals(4);
+        target_spin->setSingleStep(0.01);
+        target_spin->setSuffix(QStringLiteral(" rad"));
         target_spin->setAlignment(Qt::AlignRight);
         target_spins_.push_back(target_spin);
         grid->addWidget(target_spin, row, 2);
 
-        auto* limit_label = new QLabel(limits_text(min_deg, max_deg));
+        auto* limit_label = new QLabel(limits_text(min_rad, max_rad));
         grid->addWidget(limit_label, row, 3);
     }
 
@@ -249,7 +248,7 @@ void JointConsoleUi::update_current_labels() {
         return;
     }
     for (std::size_t i = 0; i < current_labels_.size(); ++i) {
-        current_labels_[i]->setText(QString::number(current_positions_[i] / kDegToRad, 'f', 2));
+        current_labels_[i]->setText(QString::number(current_positions_[i], 'f', 4));
     }
 }
 
@@ -279,7 +278,7 @@ void JointConsoleUi::sync_targets_to_current() {
         return;
     }
     for (std::size_t i = 0; i < target_spins_.size(); ++i) {
-        target_spins_[i]->setValue(current_positions_[i] / kDegToRad);
+        target_spins_[i]->setValue(current_positions_[i]);
     }
 }
 
@@ -298,11 +297,10 @@ void JointConsoleUi::on_execute() {
         return;
     }
 
-    std::vector<double> targets_deg;
-    targets_deg.reserve(joint_names_.size());
+    std::vector<double> targets_rad;
+    targets_rad.reserve(joint_names_.size());
     for (std::size_t i = 0; i < joint_names_.size(); ++i) {
-        const double target_deg = target_spins_[i]->value();
-        const double target_rad = target_deg * kDegToRad;
+        const double target_rad = target_spins_[i]->value();
 
         if (std::isfinite(joint_min_[i]) && target_rad < joint_min_[i] - 1e-9) {
             set_status(joint_names_[i] + " 低于下限，请重输", true);
@@ -314,12 +312,12 @@ void JointConsoleUi::on_execute() {
         }
         if (max_step_rad_ > 0.0 && std::abs(target_rad - current_positions_[i]) > max_step_rad_ + 1e-9) {
             set_status(joint_names_[i] + " 单步变化 "
-                           + std::to_string(std::abs(target_rad - current_positions_[i]) / kDegToRad)
-                           + " deg 超过上限 " + std::to_string(max_step_rad_ / kDegToRad) + " deg",
+                           + QString::number(std::abs(target_rad - current_positions_[i]), 'f', 4).toStdString()
+                           + " rad 超过上限 " + QString::number(max_step_rad_, 'f', 4).toStdString() + " rad",
                        true);
             return;
         }
-        targets_deg.push_back(target_deg);
+        targets_rad.push_back(target_rad);
     }
 
     const double duration = duration_spin_ != nullptr ? duration_spin_->value() : default_duration_;
@@ -328,8 +326,8 @@ void JointConsoleUi::on_execute() {
         return;
     }
 
-    for (const double deg : targets_deg) {
-        push_line(QString::number(deg, 'f', 6).toStdString());
+    for (const double rad : targets_rad) {
+        push_line(QString::number(rad, 'f', 6).toStdString());
     }
     push_line(QString::number(duration, 'f', 6).toStdString());
 

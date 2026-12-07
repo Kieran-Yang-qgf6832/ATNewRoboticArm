@@ -184,8 +184,8 @@ ros2 run tasks task_runner --ros-args \
 | `box_move_demo` | 视觉抓块闭环（35 cm 红箱） | ✓* | ✓ | 需视觉前置；六轴受 O18 |
 | `box_move_demo_sky` | 20 cm 红蓝天块抓取 | — | ✓ | 需 `sky_block` 与天块场景 |
 | `box_move_eih_sky` | 眼在手上天块抓取 | — | ✓ | 需眼在手上场景，见 [03](../03-视觉链路/README.md) |
-| `joint_console_only` | 终端逐项输入关节角 | ✓ | ✓ | 必须 `ros2 run` 才有 stdin |
-| `joint_console_ui` | Qt 关节控制窗口 | ✓ | ✓ | 需图形会话 |
+| `joint_console_only` | 终端逐项输入关节角（rad） | ✓ | ✓ | 必须 `ros2 run` 才有 stdin |
+| `joint_console_ui` | Qt 关节控制窗口（rad） | ✓ | ✓ | 需图形会话 |
 | `admittance_demo` | 自由导纳 / 导纳轨迹 | — | ✓ | 需外力 |
 | `teach_demo` | 零力拖动示教 | — | ✓ | 需外力 |
 | `real_compat_joint` / `real_compat_pos` | real-compat 仿真验收 | ✓ | — | 需 real-compat 场景与覆盖 |

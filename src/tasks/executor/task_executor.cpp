@@ -131,11 +131,6 @@ std::string format_number(double value, int precision) {
     return stream.str();
 }
 
-/// 把弧度格式化成一两位小数的角度文本（用于限位提示）。
-std::string format_deg(double radians) {
-    return format_number(radians / kDegToRad, 1);
-}
-
 /**
  * @brief 两个四元数之间的相对旋转角（度）
  *
@@ -625,20 +620,20 @@ bool parse_joint_limits_section(
     }
     for (const auto& entry : limits) {
         const std::string key = entry.first.as<std::string>();
-        if (key == "max_step_deg") {
+        if (key == "max_step_rad") {
             if (!entry.second.IsScalar()) {
-                return fail_message(error, "'joint_limits.max_step_deg' must be a number");
+                return fail_message(error, "'joint_limits.max_step_rad' must be a number");
             }
-            const double max_step_deg = entry.second.as<double>();
-            if (max_step_deg < 0.0) {
-                return fail_message(error, "'joint_limits.max_step_deg' must be non-negative");
+            const double max_step_rad = entry.second.as<double>();
+            if (max_step_rad < 0.0) {
+                return fail_message(error, "'joint_limits.max_step_rad' must be non-negative");
             }
-            *max_step = max_step_deg * kDegToRad;
+            *max_step = max_step_rad;
             continue;
         }
         if (key != "joints") {
             return fail_message(
-                error, "unknown field '" + key + "' in 'joint_limits' (expected 'max_step_deg' or 'joints')");
+                error, "unknown field '" + key + "' in 'joint_limits' (expected 'max_step_rad' or 'joints')");
         }
         if (!entry.second.IsMap()) {
             return fail_message(error, "'joint_limits.joints' must be a mapping of joint name -> {min, max}");
@@ -655,13 +650,13 @@ bool parse_joint_limits_section(
             if (!range.IsMap() || !range["min"] || !range["max"]) {
                 return fail_message(error, "joint limit '" + joint_name + "' must be a mapping with 'min' and 'max'");
             }
-            const double min_deg = range["min"].as<double>();
-            const double max_deg = range["max"].as<double>();
-            if (!(min_deg < max_deg)) {
+            const double min_rad = range["min"].as<double>();
+            const double max_rad = range["max"].as<double>();
+            if (!(min_rad < max_rad)) {
                 return fail_message(error, "joint limit '" + joint_name + "' requires min < max");
             }
-            (*joint_min)[index] = min_deg * kDegToRad;
-            (*joint_max)[index] = max_deg * kDegToRad;
+            (*joint_min)[index] = min_rad;
+            (*joint_max)[index] = max_rad;
         }
     }
     return true;
@@ -1484,7 +1479,7 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
         }
         table += joints[i];
         if (std::isfinite(joint_min_[i]) && std::isfinite(joint_max_[i])) {
-            table += "[" + format_deg(joint_min_[i]) + ", " + format_deg(joint_max_[i]) + "]";
+            table += "[" + format_number(joint_min_[i], 4) + ", " + format_number(joint_max_[i], 4) + "]";
         }
     }
     if (ui != nullptr) {
@@ -1493,13 +1488,14 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
     } else {
         RCLCPP_INFO(
             node_->get_logger(),
-            "joint_console: 逐项输入 %zu 个关节角（度），再输入执行时间（秒，回车取默认 %.2f）；"
+            "joint_console: 逐项输入 %zu 个关节角（弧度），再输入执行时间（秒，回车取默认 %.2f）；"
             "输入途中回车取消本组，exit 结束，运动中 stop 立即停止",
             joint_count, default_duration);
     }
-    RCLCPP_INFO(node_->get_logger(), "joint_console: 关节顺序与限位（度） %s", table.c_str());
+    RCLCPP_INFO(node_->get_logger(), "joint_console: 关节顺序与限位（弧度） %s", table.c_str());
     if (console_max_step_ > 0.0) {
-        RCLCPP_INFO(node_->get_logger(), "joint_console: 单步最大变化 %s 度", format_deg(console_max_step_).c_str());
+        RCLCPP_INFO(
+            node_->get_logger(), "joint_console: 单步最大变化 %s rad", format_number(console_max_step_, 4).c_str());
     }
 
     // 运动期间收到、但本轮不消费的输入；按原顺序留给下一轮，避免丢指令。
@@ -1539,7 +1535,7 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
             ui->set_moving(false);
             RCLCPP_INFO(node_->get_logger(), "joint_console> Qt UI 等待目标（Execute 下发，Stop 停止，Exit 结束）");
         } else {
-            RCLCPP_INFO(node_->get_logger(), "joint_console> 开始输入：逐项敲 %zu 个关节角（度），再敲执行时间（秒）", joint_count);
+            RCLCPP_INFO(node_->get_logger(), "joint_console> 开始输入：逐项敲 %zu 个关节角（弧度），再敲执行时间（秒）", joint_count);
         }
 
         // 1. 逐个关节输入角度：一次只收一个数，避免行内看错第几列，也能逐项校验限位。
@@ -1547,7 +1543,7 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
         bool cancelled = false;
         bool quit      = false;
         for (std::size_t i = 0; i < joint_count && !cancelled && !quit;) {
-            RCLCPP_INFO(node_->get_logger(), "  [%zu/%zu] %s 角度 (deg)，回车取消本组: ", i + 1, joint_count, joints[i].c_str());
+            RCLCPP_INFO(node_->get_logger(), "  [%zu/%zu] %s 角度 (rad)，回车取消本组: ", i + 1, joint_count, joints[i].c_str());
             std::string line;
             if (!next_line(&line)) {
                 RCLCPP_INFO(node_->get_logger(), "joint_console: 输入源已关闭，结束步骤");
@@ -1584,18 +1580,17 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
                 continue;
             }
 
-            const double radians = values.front() * kDegToRad;
+            const double radians = values.front();
             if (radians < joint_min_[i] || radians > joint_max_[i]) {
                 RCLCPP_WARN(
-                    node_->get_logger(), "joint_console: %s = %s deg 超出限位 [%s, %s] deg，请重输", joints[i].c_str(),
-                    format_number(values.front(), 1).c_str(), format_deg(joint_min_[i]).c_str(), format_deg(joint_max_[i]).c_str());
+                    node_->get_logger(), "joint_console: %s = %s rad 超出限位 [%s, %s] rad，请重输", joints[i].c_str(),
+                    format_number(radians, 4).c_str(), format_number(joint_min_[i], 4).c_str(),
+                    format_number(joint_max_[i], 4).c_str());
                 continue;
             }
 
             target[i] = radians;
-            RCLCPP_INFO(
-                node_->get_logger(), "  %s = %s deg (%s rad)", joints[i].c_str(), format_number(values.front(), 1).c_str(),
-                format_number(radians, 4).c_str());
+            RCLCPP_INFO(node_->get_logger(), "  %s = %s rad", joints[i].c_str(), format_number(radians, 4).c_str());
             ++i;
         }
         if (quit) {
@@ -1665,8 +1660,8 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
                 const double delta = std::abs(target[i] - before[i]);
                 if (delta > console_max_step_) {
                     RCLCPP_WARN(
-                        node_->get_logger(), "joint_console: %s 单步变化 %s deg，超过上限 %s deg；本次输入作废", joints[i].c_str(),
-                        format_number(delta / kDegToRad, 1).c_str(), format_deg(console_max_step_).c_str());
+                        node_->get_logger(), "joint_console: %s 单步变化 %s rad，超过上限 %s rad；本次输入作废", joints[i].c_str(),
+                        format_number(delta, 4).c_str(), format_number(console_max_step_, 4).c_str());
                     too_far = true;
                     break;
                 }
@@ -1676,11 +1671,11 @@ bool TaskExecutor::run_joint_console(const Step& step, std::string* error) {
             }
         }
 
-        // 4. 回显整组目标（度 + 弧度）与执行时间，避免单位误读。
+        // 4. 回显整组目标（弧度）与执行时间，避免单位误读。
         std::string echo;
         for (std::size_t i = 0; i < joint_count; ++i) {
             echo += (i == 0 ? "" : ", ");
-            echo += joints[i] + "=" + format_number(target[i] / kDegToRad, 1) + "deg/" + format_number(target[i], 4) + "rad";
+            echo += joints[i] + "=" + format_number(target[i], 4) + "rad";
         }
         RCLCPP_INFO(node_->get_logger(), "joint_console: 目标 %s", echo.c_str());
         RCLCPP_INFO(node_->get_logger(), "joint_console: 执行时间 %.2f s", duration);

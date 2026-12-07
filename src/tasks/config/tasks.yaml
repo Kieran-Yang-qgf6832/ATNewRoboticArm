@@ -106,18 +106,18 @@ box_move:
   max_age: 0.5
 
 # 交互输入的门禁（joint_console 专用）：超限只提示重输，一个运动指令都不下发。
-# 单位是**度**，抄自 arm_model/model/robotic_arm.urdf 的 <limit>（弧度换成度）：
+# 单位是**弧度**。这是有意收紧的安全门禁，不等同于 URDF <limit>：
 #   换模型时这里必须同步，否则拦的是旧限位。整段可省略 = 不检查。
 joint_limits:
   # 单步允许的最大关节变化量；0 = 不限制。
-  max_step_deg: 90.0
+  max_step_rad: 1.5708
   joints:
-    joint1: {min: -103.1, max: 103.1}   # URDF ±1.8 rad
-    joint2: {min: -90.0,  max:  90.0}   # URDF ±1.5708 rad
-    joint3: {min: -166.2, max: 166.2}   # URDF ±2.9 rad
-    joint4: {min: -114.6, max: 103.1}   # URDF -2.0 .. +1.8 rad
-    joint5: {min: -35.0,  max:  35.0}   # URDF ±0.61087 rad
-    joint6: {min: -180.0, max: 180.0}   # URDF ±3.14159 rad
+    joint1: {min: -1.7995,  max: 1.7995}
+    joint2: {min: -1.5708,  max: 1.5708}
+    joint3: {min: -2.9007,  max: 2.9007}
+    joint4: {min: -2.0002,  max: 1.7995}
+    joint5: {min: -0.61087, max: 0.61087}
+    joint6: {min: -3.14159, max: 3.14159}
 
 sequences:
   # 最小可用序列：仅复位后回到空闲，用于验证执行器骨架。
@@ -206,7 +206,7 @@ sequences:
   # 注意：终端版必须用 ros2 run（需要把当前终端 stdin 接到 task_runner）；用 launch 启动时
   # 节点没有交互 stdin，会立即看到 EOF 并结束步骤。窗口版见下面的 joint_console_ui。
   #
-  # **逐项输入**，一次只敲一个数：先 6 个关节角（度），再 1 个执行时间（秒；
+  # **逐项输入**，一次只敲一个数：先 6 个关节角（弧度），再 1 个执行时间（秒；
   # 直接回车用本步骤的 duration，本步骤没写则用参数 console_default_duration，默认 3 s）。
   # 输入途中直接回车 = 取消本组重来，exit 结束步骤；运动中输入 stop 立即切回 idel
   # 并在当前位置保持（下一轮输入会自动重新进入 joint_traj）。
@@ -224,7 +224,7 @@ sequences:
   #   ros2 launch launch_pack arm_task_sim.launch.py
   # 也可以单独起 task_runner：
   #   ros2 run tasks task_runner --ros-args -p use_sim_time:=true -p task_sequence:="joint_console_ui"
-  # 窗口里 6 个目标角度（度）+ 执行时间；Execute 下发，Stop 切 idel 就地保持，
+  # 窗口里 6 个目标关节角（弧度）+ 执行时间；Execute 下发，Stop 切 idel 就地保持，
   # Exit 结束；输入框里按 Enter 等同 Execute。
   joint_console_ui:
     steps:

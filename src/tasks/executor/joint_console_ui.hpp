@@ -2,7 +2,7 @@
  * @file joint_console_ui.hpp
  * @brief joint_console 的 Qt5 输入窗口
  *
- * 只负责「收集目标角度/执行时间」并把它们写入 @c ConsoleQueue；限位、单步、
+ * 只负责「收集目标关节角（弧度）/执行时间」并把它们写入 @c ConsoleQueue；限位、单步、
  * 起点实测、状态切换与 stop 语义仍由 @c TaskExecutor::run_joint_console 统一处理。
  * 因此终端版与 UI 版的运动行为完全一致。
  *
@@ -62,7 +62,7 @@ public:
     /// 状态栏文本；error=true 显示红色
     void set_status(const std::string& text, bool error);
 
-    /// 把目标输入框填成当前实测角度
+    /// 把目标输入框填成当前实测关节角（弧度）
     void sync_targets_to_current();
 
     /// 窗口是否已被用户关闭/Exit（步骤应结束）
