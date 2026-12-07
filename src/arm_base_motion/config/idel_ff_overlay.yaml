@@ -1,7 +1,7 @@
 # idel_ff（基座运动前馈保持）叠加配置。
 #
 # 用法：与 inertial_hold_overlay.yaml 同一套机制，由 launch 通过 ParameterFile
-# 叠加到 launch_pack/config/ros2_controller.yaml 之上（后一个覆盖前一个）。
+# 叠加到臂型总配置合成参数之上（后一个覆盖前一个）。
 #
 # A/B 两轮只改 idel_ff_gain（0 = 关闭，1 = 开启）；launch 会再生成一个只含
 # idel_ff_gain 的小文件覆盖本文件，因此本文件里的值只是交互 demo 的默认值。

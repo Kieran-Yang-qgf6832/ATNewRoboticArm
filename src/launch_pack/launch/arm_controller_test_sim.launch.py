@@ -33,7 +33,7 @@
         -p tasks_config:=$(ros2 pkg prefix tasks)/share/tasks/config/measure.yaml -p task_sequence:="measure_only"
 
 @note 状态：可用。依赖（arm_model / arm_controller / mujoco_ros2_control / launch_pack）
-      均在本工作区；控制器参数取自 config/ros2_controller.yaml。
+      均在本工作区；控制器参数取自 arm_controller/config/arms/<类型>.yaml。
 @note 默认录制 /joint_states（仿真回报）与 /arm_controller/joint_command（下发的每周期命令），
       目录 <项目根>/.ros/ros2bags/arm_sim_<时间戳>；bag 的接收时间戳是墙钟（C9 不给 Python
       节点开仿真时间），对齐命令与状态请用消息的 header.stamp（两者都取自控制周期）。
@@ -41,7 +41,6 @@
 """
 
 import os
-import tempfile
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -58,30 +57,21 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
-from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile, write_arm_parameters_file
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 from robot_contracts import PARAMS
-import yaml
 
 
 def _resolve_arm_profile(context):
-    """把 arm_type 展开为控制器覆盖文件与 URDF 路径，供后续节点 Substitution 使用。"""
+    """把 arm_type 展开为完整控制器参数文件与 URDF 路径。"""
     arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
-    profile, urdf_path, mujoco_model, controller_parameters = resolve_arm_profile(arm_type)
-    overrides = {
-        PARAMS['controller_node']: {"ros__parameters": dict(controller_parameters, urdf_path=urdf_path)},
-        "sim_pid_controller": {
-            "ros__parameters": {"joints": profile.get("sim_pid_joints", profile["joints"])}
-        },
-    }
-    handle, path = tempfile.mkstemp(prefix="arm_controller_profile_", suffix=".yaml")
-    with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        yaml.safe_dump(overrides, stream, allow_unicode=True)
+    profile, urdf_path, mujoco_model, _ = resolve_arm_profile(arm_type, mode="sim")
+    params_path = write_arm_parameters_file(profile, mode="sim")
     resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
     return [
         SetLaunchConfiguration("resolved_urdf_path", urdf_path),
-        SetLaunchConfiguration("resolved_profile_override", path),
+        SetLaunchConfiguration("resolved_full_params", params_path),
         SetLaunchConfiguration("resolved_mujoco_model", resolved_mujoco),
     ]
 
@@ -89,7 +79,6 @@ def _resolve_arm_profile(context):
 def generate_launch_description():
     launch_pack_share = get_package_share_directory("launch_pack")
 
-    controller_yaml = os.path.join(launch_pack_share, "config", "ros2_controller.yaml")
     rviz_path = os.path.join(launch_pack_share, "rviz", "display_config.rviz")
 
     # 通过 xacro 处理 URDF，使硬件标签里的 $(find arm_model) 被正确展开；
@@ -159,7 +148,7 @@ def generate_launch_description():
             launch_pack_share, "config", "ros2_controller_overlay_none.yaml"
         ),
         description=(
-            "叠加到 ros2_controller.yaml 之上的控制器参数文件；"
+            "叠加到臂型总配置合成参数之上的控制器参数文件；"
             "real-compat 仿真传 config/ros2_controller_real_compat.yaml"
         ),
     )
@@ -229,8 +218,7 @@ def generate_launch_description():
         parameters=[
             robot_description,
             {"use_sim_time": use_sim_time},
-            ParameterFile(controller_yaml),
-            ParameterFile(LaunchConfiguration("resolved_profile_override")),
+            ParameterFile(LaunchConfiguration("resolved_full_params")),
             ParameterFile(LaunchConfiguration("controller_overlay")),
         ],
         remappings=robot_description_remap,

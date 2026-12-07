@@ -23,6 +23,8 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>robot_msgs</exec_depend>
+  <!-- manual 相机外参读取 arm_controller/config/arms/<arm_type>.yaml -->
+  <exec_depend>arm_controller</exec_depend>
   <exec_depend>mujoco_ros2_control_msgs</exec_depend>
   <exec_depend>easy_handeye2</exec_depend>
 

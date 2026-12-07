@@ -285,9 +285,19 @@ def _vector(data, key: str, count: int, name: str) -> tuple[float, ...]:
     return numbers
 
 
-def load_manual_extrinsics(path: str) -> ManualExtrinsics:
-    """读取实机手动外参 YAML（XYZ + RPY 度）。"""
+def load_manual_extrinsics(path: str, arm_type: str | None = None) -> ManualExtrinsics:
+    """读取臂型总配置里的 camera 段（XYZ + RPY 度）。"""
     data = _load_yaml(path)
+    if "camera" in data:
+        data = data["camera"]
+        if arm_type:
+            config_arm = str(data.get("arm_type") or "").strip()
+            # camera 段不含 arm_type 时，用顶层字段校验，防止传错臂型文件。
+            if not config_arm:
+                root = _load_yaml(path)
+                config_arm = str(root.get("arm_type") or "").strip()
+            if config_arm and config_arm != arm_type:
+                raise ValueError("相机外参文件 %s 属于 %s，不是 %s" % (path, config_arm, arm_type))
     name = str(data.get("parent_frame") or "").strip()
     if not name:
         raise ValueError("外参文件 %s 缺少 parent_frame" % path)

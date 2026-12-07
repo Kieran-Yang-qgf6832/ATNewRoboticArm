@@ -27,7 +27,7 @@
   <!-- O12：pinocchio 的碰撞/距离查询底层是 coal（hpp-fcl 的继任者）。 -->
   <depend>coal</depend>
   <depend>ament_index_cpp</depend>
-  <!-- 关节标定文件（joint_calibration.yaml）解析 -->
+  <!-- 臂型总配置 calibration 段的关节标定解析 -->
   <depend>yaml-cpp</depend>
   <depend>yaml_cpp_vendor</depend>
 

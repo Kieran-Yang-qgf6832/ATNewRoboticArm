@@ -59,6 +59,7 @@ class CameraTfBroadcaster(Node):
         self.declare_parameter("scene_path", "")
         self.declare_parameter("camera_name", "vision_camera")
         self.declare_parameter("extrinsics_file", "")
+        self.declare_parameter("arm_type", "")
         self.declare_parameter("calib_file", "")
         self.declare_parameter("handeye_name", "arm5dof_realsense")
         self.declare_parameter("parent_frame", "")
@@ -139,7 +140,7 @@ class CameraTfBroadcaster(Node):
         extrinsics_file = self._string("extrinsics_file")
         if not extrinsics_file:
             raise ValueError("source=manual 时必须提供 extrinsics_file")
-        config = geom.load_manual_extrinsics(extrinsics_file)
+        config = geom.load_manual_extrinsics(extrinsics_file, self._string("arm_type") or None)
         parent = self._string("parent_frame") or config.parent_frame
         child = self._string("child_frame") or config.child_frame
         optical = self._string("optical_frame") or config.optical_frame

@@ -78,7 +78,7 @@ positions:
 # max_drift_deg：纯位置模式（没写 orientation）的全姿态漂移告警阈值（度）。
 #   只告警、不判失败：姿态本来就不约束，量测是为了让漂移可观测、可回归。
 # axis_tolerance_deg：写了 orientation 时工具 z 轴角误差的**通过判据**（度）。
-#   必须与控制器 ros2_controller.yaml 的 pos_move_axis_tolerance_deg 保持一致。
+#   必须与臂型总配置的 pos_move_axis_tolerance_deg 保持一致。
 #   控制器是两档的：pos_move_axis_converge_tolerance_deg（默认 1°）控制迭代在哪停，
 #   本值（5°）只决定「跑完仍未对齐时算不算通过」；能对齐的目标仍会精确对齐。
 #   注意工具尖端会随倾斜偏移 2·tool_offset·sin(θ/2)（5° 约 3.4 mm），

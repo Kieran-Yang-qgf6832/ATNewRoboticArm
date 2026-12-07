@@ -8,7 +8,7 @@ import pytest
 from view import camera_geometry as geom
 
 SRC = Path(__file__).resolve().parents[2]
-VIEW_CONFIG = SRC / "view" / "config" / "camera_extrinsics.yaml"
+ARM_CONFIG = SRC / "arm_controller" / "config" / "arms" / "4dof.yaml"
 
 
 def _matrix(quat):
@@ -68,7 +68,7 @@ def test_find_camera_missing_raises():
 
 
 def test_load_manual_extrinsics_defaults():
-    config = geom.load_manual_extrinsics(str(VIEW_CONFIG))
+    config = geom.load_manual_extrinsics(str(ARM_CONFIG), "4dof")
     assert config.parent_frame == "link4"
     assert config.child_frame == "camera_link"
     assert config.optical_frame == "camera_color_optical_frame"

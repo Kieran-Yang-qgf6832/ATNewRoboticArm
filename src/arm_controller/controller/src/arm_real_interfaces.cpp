@@ -35,6 +35,19 @@ static_assert(
     sizeof(MCUStatePack::joint) / sizeof(MCUStatePack::joint[0]) == kProtocolMotorCount,
     "MCU 收发帧的电机数量不一致，请检查 data_pack.h");
 
+/// 在 map 中按键查找；const YAML::Node::operator[] 在缺键时会抛异常。
+YAML::Node find_map_entry(const YAML::Node& map, const std::string& key) {
+    if (!map.IsMap()) {
+        return YAML::Node();
+    }
+    for (const auto& item : map) {
+        if (item.first.IsScalar() && item.first.as<std::string>() == key) {
+            return item.second;
+        }
+    }
+    return YAML::Node();
+}
+
 } // namespace
 
 ArmRealInterfaces::ArmRealInterfaces() = default;
@@ -165,9 +178,12 @@ bool ArmRealInterfaces::load_calibration(const std::string& path) {
         return false;
     }
 
-    const YAML::Node joints = root["joints"];
+    // 臂型总配置把标定放在 calibration 段；单文件标定表也仍可读。
+    const YAML::Node calibration = root["calibration"] ? root["calibration"] : root;
+    const YAML::Node joints = calibration["joints"];
     if (!joints || !joints.IsMap()) {
-        RCLCPP_ERROR(rclcpp::get_logger("arm_real_interfaces"), "标定文件缺少 'joints' 段（%s）。", path.c_str());
+        RCLCPP_ERROR(
+            rclcpp::get_logger("arm_real_interfaces"), "臂型配置缺少 calibration.joints 段（%s）。", path.c_str());
         return false;
     }
 
@@ -176,7 +192,7 @@ bool ArmRealInterfaces::load_calibration(const std::string& path) {
     for (std::size_t i = 0; i < motor_count_; ++i) {
         // 关节名以 URDF 为准；标定表的键必须与 <joint name> 一致。
         const std::string& name = joint_names_[i];
-        const YAML::Node entry = joints[name];
+        const YAML::Node entry = find_map_entry(joints, name);
         if (!entry || !entry.IsMap()) {
             RCLCPP_ERROR(
                 rclcpp::get_logger("arm_real_interfaces"), "标定文件缺少 %s 的 dir/zero（%s）。", name.c_str(),
@@ -210,9 +226,9 @@ bool ArmRealInterfaces::load_calibration(const std::string& path) {
     // 支持写在 joints 段内，也兼容旧文件的顶层写法。
     for (std::size_t i = motor_count_; i < joint_names_.size(); ++i) {
         const std::string& name = joint_names_[i];
-        YAML::Node entry = joints[name];
+        YAML::Node entry = find_map_entry(joints, name);
         if (!entry) {
-            entry = root[name];
+            entry = find_map_entry(calibration, name);
         }
         if (entry && entry["fixed"]) {
             try {

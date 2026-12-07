@@ -83,7 +83,7 @@
       
       <param name="state_timeout_ms">100</param>
       
-      <param name="joint_calibration_file">$(find arm_controller)/config/joint_calibration.yaml</param>
+      <param name="joint_calibration_file">$(find arm_controller)/config/arms/6dof.yaml</param>
     </hardware>
 
     <joint name="joint1">

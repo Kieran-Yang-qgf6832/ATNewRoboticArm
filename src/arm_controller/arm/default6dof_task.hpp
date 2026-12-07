@@ -53,9 +53,14 @@ public:
 
     PoseMode pose_mode() const override { return pose_mode_; }
 
+    /// 设置末端连杆坐标系下的工具轴（默认 +z），5 维投影按该轴进行。
+    void set_tool_axis(const Eigen::Vector3d& local_axis);
+
 private:
     bool roll_free_{false};
     PoseMode pose_mode_{PoseMode::kFullPose};
-    /// 当前迭代点处、表达在基座系里的工具 z 轴（单位向量）
+    /// 末端连杆坐标系下的工具轴（单位向量）
+    Eigen::Vector3d local_tool_axis_{Eigen::Vector3d::UnitZ()};
+    /// 当前迭代点处、表达在基座系里的工具轴（单位向量）
     Eigen::Vector3d tool_axis_{Eigen::Vector3d::UnitZ()};
 };

@@ -45,7 +45,7 @@
 
 相机 TF 由 view/camera_tf_broadcaster 统一发布，用 camera_tf_source 选数据源：
 
-    manual   读 view/config/camera_extrinsics.yaml（XYZ + RPY 度，默认）
+    manual   读 arm_controller/config/arms/<arm_type>.yaml 的 camera 段（默认）
     handeye  读 easy_handeye2 的 .calib
     none     外部已有发布器，本 launch 不发相机 TF
 
@@ -56,9 +56,12 @@
         calib_file:=/abs/path/xxx.calib
 """
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
-                            OpaqueFunction)
+                            OpaqueFunction, SetLaunchConfiguration)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (AndSubstitution, LaunchConfiguration,
@@ -106,6 +109,14 @@ TUNABLES = {
 
 def _launch_setup(context):
     """按 target_kind 生成检测器节点；sky_block 用一组参数覆盖默认红箱配置。"""
+    arm_type = LaunchConfiguration('arm_type').perform(context).strip()
+    extrinsics_file = LaunchConfiguration('extrinsics_file').perform(context).strip()
+    if not extrinsics_file:
+        extrinsics_file = os.path.join(
+            get_package_share_directory('arm_controller'), 'config', 'arms',
+            f'{arm_type}.yaml')
+    resolved = [SetLaunchConfiguration('resolved_extrinsics_file', extrinsics_file)]
+
     target_kind = LaunchConfiguration('target_kind').perform(context).strip().lower()
     if target_kind == 'sky_block':
         sky_params: dict[str, object] = {
@@ -196,7 +207,7 @@ def _launch_setup(context):
             'camera_roi': LaunchConfiguration('camera_roi'),
         }],
     )
-    return [red_quad, r1_block]
+    return resolved + [red_quad, r1_block]
 
 
 def generate_launch_description():
@@ -222,16 +233,18 @@ def generate_launch_description():
             'start_detector', default_value='true',
             description='是否同时启动红色色块检测节点'),
         DeclareLaunchArgument(
+            'arm_type', default_value='6dof',
+            description='机械臂型号：决定 manual 相机外参来自哪份臂型配置'),
+        DeclareLaunchArgument(
             'camera_tf_source', default_value='manual',
             description=(
-                '相机 TF 源：manual=读 extrinsics_file；'
+                '相机 TF 源：manual=读臂型配置 camera 段；'
                 'handeye=读 calib_file/.calib；none=外部已有发布器'
             )),
         DeclareLaunchArgument(
             'extrinsics_file',
-            default_value=PathJoinSubstitution([
-                FindPackageShare('view'), 'config', 'camera_extrinsics.yaml']),
-            description='manual 源使用的 XYZ+RPY 外参 YAML'),
+            default_value='',
+            description='manual 源外参文件；留空时按 arm_type 读臂型总配置'),
         DeclareLaunchArgument(
             'calib_file', default_value='',
             description='handeye 源的 .calib 路径；留空则按 handeye_name 在工作区查找'),
@@ -323,11 +336,12 @@ def generate_launch_description():
             "'", LaunchConfiguration('camera_tf_source'), "' != 'none'"])),
         parameters=[{
             'source': LaunchConfiguration('camera_tf_source'),
-            'extrinsics_file': LaunchConfiguration('extrinsics_file'),
+            'extrinsics_file': LaunchConfiguration('resolved_extrinsics_file'),
+            'arm_type': LaunchConfiguration('arm_type'),
             'calib_file': LaunchConfiguration('calib_file'),
             'handeye_name': LaunchConfiguration('handeye_name'),
         }],
     )
 
     return LaunchDescription(declared_arguments + [
-        camera, camera_tf, OpaqueFunction(function=_launch_setup)])
+        OpaqueFunction(function=_launch_setup), camera, camera_tf])

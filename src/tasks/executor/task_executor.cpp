@@ -13,6 +13,7 @@
 #include <limits>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -145,13 +146,18 @@ double quaternion_angle_deg(const std::vector<double>& a, const std::vector<doub
     return 2.0 * std::acos(std::min(1.0, dot)) / kDegToRad;
 }
 
-/// @return 工具轴方向（基座系）。六轴取末端 +z；四轴 xz_axis2d 映射控的是 -x。
-///         调用方保证四元数已归一化。
-tf2::Vector3 tool_axis_from_quaternion(const tf2::Quaternion& orientation, bool minus_x) {
-    const tf2::Vector3 local = minus_x ? tf2::Vector3(-1.0, 0.0, 0.0) : tf2::Vector3(0.0, 0.0, 1.0);
-    tf2::Vector3 axis = tf2::Matrix3x3(orientation) * local;
-    axis.normalize();
-    return axis;
+/// @return 工具轴在末端连杆坐标系下的局部向量。
+tf2::Vector3 local_tool_axis(robot_msgs::tool_axis::ToolAxis axis) {
+    const auto v = robot_msgs::tool_axis::unit(axis);
+    return tf2::Vector3(v[0], v[1], v[2]);
+}
+
+/// @return 工具轴方向（基座系）。调用方保证四元数已归一化。
+tf2::Vector3 tool_axis_from_quaternion(
+    const tf2::Quaternion& orientation, robot_msgs::tool_axis::ToolAxis axis) {
+    tf2::Vector3 result = tf2::Matrix3x3(orientation) * local_tool_axis(axis);
+    result.normalize();
+    return result;
 }
 
 /**
@@ -195,7 +201,7 @@ std::vector<double> quaternion_to_rotation_vector(const tf2::Quaternion& orienta
  */
 std::vector<double> build_tool_axis_target(const std::vector<double>& start_quaternion,
                                            const std::vector<double>& target_quaternion,
-                                           bool minus_x) {
+                                           robot_msgs::tool_axis::ToolAxis tool_axis) {
     if (start_quaternion.size() != 4 || target_quaternion.size() != 4) {
         return {};
     }
@@ -205,14 +211,14 @@ std::vector<double> build_tool_axis_target(const std::vector<double>& start_quat
     q_start.normalize();
     q_given.normalize();
 
-    const tf2::Vector3 z_start  = tool_axis_from_quaternion(q_start, minus_x);
-    const tf2::Vector3 z_target = tool_axis_from_quaternion(q_given, minus_x);
+    const tf2::Vector3 z_start  = tool_axis_from_quaternion(q_start, tool_axis);
+    const tf2::Vector3 z_target = tool_axis_from_quaternion(q_given, tool_axis);
 
     // 四轴 xz_axis2d 的 target_from_pose 把 6 维位姿里的旋转向量当成「从基准
     // (-1,0,0) 出发的绝对旋转」。因此这里必须发「基准 -x -> 目标轴」的旋转，
     // 而不是「起点轴 -> 目标轴」的增量——后者会被映射二次旋转，差 40°+。
-    if (minus_x) {
-        const tf2::Vector3 base(-1.0, 0.0, 0.0);
+    if (tool_axis == robot_msgs::tool_axis::ToolAxis::MinusX) {
+        const tf2::Vector3 base = local_tool_axis(tool_axis);
         const double dot    = std::clamp(base.dot(z_target), -1.0, 1.0);
         const double angle  = std::acos(dot);
         tf2::Quaternion q_target;
@@ -368,12 +374,15 @@ TaskExecutor::TaskExecutor(const rclcpp::Node::SharedPtr& node, TaskContext* ctx
         state_settle_    = node_->declare_parameter<double>("state_settle", state_settle_);
         settle_duration_ = node_->declare_parameter<double>("settle_duration", settle_duration_);
         box_move_tool_axis_ = node_->declare_parameter<bool>("box_move_tool_axis", box_move_tool_axis_);
-        const std::string tool_axis = node_->declare_parameter<std::string>("tool_axis", "plus_z");
-        if (tool_axis == "minus_x") {
-            tool_axis_minus_x_ = true;
-        } else if (tool_axis != "plus_z") {
-            RCLCPP_WARN(node_->get_logger(), "tool_axis='%s' 非法，回落 plus_z（只允许 plus_z / minus_x）",
-                        tool_axis.c_str());
+        const std::string tool_axis = node_->declare_parameter<std::string>("tool_axis", "");
+        if (!robot_msgs::tool_axis::parse(tool_axis, &tool_axis_)) {
+            throw std::runtime_error(
+                "tool_axis='" + tool_axis + "' 非法或缺失：臂型配置必须提供 "
+                "plus_x/minus_x/plus_y/minus_y/plus_z/minus_z");
+        }
+        if (box_move_tool_axis_ && !robot_msgs::tool_axis::supports_box_move(tool_axis_)) {
+            throw std::runtime_error(
+                "tool_axis='" + tool_axis + "' 不支持 box_move_tool_axis 校验（只允许 plus_z/minus_x）");
         }
         // joint_console 的兵底时长：步骤没写 duration 时才生效。
         console_default_duration_ = node_->declare_parameter<double>("console_default_duration", console_default_duration_);
@@ -425,47 +434,6 @@ bool parse_tool_section(
     }
     if (tool["off"]) {
         *off = tool["off"].as<std::string>();
-    }
-    return true;
-}
-
-/// 解析任务配置的 executor 段：四轴默认工具轴等。命令行/参数文件显式给出的值优先，
-/// 便于实机手动启动 task_runner 时不必重复传 tool_axis / box_move_tool_axis。
-bool parse_executor_section(
-    const YAML::Node& root, bool tool_axis_overridden, bool box_move_tool_axis_overridden, bool* tool_axis_minus_x,
-    bool* box_move_tool_axis, std::string* error) {
-    if (!root["executor"]) {
-        return true;
-    }
-    const YAML::Node& executor = root["executor"];
-    if (!executor.IsMap()) {
-        return fail_message(error, "'executor' must be a mapping");
-    }
-    if (executor["tool_axis"]) {
-        if (!executor["tool_axis"].IsScalar()) {
-            return fail_message(error, "'executor.tool_axis' must be 'plus_z' or 'minus_x'");
-        }
-        const std::string value = executor["tool_axis"].as<std::string>();
-        if (value != "plus_z" && value != "minus_x") {
-            return fail_message(error, "'executor.tool_axis' must be 'plus_z' or 'minus_x'");
-        }
-        if (!tool_axis_overridden) {
-            *tool_axis_minus_x = value == "minus_x";
-        }
-    }
-    if (executor["box_move_tool_axis"]) {
-        if (!executor["box_move_tool_axis"].IsScalar()) {
-            return fail_message(error, "'executor.box_move_tool_axis' must be a boolean");
-        }
-        bool value = false;
-        try {
-            value = executor["box_move_tool_axis"].as<bool>();
-        } catch (const YAML::Exception&) {
-            return fail_message(error, "'executor.box_move_tool_axis' must be a boolean");
-        }
-        if (!box_move_tool_axis_overridden) {
-            *box_move_tool_axis = value;
-        }
     }
     return true;
 }
@@ -694,24 +662,10 @@ bool TaskExecutor::load_config(const std::string& path, std::string* error) {
             return false;
         }
 
-        // executor 段的四轴默认值只在没有显式参数覆盖时生效。
-        bool tool_axis_overridden          = false;
-        bool box_move_tool_axis_overridden = false;
-        if (node_ != nullptr) {
-            const auto parameter_overrides =
-                node_->get_node_parameters_interface()->get_parameter_overrides();
-            tool_axis_overridden          = parameter_overrides.count("tool_axis") > 0;
-            box_move_tool_axis_overridden = parameter_overrides.count("box_move_tool_axis") > 0;
-        }
-        if (!parse_executor_section(
-                root, tool_axis_overridden, box_move_tool_axis_overridden, &tool_axis_minus_x_, &box_move_tool_axis_,
-                error)) {
-            return false;
-        }
         if (node_ != nullptr) {
             RCLCPP_INFO(
                 node_->get_logger(), "executor: tool_axis=%s, box_move_tool_axis=%s",
-                tool_axis_minus_x_ ? "minus_x" : "plus_z", box_move_tool_axis_ ? "true" : "false");
+                robot_msgs::tool_axis::name(tool_axis_), box_move_tool_axis_ ? "true" : "false");
         }
 
         if (!parse_points_section(root, &points_, error)) {
@@ -1938,7 +1892,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
     tf2::Vector3 target_axis(0.0, 0.0, 1.0);
     if (constrain_tool_axis) {
         const std::vector<double> target_rotation =
-            build_tool_axis_target(start_quaternion, step.orientation, tool_axis_minus_x_);
+            build_tool_axis_target(start_quaternion, step.orientation, tool_axis_);
         if (target_rotation.size() != 3) {
             return fail("internal error: failed to build the tool-axis target orientation");
         }
@@ -1948,7 +1902,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
 
         tf2::Quaternion q_given(step.orientation[0], step.orientation[1], step.orientation[2], step.orientation[3]);
         q_given.normalize();
-        target_axis = tool_axis_from_quaternion(q_given, tool_axis_minus_x_);
+        target_axis = tool_axis_from_quaternion(q_given, tool_axis_);
     }
 
     const auto mode =
@@ -1964,7 +1918,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
     if (constrain_tool_axis) {
         tf2::Quaternion q_start(start_quaternion[0], start_quaternion[1], start_quaternion[2], start_quaternion[3]);
         q_start.normalize();
-        const tf2::Vector3 start_axis = tool_axis_from_quaternion(q_start, tool_axis_minus_x_);
+        const tf2::Vector3 start_axis = tool_axis_from_quaternion(q_start, tool_axis_);
         const double axis_change_deg  = std::acos(std::clamp(start_axis.dot(target_axis), -1.0, 1.0)) / kDegToRad;
         RCLCPP_INFO(
             node_->get_logger(),
@@ -2074,7 +2028,7 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
         }
         tf2::Quaternion q_current(current_quaternion[0], current_quaternion[1], current_quaternion[2], current_quaternion[3]);
         q_current.normalize();
-        const tf2::Vector3 current_axis = tool_axis_from_quaternion(q_current, tool_axis_minus_x_);
+        const tf2::Vector3 current_axis = tool_axis_from_quaternion(q_current, tool_axis_);
         const double error_deg          = std::acos(std::clamp(current_axis.dot(target_axis), -1.0, 1.0)) / kDegToRad;
         if (error_deg > default_axis_tolerance_deg_) {
             return fail(
@@ -2208,7 +2162,7 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
         resolved.position[2] += step.offset[2];
     }
     if (box_move_tool_axis_) {
-        if (tool_axis_minus_x_) {
+        if (tool_axis_ == robot_msgs::tool_axis::ToolAxis::MinusX) {
             // xz_axis2d 的工具轴是 link4 -X，面帧 +Z = -normal（指向箱内）。
             // 目标轴相对面 +Z 留 2° 倾斜、yaw≈8°，避开 pitch=-90° 的奇异，
             // 同时贴近 above_box 的起始 yaw，防止 IK 跳到 joint3≈-π 分支。

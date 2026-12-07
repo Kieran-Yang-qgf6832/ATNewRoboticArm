@@ -39,7 +39,7 @@ ros2 launch view view.launch.py camera_tf_source:=handeye calib_file:=/abs/xxx.c
 
 | 值 | 来源 |
 | --- | --- |
-| `manual`（默认） | `src/view/config/camera_extrinsics.yaml`，XYZ + RPY（度） |
+| `manual`（默认） | `src/arm_controller/config/arms/<arm_type>.yaml 的 camera 段`，XYZ + RPY（度） |
 | `handeye` | easy_handeye2 的 `.calib`（`calib_file`，或按 `handeye_name` 查找） |
 | `none` | 外部已有发布器，本 launch 不发相机 TF |
 
@@ -109,7 +109,7 @@ ros2 launch view view_sim.launch.py \
 | 相机 TF / 校验工具 | `src/view/view/camera_tf_broadcaster.py`、`src/view/view/check_*.py` |
 | launch | `src/view/launch/{view,view_sim,calib}.launch.py` |
 | r1 参数 | `src/view/config/r1_block/{block_pick,vision}.yaml` |
-| 实机相机外参 | `src/view/config/camera_extrinsics.yaml` |
+| 实机相机外参 | `src/arm_controller/config/arms/<arm_type>.yaml 的 camera 段` |
 
 ## 通过判据 / 失败信号
 

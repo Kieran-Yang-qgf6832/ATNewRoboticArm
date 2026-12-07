@@ -26,6 +26,8 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/bool.hpp>
 
+#include <robot_msgs/tool_axis.hpp>
+
 #include "step_types.hpp"
 #include "task_context.hpp"
 
@@ -261,9 +263,9 @@ private:
     /// box_move 是否约束工具轴。4dof 的 xyz_q4 映射忽略姿态，必须设为 false：
     /// 否则检测到的面轴与 4dof 工具轴差 90°+，任务层硬判据会直接判失败。
     bool box_move_tool_axis_{true};
-    /// 工具轴定义：false=末端 +z（六轴默认），true=末端 -x（四轴 xz_axis2d）。
+    /// 工具轴：末端连杆坐标系下与末端工具朝向重合的轴，由臂型配置注入。
     /// 供 pos_move 的 orientation 验收与 box_move 的面轴使用，须与控制器映射一致。
-    bool tool_axis_minus_x_{false};
+    robot_msgs::tool_axis::ToolAxis tool_axis_{robot_msgs::tool_axis::ToolAxis::PlusZ};
 
     /// joint_console 缺省执行时间（秒），仅在步骤未写 duration 时使用
     double console_default_duration_{3.0};

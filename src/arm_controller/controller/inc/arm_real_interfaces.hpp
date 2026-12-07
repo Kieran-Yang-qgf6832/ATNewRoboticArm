@@ -70,7 +70,7 @@ private:
 
     void on_pack_praser(const uint8_t* data, int size);
 
-    /// 从 joint_calibration.yaml 载入前 motor_count_ 个关节的 dir/zero；
+    /// 从臂型总配置的 calibration 段载入前 motor_count_ 个关节的 dir/zero；
     /// 关节名按 URDF 取（找不到时回退 joint<i>）。无电机关节可带 fixed 占位角。
     bool load_calibration(const std::string& path);
 

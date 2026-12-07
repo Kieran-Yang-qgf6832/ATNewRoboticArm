@@ -55,7 +55,7 @@ BASE_FRAME = 'base_link'
 CHILD_FRAME = 'camera_link'
 OPTICAL_FRAME = 'camera_color_optical_frame'
 
-# 仿真话题；与 ros2_controller.yaml 里 vision_camera_plugin 的配置必须一致
+# 仿真话题；与臂型总配置 control.common 里 vision_camera_plugin 的配置必须一致
 COLOR_TOPIC = '/vision_camera/color'
 INFO_TOPIC = '/vision_camera/camera_info'
 DEPTH_TOPIC = '/vision_camera/depth'

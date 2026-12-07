@@ -1,6 +1,6 @@
 <mujoco model="robotic_arm_scene">
   <!-- 场景入口：物理步长、地面、取景、光照。机械臂本体在 robotic_arm.xml。
-       timestep=0.002 -> 500 Hz，与 launch_pack/config/ros2_controller.yaml 的
+       timestep=0.002 -> 500 Hz，与臂型总配置 control.sim 的
        controller_manager.update_rate=500 构成 1:1 整数分频：每个控制周期正好推进
        一步物理仿真，力矩环的相位滞后最小。不写时 MuJoCo 默认也是 0.002，但写出来
        能保证以后换版本/换机器时不变。

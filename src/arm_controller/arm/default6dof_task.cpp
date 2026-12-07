@@ -74,6 +74,10 @@ void Default6DofTaskSpaceMapping::set_pose_mode(PoseMode mode) {
     pose_mode_ = mode;
 }
 
+void Default6DofTaskSpaceMapping::set_tool_axis(const Eigen::Vector3d& local_axis) {
+    local_tool_axis_ = local_axis.normalized();
+}
+
 bool Default6DofTaskSpaceMapping::position_map(
     const Eigen::VectorXd& joint_pos, const Eigen::Isometry3d& pose, Eigen::VectorXd* task_position) {
     (void)joint_pos;
@@ -88,7 +92,7 @@ bool Default6DofTaskSpaceMapping::position_map(
 
     // 缓存工具轴（基座系）。5 维模式下误差与雅可比都要靠它做投影，
     // 求解器在求误差/雅可比之前一定先调用本函数，所以缓存与当前迭代点是同步的。
-    tool_axis_ = pose.linear() * Eigen::Vector3d::UnitZ();
+    tool_axis_ = pose.linear() * local_tool_axis_;
     if (!tool_axis_.allFinite() || tool_axis_.norm() < 1e-9) {
         return false;
     }

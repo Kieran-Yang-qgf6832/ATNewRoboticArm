@@ -7,7 +7,7 @@
     vision_camera。除这台相机外，关节限位、惯量、几何、执行器、传感器
     必须与 robotic_arm.xml 保持一致；改源模型时两份一起同步。
 
-    相机安装值来自实机外参（view/config/camera_extrinsics.yaml 的 XYZ+RPY
+    相机安装值来自实机外参（arm_controller/config/arms/4dof.yaml 的 camera 段 XYZ+RPY
     等价结果）：
       相对 link4 平移 (-0.12, 0.06, 0.02)；实机外参是 -0.06，但仿真
       link4 的 mesh 比实机外形大，-0.06 处相机位于 mesh 内部（mj_ray 到

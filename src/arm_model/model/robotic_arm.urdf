@@ -121,7 +121,7 @@
       <param name="motor_count">5</param>
       <!-- 关节标定表：q_urdf = dir * (q_raw - zero)。固件零位与 URDF 的 SolidWorks
            零位没有共同基准，必须现场标定；未标定时文件里是 dir=1/zero=0 的占位值。 -->
-      <param name="joint_calibration_file">$(find arm_controller)/config/joint_calibration.yaml</param>
+      <param name="joint_calibration_file">$(find arm_controller)/config/arms/6dof.yaml</param>
     </hardware>
 
     <joint name="joint1">

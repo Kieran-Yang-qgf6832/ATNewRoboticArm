@@ -30,7 +30,7 @@
  * @brief 单电机数据：位置、速度、力矩（角度/角速度/力矩）。
  *
  * 位置单位 rad，固件侧还会再套一层「零位偏置 + 方向」，上位机看到的角度
- * 已经过 joint_calibration.yaml 的 dir/zero 换算，见 ArmRealInterfaces。
+ * 已经过臂型总配置 calibration 段的 dir/zero 换算，见 ArmRealInterfaces。
  */
 typedef struct {
     float rad;      ///< 关节角度 rad

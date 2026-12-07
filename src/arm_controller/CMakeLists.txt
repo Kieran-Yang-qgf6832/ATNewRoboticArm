@@ -32,7 +32,7 @@ find_package(std_msgs REQUIRED)
 # ~/joint_command 用 sensor_msgs/JointState 发布下发的关节命令（供 rosbag 与 /joint_states 对齐）
 find_package(sensor_msgs REQUIRED)
 find_package(ament_index_cpp REQUIRED)
-# 关节标定文件解析（joint_calibration.yaml）。与 tasks 包同样的写法：
+# 关节标定解析（臂型总配置的 calibration 段）。与 tasks 包同样的写法：
 # yaml_cpp_vendor 只提供定位信息，库本身仍需 find_package(yaml-cpp)。
 find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
@@ -160,7 +160,7 @@ add_executable(arm_real_joint_count_test tools/arm_real_joint_count_test.cpp)
 target_link_libraries(arm_real_joint_count_test arm_controller)
 ament_target_dependencies(arm_real_joint_count_test rclcpp hardware_interface)
 
-# 实机单关节点动标定：确认 joint_calibration.yaml 里的 dir/zero。同样不安装。
+# 实机单关节点动标定：确认臂型总配置 calibration 段里的 dir/zero。同样不安装。
 add_executable(joint_calibrate tools/joint_calibrate.cpp)
 target_link_libraries(joint_calibrate arm_controller yaml-cpp::yaml-cpp)
 ament_target_dependencies(joint_calibrate rclcpp sensor_msgs robot_msgs rcl_interfaces ament_index_cpp)
@@ -181,7 +181,7 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
-# 实机关节标定文件：URDF 里通过 $(find arm_controller)/config/joint_calibration.yaml 引用。
+# 臂型总配置：URDF 里通过 $(find arm_controller)/config/arms/<类型>.yaml 引用。
 install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )

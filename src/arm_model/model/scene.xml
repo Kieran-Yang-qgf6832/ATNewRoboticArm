@@ -1,5 +1,5 @@
 <mujoco model="robotic_arm_scene">
-  <!-- timestep=0.002 -> 500Hz，与 ros2_controller.yaml 的 update_rate 一致 -->
+  <!-- timestep=0.002 -> 500Hz，与臂型总配置 control.sim 的 update_rate 一致 -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>
 

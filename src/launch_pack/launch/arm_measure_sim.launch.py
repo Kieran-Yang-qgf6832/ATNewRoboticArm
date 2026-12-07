@@ -20,6 +20,7 @@
     ros2 launch launch_pack arm_measure_sim.launch.py run_measure:=false
     ros2 run tasks task_runner --ros-args \\
         -p tasks_config:=$(ros2 pkg prefix tasks)/share/tasks/config/measure.yaml \\
+        -p tool_axis:="plus_z" \\
         -p task_sequence:=measure_only -p use_sim_time:=true -p exit_when_idle:=true
 
     # 换输出位置 / 需要界面
@@ -33,7 +34,7 @@
 
 输出：控制器参数 measure_csv_file_path，默认 <项目根目录>/measured_for_identification.csv。
       该参数由控制器在**构造阶段**读取，所以只能用 launch 传入；只改
-      ros2_controller.yaml 必须重启控制器才生效（docs/bugs.md C6）。
+      臂型总配置必须重启控制器才生效（docs/bugs.md C6）。
 
 后续离线辨识：
     ros2 run parameter_identify identify_arm \\
@@ -57,7 +58,7 @@
       controller_manager **只**把本节点参数里 arm_controller.* 前缀的项转给控制器
       （见 controller_manager 的 load_controller），/** 下的裸参数只会落在
       controller_manager 自己身上——于是 csv_file_path / measure_trajectory_period
-      这些覆盖**全部静默失效**，测量照旧用 ros2_controller.yaml 里的默认值。
+      这些覆盖**全部静默失效**，测量照旧用臂型总配置里的默认值。
       现在改成在 launch 里生成一份 node key 为 arm_controller 的补充 params 文件，
       放在 ParameterFile(controller_yaml) 之后，同名参数以后者为准。
 """
@@ -71,7 +72,7 @@ from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, Regis
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
-from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile, write_arm_parameters_file
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 from robot_contracts import PARAMS
@@ -130,9 +131,9 @@ def _write_controller_override_file(context):
 def _launch_setup(context):
     launch_pack_share = get_package_share_directory("launch_pack")
     arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
-    _, plant_urdf_path, _, _ = resolve_arm_profile(arm_type)
+    profile, plant_urdf_path, _, _ = resolve_arm_profile(arm_type, mode="sim")
+    full_params_yaml = write_arm_parameters_file(profile, mode="sim", prefix="arm_measure_params_")
 
-    controller_yaml = os.path.join(launch_pack_share, "config", "ros2_controller.yaml")
     rviz_path = os.path.join(launch_pack_share, "rviz", "display_config.rviz")
     measure_yaml = os.path.join(get_package_share_directory("tasks"), "config", "measure.yaml")
 
@@ -175,7 +176,7 @@ def _launch_setup(context):
         parameters=[
             robot_description,
             {"use_sim_time": use_sim_time},
-            ParameterFile(controller_yaml),
+            ParameterFile(full_params_yaml),
             # measure override 已带节点键，并用 controller_urdf_path 提供控制器内部模型路径。
             ParameterFile(controller_override_yaml),
         ],
@@ -233,6 +234,9 @@ def _launch_setup(context):
             {
                 "use_sim_time": use_sim_time,
                 "tasks_config": measure_yaml,
+                "joints": profile["joints"],
+                "tool_axis": profile["tool_axis"],
+                "box_move_tool_axis": bool(profile.get("box_move_tool_axis", True)),
                 "task_sequence": "measure_only",
                 "exit_when_idle": True,
                 # measure 步骤的 duration 是任务层等待上界；测量比它长时状态机会停在

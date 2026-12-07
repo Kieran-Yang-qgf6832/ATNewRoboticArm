@@ -4,7 +4,7 @@
  *
  * 为什么需要它：固件上报的角度是 inv_motor × (编码器 − pos_offset)，它的零位是固件
  * 上电标定的物理姿态，与 URDF 的 SolidWorks 零位没有共同基准；符号也可能相反。
- * ArmRealInterfaces 用 joint_calibration.yaml 的 dir/zero 做换算：
+ * ArmRealInterfaces 用臂型总配置 calibration 段的 dir/zero 做换算：
  * @code
  *   q_urdf = dir * (q_raw - zero)
  * @endcode
@@ -105,8 +105,9 @@ struct CalibrationEntry {
 CalibrationEntry read_calibration(const std::string& path, const std::string& joint_name) {
     CalibrationEntry entry;
     try {
-        const YAML::Node root   = YAML::LoadFile(path);
-        const YAML::Node joints = root["joints"];
+        const YAML::Node root        = YAML::LoadFile(path);
+        const YAML::Node calibration = root["calibration"] ? root["calibration"] : root;
+        const YAML::Node joints      = calibration["joints"];
         if (!joints || !joints[joint_name] || !joints[joint_name].IsMap()) {
             return entry;
         }
@@ -137,7 +138,7 @@ int main(int argc, char** argv) {
     const std::string ctrl = node->declare_parameter<std::string>("controller", "arm_controller");
     // print_zero：只读标定表与 /joint_states，打印可粘贴的 zero 片段，不运动。
     const bool print_zero  = node->declare_parameter<bool>("print_zero", false);
-    // calibration_file：为空时读 install/arm_controller/share/arm_controller/config/joint_calibration_4dof.yaml。
+    // calibration_file：为空时读 4dof 臂型总配置；六轴传 config/arms/6dof.yaml。
     const std::string calibration_file = node->declare_parameter<std::string>("calibration_file", "");
     // joints：可选，显式指定关节顺序；为空时从 /joint_states 自动识别 joint1..jointN。
     std::vector<std::string> joint_names =
@@ -204,7 +205,7 @@ int main(int argc, char** argv) {
         if (path.empty()) {
             try {
                 path = ament_index_cpp::get_package_share_directory("arm_controller") +
-                       "/config/joint_calibration_4dof.yaml";
+                       "/config/arms/4dof.yaml";
             } catch (const std::exception& error) {
                 RCLCPP_ERROR(node->get_logger(), "找不到 arm_controller 的安装目录：%s", error.what());
                 rclcpp::shutdown();

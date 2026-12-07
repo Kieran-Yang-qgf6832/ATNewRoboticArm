@@ -27,11 +27,12 @@ ros2 launch launch_pack arm_controller_test_sim.launch.py
 # 终端 2：任务层
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
+  -p tool_axis:="plus_z" \
   -p task_sequence:="reset_then_joint"
 ```
 
 六轴的 `tasks_config`（`tasks.yaml`）、`joints`（joint1..joint6）、`ee_frame`（link6）都是默认值，
-不用再传。
+不用再传；`tool_axis` 来自臂型配置 `arm_controller/config/arms/6dof.yaml`。
 
 ### 仿真 · 四轴
 
@@ -45,11 +46,13 @@ ros2 run tasks task_runner --ros-args \
   -p tasks_config:="$(ros2 pkg prefix tasks)/share/tasks/config/tasks_4dof.yaml" \
   -p joints:="[joint1,joint2,joint3,joint4]" \
   -p ee_frame:=link4 \
+  -p tool_axis:="minus_x" \
+  -p box_move_tool_axis:=false \
   -p task_sequence:="reset_then_joint"
 ```
 
-`tool_axis: minus_x` 与 `box_move_tool_axis: false` 由 `tasks_4dof.yaml` 的 `executor` 段提供，
-命令行不必再传。
+`tool_axis: minus_x` 与 `box_move_tool_axis: false` 来自臂型配置
+`arm_controller/config/arms/4dof.yaml`；单独启动任务层时必须显式传这两个参数。
 
 ### 实机 · 六轴
 
@@ -59,6 +62,7 @@ ros2 launch launch_pack arm_real.launch.py
 
 # 终端 2：任务层（实机不加 use_sim_time）
 ros2 run tasks task_runner --ros-args \
+  -p tool_axis:="plus_z" \
   -p task_sequence:="reset_then_joint"
 ```
 
@@ -73,6 +77,8 @@ ros2 run tasks task_runner --ros-args \
   -p tasks_config:="$(ros2 pkg prefix tasks)/share/tasks/config/tasks_4dof.yaml" \
   -p joints:="[joint1,joint2,joint3,joint4]" \
   -p ee_frame:=link4 \
+  -p tool_axis:="minus_x" \
+  -p box_move_tool_axis:=false \
   -p task_sequence:="reset_then_joint"
 ```
 
@@ -95,6 +101,7 @@ ros2 launch view view_sim.launch.py \
 # 终端 3：任务层
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
+  -p tool_axis:="plus_z" \
   -p task_sequence:="box_move_demo"
 ```
 
@@ -122,6 +129,8 @@ ros2 run tasks task_runner --ros-args \
   -p tasks_config:="$(ros2 pkg prefix tasks)/share/tasks/config/tasks_4dof.yaml" \
   -p joints:="[joint1,joint2,joint3,joint4]" \
   -p ee_frame:=link4 \
+  -p tool_axis:="minus_x" \
+  -p box_move_tool_axis:=false \
   -p task_sequence:="box_move_demo"
 ```
 
@@ -134,14 +143,16 @@ ros2 run tasks task_runner --ros-args \
 # 终端 1：实机控制链路
 ros2 launch launch_pack arm_real.launch.py arm_type:=4dof
 
-# 终端 2：相机 + 检测；外参取 view/config/camera_extrinsics.yaml，发布 link4 -> camera_link
-ros2 launch view view.launch.py target_face_mode:=top
+# 终端 2：相机 + 检测；外参取 arm_controller/config/arms/4dof.yaml 的 camera 段，发布 link4 -> camera_link
+ros2 launch view view.launch.py arm_type:=4dof target_face_mode:=top
 
 # 终端 3：任务层
 ros2 run tasks task_runner --ros-args \
   -p tasks_config:="$(ros2 pkg prefix tasks)/share/tasks/config/tasks_4dof.yaml" \
   -p joints:="[joint1,joint2,joint3,joint4]" \
   -p ee_frame:=link4 \
+  -p tool_axis:="minus_x" \
+  -p box_move_tool_axis:=false \
   -p task_sequence:="box_move_demo"
 ```
 
@@ -159,6 +170,7 @@ ros2 launch view view.launch.py camera_tf_source:=handeye
 
 # 终端 3：任务层
 ros2 run tasks task_runner --ros-args \
+  -p tool_axis:="plus_z" \
   -p task_sequence:="box_move_demo"
 ```
 

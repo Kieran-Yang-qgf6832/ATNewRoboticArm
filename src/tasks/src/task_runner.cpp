@@ -51,7 +51,7 @@
 
 namespace {
 
-/// 默认关节顺序，需与 ros2_controller.yaml / URDF 保持一致。
+/// 默认关节顺序，需与臂型总配置 / URDF 保持一致。
 const std::vector<std::string> kDefaultJoints = {
     "joint1", "joint2", "joint3", "joint4", "joint5", "joint6"};
 

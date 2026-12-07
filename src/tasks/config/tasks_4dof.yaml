@@ -56,14 +56,8 @@ tool:
   on: suck
   off: release
 
-# 任务执行器默认值（四轴）：实机手动启动 task_runner 时无需再传命令行参数；
-# 显式命令行/参数文件仍优先。工具轴是 link4 的 -x（MJCF ee_site 方向）。
-# box_move_tool_axis 必须为 false：xz_axis2d 映射只约束 [x,z,yaw,pitch]、
-# 让出 y，box_move 目标轴与 4dof 可达工具轴存在几度固有偏差；开硬判据会让
-# 35cm 红箱与 20cm 天块都在最后一步以 axis error > 1° 失败（实测 8.14°/5.71°）。
-executor:
-  tool_axis: minus_x
-  box_move_tool_axis: true
+# 工具轴与 box_move_tool_axis 由臂型配置 arm_controller/config/arms/4dof.yaml
+# 注入 ROS 2 参数；任务 YAML 不再重复定义。
 
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 # 4 自由度模型的目标点（joint1..joint4 关节角，行程见 URDF）：
@@ -124,7 +118,7 @@ positions:
 # max_drift_deg：纯位置模式（没写 orientation）的全姿态漂移告警阈值（度）。
 #   只告警、不判失败：姿态本来就不约束，量测是为了让漂移可观测、可回归。
 # axis_tolerance_deg：写了 orientation 时工具轴角误差的**硬判据**（度，4dof 取 -x）。
-#   必须与控制器 ros2_controller.yaml 的 pos_move_axis_tolerance_deg 保持一致：
+#   必须与臂型总配置的 pos_move_axis_tolerance_deg 保持一致：
 #   控制器用它做 IK 收敛，任务层用它做最终验收。
 position_move:
   max_drift_deg: 10.0
@@ -450,7 +444,7 @@ sequences:
   # duration 可省略：省略 = 控制器按 multi_traj_max_vel/acc/jerk 自动分配总时长；
   #   写了就必须 ≥ 自动最短时长，否则整条轨迹在下发任何指令之前被拒绝。
   # 安全边界：real_mode=true 且 allow_constrained_traj=false 时 cart_waypoints 被拒绝；
-  #   四轴实机由 ros2_controller_real_4dof.yaml 放行，六轴保持关闭。
+  #   四轴实机由臂型总配置 real 段放行，六轴保持关闭。
 
   # 关节空间 2 路点：reset 后从零位一次跑到 ready，中途不停顿、不锁存。
   waypoints_joint_2:

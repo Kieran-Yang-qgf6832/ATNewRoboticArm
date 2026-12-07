@@ -1,7 +1,7 @@
 # 运动态基座前馈 + world 系目标保持（cart_traj 位姿补偿）的叠加配置。
 #
 # 用法与 idel_ff_overlay.yaml 完全一致：launch 通过 ParameterFile 叠加到
-# launch_pack/config/ros2_controller.yaml 之上（后一个覆盖前一个）。
+# 臂型总配置合成参数之上（后一个覆盖前一个）。
 #
 # 两个开关在主配置里默认都是 false，本文件把它们打开。所有参数都是构造期读取，
 # 改完必须重启控制器（ADR C6）。

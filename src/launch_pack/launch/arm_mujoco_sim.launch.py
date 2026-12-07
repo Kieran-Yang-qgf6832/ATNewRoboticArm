@@ -28,7 +28,7 @@ from launch.actions import DeclareLaunchArgument, LogInfo, RegisterEventHandler,
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
-from launch_pack.arm_profile import arm_type_arg
+from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile, write_arm_parameters_file
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 from robot_contracts import PARAMS
@@ -48,7 +48,8 @@ def generate_launch_description():
     launch_pack_share = get_package_share_directory("launch_pack")
     urdf_path = os.path.join(arm_model_share, "model", "robotic_arm.urdf")
 
-    controller_yaml = os.path.join(launch_pack_share, "config", "ros2_controller.yaml")
+    profile, _, _, _ = resolve_arm_profile('6dof', mode='sim')
+    controller_yaml = write_arm_parameters_file(profile, mode='sim', prefix='arm_mujoco_params_')
     rviz_path = os.path.join(launch_pack_share, "rviz", "display_config.rviz")
 
     # 通过 xacro 处理 URDF，使硬件标签里的 $(find arm_model) 被正确展开，

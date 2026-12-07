@@ -1,0 +1,136 @@
+# 四轴机械臂臂型配置（本体配置的唯一来源）。
+# 路径相对 arm_model / tasks 的 share；control.common 与 control.sim/real 由
+# launch_pack/arm_profile.py 合成 ROS2 参数文件。
+
+arm_type: 4dof
+
+model:
+  model_dir: model_4dof
+  urdf: robotic_arm.urdf
+  mujoco_model: scene.xml
+
+joints: [joint1, joint2, joint3, joint4]
+sim_pid_joints: [joint1, joint2, joint3, joint4]
+end_effector_frame: link4
+task_mapping: xz_axis2d
+tasks_config: config/tasks_4dof.yaml
+
+# xz_axis2d 映射下工具轴是 link4 的 -x（MJCF ee_site 位置），不是 +z。
+# 取值：plus_x / minus_x / plus_y / minus_y / plus_z / minus_z。
+# xz_axis2d 只接受 minus_x；box_move_tool_axis=true 时只放行 plus_z/minus_x。
+tool_axis: minus_x
+# xz_axis2d 让出 y，视觉目标轴与可达工具轴有固有偏差，开硬判会让抓块序列失败。
+box_move_tool_axis: false
+
+capabilities:
+  # 四轴：inertial_hold 保持 [x, y, z, q4]；力矩前馈尚未按四轴标定，继续拒绝。
+  base_comp: true
+  base_ff: false
+
+# 实机关节标定表：q_urdf = dir * (q_raw - zero)。
+calibration:
+  joints:
+    joint1: {dir: -1.0, zero: 0.0}
+    joint2: {dir: -1.0, zero: 0.0}
+    joint3: {dir: -1.0, zero: 0.0}
+    joint4: {dir: -1.0, zero: 0.0}
+
+# 实机相机安装位置：眼在手上，父帧 link4。
+# rpy_deg [0, 90, 0] 为临时手眼修正（等价于绕光轴 +90 度），见旧外参文件注释。
+camera:
+  parent_frame: link4
+  child_frame: camera_link
+  optical_frame: camera_color_optical_frame
+  position_m: [-0.06, 0.06, 0.02]
+  rpy_deg: [0.0, 90.0, 0.0]
+
+control:
+  common:
+    controller_manager:
+      ros__parameters:
+        joint_state_broadcaster:
+          type: joint_state_broadcaster/JointStateBroadcaster
+        sim_pid_controller:
+          type: arm_controller/SimPidController
+        arm_controller:
+          type: arm_controller/ArmController
+    sim_pid_controller:
+      ros__parameters: {}
+    arm_controller:
+      ros__parameters:
+        urdf_path: ""
+        exp_state: reset
+        allow_constrained_traj: true
+        gravity_compensation: true
+        torque_slew_rate: 300.0
+        reset_joint_pos: [0.0, 0.0, 0.0, 0.0]
+        reset_duration: 3.0
+        reset_tolerance: 0.01
+        reset_settle: 2.0
+        multi_traj_max_vel: [1.0, 1.0, 1.0, 1.0]
+        multi_traj_max_acc: [2.0, 2.0, 2.0, 2.0]
+        multi_traj_max_jerk: [10.0, 10.0, 10.0, 10.0]
+        pos_move_convergence_tolerance: 0.001
+        pos_move_tolerance: 0.001
+        pos_move_axis_tolerance_deg: 5.0
+        pos_move_axis_converge_tolerance_deg: 1.0
+        pos_move_nullspace_weight: 0.005
+        pos_move_precheck_samples: 2
+        measure_trajectory_period: 10.0
+        measure_move_to_start_duration: 3.0
+        measure_trajectory_repeat_cnt: 1
+        measure_csv_file_path: measured_for_identification.csv
+        measure_record_sample_rate: 500.0
+        measure_trajectory_seed: 0
+        admittance_mass: [1.0, 1.0, 1.0, 0.1]
+        admittance_damping: [20.0, 20.0, 20.0, 2.0]
+        admittance_stiffness: [0.0, 0.0, 0.0, 0.0]
+        measure_end_effector_x_lower_limit: -.inf
+        measure_end_effector_x_upper_limit: .inf
+        measure_end_effector_y_lower_limit: -.inf
+        measure_end_effector_y_upper_limit: .inf
+        measure_end_effector_z_lower_limit: -.inf
+        measure_end_effector_z_upper_limit: .inf
+        measure_end_effector_tool_offset: 0.07
+        measure_traj_torque_limit_rate: 0.6
+        measure_traj_collision_safe_distance: 0.02
+        measure_traj_ground_clearance: 0.01
+    /**:
+      ros__parameters:
+        mujoco_plugins:
+          vision_camera_plugin:
+            type: "mujoco_ros2_control_plugins/CameraPlugin"
+            camera_publish_rate: 15.0
+            vision_camera:
+              policy: streaming
+              frame_name: camera_color_optical_frame
+              info_topic: /vision_camera/camera_info
+              image_topic: /vision_camera/color
+              depth_topic: /vision_camera/depth
+  sim:
+    controller_manager:
+      ros__parameters:
+        update_rate: 500
+    arm_controller:
+      ros__parameters:
+        command_interface_prefix: sim_pid_controller
+        default_kp: [15.0, 20.0, 3.0, 3.0]
+        default_kd: [1.2, 2.0, 0.1, 0.15]
+  real:
+    controller_manager:
+      ros__parameters:
+        update_rate: 100
+    arm_controller:
+      ros__parameters:
+        command_interface_prefix: ""
+        real_mode: true
+        task_mapping: xz_axis2d
+        allow_constrained_traj: true
+        pos_move_tolerance: 0.05
+        exp_state: idel
+        default_kp: [15.0, 20.0, 3.0, 3.0]
+        default_kd: [1.2, 2.0, 0.1, 0.15]
+        gravity_compensation_scale: 1.0
+        test_torque_joint: 0
+        test_torque_value: 0.0
+        test_torque_duration: 0.0

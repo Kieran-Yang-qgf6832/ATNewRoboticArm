@@ -69,7 +69,7 @@ ros2 launch view view.launch.py detector:=r1_block
 
 默认话题是 RealSense 的 `/camera/camera/*`；`world_frame` 默认 `base_link`（固定根，
 不要填随臂运动的 `link4`）。相机链由 `view.launch.py` 的 `camera_tf_source` 统一提供：
-`manual` 读 `view/config/camera_extrinsics.yaml`，`handeye` 读 `.calib`，
+`manual` 读 `arm_controller/config/arms/<arm_type>.yaml` 的 `camera` 段，`handeye` 读 `.calib`，
 `none` 表示外部已有发布器。
 
 ## 预览 UI

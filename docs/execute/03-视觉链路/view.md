@@ -30,7 +30,8 @@ ros2 launch view view.launch.py target_face_mode:=top
 | `camera_pitch_deg` | 35.0（r1_block camera_only 俯角） |
 | `camera_roi` | 空（r1_block 可选识别区域） |
 | `camera_tf_source` | manual（默认）/ handeye / none |
-| `extrinsics_file` | `view/config/camera_extrinsics.yaml` |
+| `arm_type` | `6dof`；选择 `arm_controller/config/arms/<arm_type>.yaml` |
+| `extrinsics_file` | 留空时按 `arm_type` 读臂型配置的 `camera` 段 |
 | `calib_file` | 留空则按 `handeye_name` 查找 `.ros/easy_handeye2/<name>.calib` |
 | `target_face_mode` | frontal/top |
 

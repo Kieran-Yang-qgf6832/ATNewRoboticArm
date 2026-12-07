@@ -98,7 +98,7 @@
       <param name="state_timeout_ms">100</param>
       <!-- &#20851;&#33410;&#26631;&#23450;&#34920;&#65306;q_urdf = dir * (q_raw - zero)&#12290;&#22266;&#20214;&#38646;&#20301;&#19982; URDF &#30340; SolidWorks
            &#38646;&#20301;&#27809;&#26377;&#20849;&#21516;&#22522;&#20934;&#65292;&#24517;&#39035;&#29616;&#22330;&#26631;&#23450;&#65307;&#26410;&#26631;&#23450;&#26102;&#25991;&#20214;&#37324;&#26159; dir=1/zero=0 &#30340;&#21344;&#20301;&#20540;&#12290; -->
-      <param name="joint_calibration_file">$(find arm_controller)/config/joint_calibration.yaml</param>
+      <param name="joint_calibration_file">$(find arm_controller)/config/arms/6dof.yaml</param>
     </hardware>
 
     <joint name="joint1">

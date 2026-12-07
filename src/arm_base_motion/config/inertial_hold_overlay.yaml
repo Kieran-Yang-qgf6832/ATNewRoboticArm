@@ -1,4 +1,4 @@
-# 叠加到 launch_pack/config/ros2_controller.yaml 之上（ParameterFile 后一个覆盖前一个）。
+# 叠加到臂型总配置合成参数之上（ParameterFile 后一个覆盖前一个）。
 #
 # 与 real-compat 叠加文件同一套用法：只写本次实验需要覆盖的键，其余沿用基础配置。
 
@@ -41,7 +41,7 @@ arm_controller:
 
 # 插件参数必须落在 mujoco_ros2_control_node 这个节点上：mujoco_ros2_control 在
 # controller_manager 进程内另外建了一个同名节点承载插件，按 controller_manager 键
-# 写的参数到不了它（详见 launch_pack/config/ros2_controller.yaml 的说明）。
+# 写的参数到不了它（详见 arm_controller_test_sim.launch.py 的说明）。
 mujoco_ros2_control_node:
   ros__parameters:
     mujoco_plugins:

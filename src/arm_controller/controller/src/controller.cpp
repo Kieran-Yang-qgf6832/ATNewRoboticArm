@@ -268,6 +268,8 @@ controller_interface::CallbackReturn ArmController::on_init() {
     // tool_axis_5d = 位置 3 + 工具指向 2，绕工具轴的滚转不控（实机 joint6 锁死）。
     // 维度不再由裸参数决定，而是取自 task_map_->task_dim()，见下方构造后校验。
     auto_declare<std::string>("task_mapping", "full_6dof");
+    // 工具轴：末端工具朝向与末端连杆哪个轴重合，由臂型配置注入；空值由工厂拒绝。
+    auto_declare<std::string>("tool_axis", "");
     auto_declare<std::string>("end_effector_frame", "link6");
     // pos_move / box_move 的求解参数。构造阶段读取，改 yaml 必须重启控制器（C6）。
     //   convergence_tolerance：position-only / position-and-axis 的位置**收敛**判据（米），
