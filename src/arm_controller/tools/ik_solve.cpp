@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
     int argument_offset        = 1;
     bool axis_mode             = false;
     bool position_only         = false;
+    bool once                  = false;
     double accept_axis_deg     = 5.0; // 与控制器 pos_move_axis_tolerance_deg 默认值一致
     double accept_position_m   = 0.0; // 0 = 与收敛判据（1 mm）相同
     while (argument_offset < argc) {
@@ -44,6 +45,9 @@ int main(int argc, char** argv) {
             ++argument_offset;
         } else if (flag == "--position") {
             position_only = true;
+            ++argument_offset;
+        } else if (flag == "--once") {
+            once = true;
             ++argument_offset;
         } else if (flag == "--accept-axis" && argument_offset + 1 < argc) {
             accept_axis_deg = std::atof(argv[argument_offset + 1]);
@@ -97,7 +101,7 @@ int main(int argc, char** argv) {
     }
 
     // 重复求解以便测出单次耗时：预检要在 500 Hz 控制周期里跑，必须知道它有多贵。
-    constexpr int kRepeatCount = 200;
+    const int kRepeatCount = once ? 1 : 200;
     Eigen::VectorXd solution   = seed;
     const auto started_at      = std::chrono::steady_clock::now();
     auto result                = solver.solve(target, solution);

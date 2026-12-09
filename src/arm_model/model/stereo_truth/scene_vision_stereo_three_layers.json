@@ -1,0 +1,178 @@
+{
+  "case": "three_layers",
+  "scene": "scene_vision_stereo_three_layers.xml",
+  "zone_center": [
+    0.75,
+    0.0
+  ],
+  "camera": {
+    "position": [
+      0.0,
+      0.0,
+      0.2
+    ],
+    "target": [
+      0.75,
+      0.0,
+      0.2
+    ],
+    "quaternion_wxyz": [
+      0.5,
+      0.5,
+      -0.5,
+      -0.5
+    ],
+    "baseline": 0.06,
+    "fovy_deg": 90.0,
+    "image_width": 800,
+    "image_height": 462,
+    "xyaxes": [
+      0.0,
+      -1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "left_position": [
+      0.0,
+      0.03,
+      0.2
+    ],
+    "right_position": [
+      0.0,
+      -0.03,
+      0.2
+    ]
+  },
+  "blocks": [
+    {
+      "name": "big_0",
+      "category": "big",
+      "position": [
+        0.75,
+        0.0,
+        0.175
+      ],
+      "yaw_deg": 13.382078928550307,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_1",
+      "category": "big",
+      "position": [
+        0.75,
+        0.0,
+        0.5249999999999999
+      ],
+      "yaw_deg": 13.382078928550307,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_2",
+      "category": "big",
+      "position": [
+        0.75,
+        0.0,
+        0.875
+      ],
+      "yaw_deg": 13.382078928550307,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_3",
+      "category": "big",
+      "position": [
+        0.75,
+        0.0,
+        0.175
+      ],
+      "yaw_deg": -11.930328243256463,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_4",
+      "category": "big",
+      "position": [
+        0.75,
+        0.0,
+        0.5249999999999999
+      ],
+      "yaw_deg": -11.930328243256463,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_5",
+      "category": "big",
+      "position": [
+        0.75,
+        0.0,
+        0.875
+      ],
+      "yaw_deg": -11.930328243256463,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "sky_0",
+      "category": "sky",
+      "position": [
+        0.7860191294677367,
+        0.2092576436741938,
+        0.1
+      ],
+      "yaw_deg": 7.9345062808148565,
+      "red_top": false,
+      "size": [
+        0.2,
+        0.2,
+        0.1
+      ]
+    },
+    {
+      "name": "sky_1",
+      "category": "sky",
+      "position": [
+        1.0250373527038996,
+        0.13455559225138092,
+        0.1
+      ],
+      "yaw_deg": -4.061603996721324,
+      "red_top": true,
+      "size": [
+        0.2,
+        0.2,
+        0.1
+      ]
+    }
+  ]
+}

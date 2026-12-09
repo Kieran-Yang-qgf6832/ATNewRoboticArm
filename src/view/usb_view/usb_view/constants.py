@@ -1,0 +1,7 @@
+"""场景与识别共享的物理常量。"""
+
+BIG_HALF = 0.175
+SKY_HALF = 0.1
+SKY_HALF_Z = 0.05
+BIG_HEIGHT = 2.0 * BIG_HALF
+SETTLE_STEPS = 3000

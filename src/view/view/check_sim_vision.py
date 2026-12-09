@@ -32,6 +32,9 @@ position_source 是 POS_BOX_TOP；mode 接受 single/dual/triple——单面场�
 
     ros2 run view check_sim_vision --ros-args \
         -p target_kind:=top_face -p box_center:=[-0.5,0.0,0.175] -p box_size:=0.35
+
+单算法只发一个可见面（usb_stereo 的大块）时，face 模式可加
+``-p allow_single_mode:=true`` 接受 MODE_SINGLE，其余判据不变。
     ros2 run view check_sim_vision --ros-args \
         -p target_kind:=top_face -p box_center:=[-0.5,0.0,0.1] -p box_size:=0.2
 """
@@ -110,6 +113,8 @@ class SimVisionCheck(Node):
         self.declare_parameter('tolerance_face_center_m', 0.020)
         self.declare_parameter('tolerance_normal_deg', 3.0)
         self.declare_parameter('tolerance_size_m', 0.015)
+        # 单面算法（如 usb_stereo 只发布一个最正对相机的面）可放宽 face 模式的 mode 判据。
+        self.declare_parameter('allow_single_mode', False)
 
         self._parent = str(self.get_parameter('parent_frame').value)
         self._wanted = int(self.get_parameter('samples').value)
@@ -128,6 +133,7 @@ class SimVisionCheck(Node):
         self._tol_face = float(self.get_parameter('tolerance_face_center_m').value)
         self._tol_normal = float(self.get_parameter('tolerance_normal_deg').value)
         self._tol_size = float(self.get_parameter('tolerance_size_m').value)
+        self._allow_single = bool(self.get_parameter('allow_single_mode').value)
 
         self._buffer = Buffer()
         self._listener = TransformListener(self._buffer, self)
@@ -258,8 +264,12 @@ class SimVisionCheck(Node):
         print('位置来源      %s' % ', '.join('%s x%d' % item for item in sources.items()))
         print('=' * 66)
 
+        valid_modes = dual + (modes.get(TargetFace.MODE_SINGLE, 0)
+                              if self._allow_single else 0)
+        mode_label = ('mode 必须为 dual/single' if self._allow_single
+                      else 'mode 必须为 dual')
         checks = [
-            ('mode 必须为 dual', dual == len(self._samples)),
+            (mode_label, valid_modes == len(self._samples)),
             ('面心误差', face_error <= self._tol_face * 1000.0),
             ('法线夹角', normal_error <= self._tol_normal),
             ('箱心误差', box_error <= self._tol_box * 1000.0),

@@ -1,0 +1,29 @@
+usb_stereo_detector:
+  ros__parameters:
+    left_color_topic: '/cam_left/color'
+    right_color_topic: '/cam_right/color'
+    left_info_topic: '/cam_left/camera_info'
+    right_info_topic: '/cam_right/camera_info'
+    left_optical_frame: 'cam_left_optical_frame'
+    right_optical_frame: 'cam_right_optical_frame'
+    world_frame: 'base_link'
+    child_frame_id: 'target_face'
+    target_topic: 'target_face'
+    detection_topic: '/usb_stereo/detections'
+    image_qos: 'reliable'
+    max_frame_skew_ms: 100.0
+    max_stamp_age_s: 1.0
+    tf_timeout_s: 0.2
+    target_kind: 'big'
+    publish_target: true
+    publish_detections: true
+    stamp_from_image: false
+    zone_center_x: 0.75
+    zone_center_y: 0.0
+    detection_rate_hz: 2.0
+    calibration_file: ''
+    red_ranges: ''
+    blue_ranges: ''
+    # 低 CPU 模式：48 视差 / 7 窗口 + 2Hz 检测；48 覆盖大块近面约 37px 视差。
+    sgbm_num_disparities: 48
+    sgbm_block_size: 7

@@ -19,6 +19,13 @@ MJCF 的 ``<camera pos/quat/xyaxes>``，渲染和算法用同一串数字。
     # 终端 3：数值验收（退出码 0 = 通过）
     ros2 run view check_sim_vision
 
+双目检测器（仿真场景需换成 scene_vision_stereo.xml）：
+    ros2 launch launch_pack arm_controller_test_sim.launch.py \
+        mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
+    ros2 launch view view_sim.launch.py \
+        detector:=usb_stereo \
+        scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
+
 红蓝双拼 20cm 天块（场景与检测参数一起切换）：
 
     ros2 launch view view_sim.launch.py \
@@ -60,6 +67,12 @@ COLOR_TOPIC = '/vision_camera/color'
 INFO_TOPIC = '/vision_camera/camera_info'
 DEPTH_TOPIC = '/vision_camera/depth'
 
+# usb_stereo 双目场景：两台相机名与 scene_vision_stereo.xml 一致
+STEREO_LEFT = 'cam_left'
+STEREO_RIGHT = 'cam_right'
+STEREO_LEFT_OPTICAL = 'cam_left_optical_frame'
+STEREO_RIGHT_OPTICAL = 'cam_right_optical_frame'
+
 
 def _launch_setup(context):
     scene_path = LaunchConfiguration('scene_path').perform(context)
@@ -89,12 +102,17 @@ def _launch_setup(context):
         raise RuntimeError('target_kind 只支持 red_cube / sky_block（收到 %r）'
                            % target_kind)
 
+    detector_kind = LaunchConfiguration('detector')
+
     # 相机 TF：从 MJCF（含 include）解析相机位姿，父帧取相机所在 body。
+    # 双目场景改用两台独立广播器，避免与单目相机争同一个 camera_link。
     camera_tf = Node(
         package='view',
         executable='camera_tf_broadcaster',
         name='camera_tf_broadcaster',
         output='screen',
+        condition=IfCondition(
+            PythonExpression(["'", detector_kind, "' != 'usb_stereo'"])),
         parameters=[{
             'source': 'mjcf',
             'scene_path': scene_path,
@@ -104,7 +122,26 @@ def _launch_setup(context):
         }],
     )
 
-    detector_kind = LaunchConfiguration('detector')
+    stereo_tf_condition = IfCondition(
+        PythonExpression(["'", detector_kind, "' == 'usb_stereo'"]))
+    stereo_tf = []
+    for camera_name, optical_frame in (
+            (STEREO_LEFT, STEREO_LEFT_OPTICAL),
+            (STEREO_RIGHT, STEREO_RIGHT_OPTICAL)):
+        stereo_tf.append(Node(
+            package='view',
+            executable='camera_tf_broadcaster',
+            name='camera_tf_broadcaster_' + camera_name,
+            output='screen',
+            condition=stereo_tf_condition,
+            parameters=[{
+                'source': 'mjcf',
+                'scene_path': scene_path,
+                'camera_name': camera_name,
+                'child_frame': camera_name + '_link',
+                'optical_frame': optical_frame,
+            }],
+        ))
     red_quad = Node(
         package='view',
         executable='red_quad_detector',
@@ -148,7 +185,7 @@ def _launch_setup(context):
         emulate_tty=True,
         condition=IfCondition(
             PythonExpression(["'", detector_kind, "' == 'r1_block'"])),
-        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
+        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1'},
         # YAML 提供默认话题/帧名，下面的仿真参数在其后覆盖。
         parameters=[ParameterFile(r1_config), {
             # 图像时间戳就是仿真时间；不要开 use_sim_time 去订阅 500 Hz /clock。
@@ -170,7 +207,36 @@ def _launch_setup(context):
         }],
     )
 
-    return [camera_tf, red_quad, r1_block]
+    usb_config = PathJoinSubstitution([
+        FindPackageShare('view'), 'config', 'usb_stereo', 'detector.yaml'])
+    usb_view_root = os.path.join(get_package_share_directory('view'), 'usb_view')
+    usb_stereo = Node(
+        package='view',
+        executable='usb_stereo_detector',
+        name='usb_stereo_detector',
+        output='screen',
+        emulate_tty=True,
+        condition=IfCondition(
+            PythonExpression(["'", detector_kind, "' == 'usb_stereo'"])),
+        additional_env={'USB_VIEW_ROOT': usb_view_root,
+                        'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1'},
+        parameters=[ParameterFile(usb_config), {
+            'left_color_topic': '/cam_left/color',
+            'right_color_topic': '/cam_right/color',
+            'left_info_topic': '/cam_left/camera_info',
+            'right_info_topic': '/cam_right/camera_info',
+            'left_optical_frame': STEREO_LEFT_OPTICAL,
+            'right_optical_frame': STEREO_RIGHT_OPTICAL,
+            'world_frame': BASE_FRAME,
+            'image_qos': 'reliable',
+            # 仿真图像是仿真时间，节点关闭 use_sim_time，直接信任图像时间戳。
+            'stamp_from_image': True,
+            'calibration_file': '',
+            'target_kind': 'sky' if target_kind == 'sky_block' else 'big',
+        }],
+    )
+
+    return [camera_tf] + stereo_tf + [red_quad, r1_block, usb_stereo]
 
 
 def generate_launch_description():
@@ -206,8 +272,9 @@ def generate_launch_description():
     detector_arg = DeclareLaunchArgument(
         'detector', default_value='red_quad',
         description=(
-            '检测器二选一：red_quad=现有红色色块检测（默认）；'
-            'r1_block=r1 RGB-D 分面检测（要求场景相机能看到箱体顶面）'
+            '检测器三选一：red_quad=现有红色色块检测（默认）；'
+            'r1_block=r1 RGB-D 分面检测；usb_stereo=双目识别，'
+            '需配套 scene_vision_stereo.xml 与两台 cam_left/cam_right 相机'
         ))
 
     return LaunchDescription([

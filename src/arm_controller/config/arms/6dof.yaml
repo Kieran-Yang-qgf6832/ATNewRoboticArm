@@ -109,6 +109,18 @@ control:
               info_topic: /vision_camera/camera_info
               image_topic: /vision_camera/color
               depth_topic: /vision_camera/depth
+            cam_left:
+              policy: streaming
+              frame_name: cam_left_optical_frame
+              info_topic: /cam_left/camera_info
+              image_topic: /cam_left/color
+              depth_topic: /cam_left/depth
+            cam_right:
+              policy: streaming
+              frame_name: cam_right_optical_frame
+              info_topic: /cam_right/camera_info
+              image_topic: /cam_right/color
+              depth_topic: /cam_right/depth
   sim:
     controller_manager:
       ros__parameters:

@@ -1,0 +1,24 @@
+[project]
+name = "usb-view"
+version = "0.1.0"
+description = "MuJoCo 交接区双目视觉识别"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.14",
+    "opencv-python>=4.10",
+    "open3d>=0.18",
+    "mujoco>=4.0",
+    "pillow>=10.0",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["usb_view*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

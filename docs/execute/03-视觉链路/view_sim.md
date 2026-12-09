@@ -1,7 +1,7 @@
 # view_sim
 
 ## 用途
-MuJoCo 相机 TF + `red_quad_detector` / `r1_block_detector`，用 `detector:=` 选择算法。
+MuJoCo 相机 TF + `red_quad_detector` / `r1_block_detector` / `usb_stereo_detector`，用 `detector:=` 选择算法。
 
 ## 命令
 
@@ -31,7 +31,7 @@ ros2 launch view view_sim.launch.py \
 | `camera_name` | vision_camera（必须与 MJCF 一致） |
 | `target_kind` | red_cube / sky_block |
 | `target_face_mode` | frontal / top |
-| `detector` | red_quad（默认）/ r1_block |
+| `detector` | red_quad（默认）/ r1_block / usb_stereo（双目，详见 [usb_stereo.md](usb_stereo.md)） |
 | `single_face_max_reprojection_px` | 5.0（0 = 不限制） |
 | `display` | true |
 

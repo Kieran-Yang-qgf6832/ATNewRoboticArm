@@ -1,0 +1,46 @@
+<mujoco model="handover_scene">
+  <compiler angle="radian"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <visual>
+    <global offwidth="800" offheight="600" azimuth="120" elevation="-20"/>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.35 0.35 0.35" specular="0.1 0.1 0.1"/>
+  </visual>
+  <asset>
+    <material name="ground_gray" rgba="0.45 0.45 0.48 1" specular="0.05" shininess="0.1"/>
+    <material name="handover_yellow" rgba="0.95 0.8 0.05 1" specular="0.15" shininess="0.2"/>
+    <material name="red" rgba="0.85 0.1 0.1 1" specular="0.2" shininess="0.3"/>
+    <material name="blue" rgba="0.1 0.3 0.85 1" specular="0.2" shininess="0.3"/>
+  </asset>
+  <worldbody>
+    <light pos="1.5 -1.5 2.5" dir="-0.4 0.4 -1" diffuse="0.9 0.9 0.9" ambient="0.2 0.2 0.2"/>
+    <geom name="ground" type="plane" pos="0 0 -0.002" size="2 2 0.1" material="ground_gray" friction="1.5 0.005 0.0001"/>
+    <geom name="handover" type="box" pos="0 0 -0.001" size="0.5 0.5 0.001" material="handover_yellow" friction="1.5 0.005 0.0001"/>
+    <body name="big_3" pos="0.021516 0.261842 0.175000" quat="0.997664 0.000000 0.000000 0.068313">
+      <freejoint/>
+      <geom type="box" size="0.175 0.175 0.175" material="red" mass="1.0" friction="1.5 0.005 0.0001"/>
+    </body>
+    <body name="big_2" pos="0.021516 0.261842 0.525000" quat="0.997664 0.000000 0.000000 0.068313">
+      <freejoint/>
+      <geom type="box" size="0.175 0.175 0.175" material="red" mass="1.0" friction="1.5 0.005 0.0001"/>
+    </body>
+    <body name="big_1" pos="-0.024349 -0.221463 0.175000" quat="0.997197 0.000000 0.000000 0.074821">
+      <freejoint/>
+      <geom type="box" size="0.175 0.175 0.175" material="red" mass="1.0" friction="1.5 0.005 0.0001"/>
+    </body>
+    <body name="big_0" pos="-0.024349 -0.221463 0.525000" quat="0.997197 0.000000 0.000000 0.074821">
+      <freejoint/>
+      <geom type="box" size="0.175 0.175 0.175" material="red" mass="1.0" friction="1.5 0.005 0.0001"/>
+    </body>
+    <body name="sky_0" pos="0.320000 0.180000 0.100000" quat="0.999916 0.000000 0.000000 -0.012989">
+      <freejoint/>
+      <geom type="box" size="0.1 0.1 0.05" pos="0 0 0.05" material="blue" mass="0.25" friction="1.5 0.005 0.0001"/>
+      <geom type="box" size="0.1 0.1 0.05" pos="0 0 -0.05" material="red" mass="0.25" friction="1.5 0.005 0.0001"/>
+    </body>
+    <body name="sky_1" pos="0.320000 -0.180000 0.100000" quat="0.999428 0.000000 0.000000 -0.033819">
+      <freejoint/>
+      <geom type="box" size="0.1 0.1 0.05" pos="0 0 0.05" material="red" mass="0.25" friction="1.5 0.005 0.0001"/>
+      <geom type="box" size="0.1 0.1 0.05" pos="0 0 -0.05" material="blue" mass="0.25" friction="1.5 0.005 0.0001"/>
+    </body>
+    <camera name="view" pos="1.150000 -1.150000 0.950000" xyaxes="0.707107 0.707107 -0.000000 -0.342376 0.342376 0.874961"/>
+  </worldbody>
+</mujoco>

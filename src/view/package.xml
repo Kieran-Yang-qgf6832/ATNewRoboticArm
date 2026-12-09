@@ -3,7 +3,7 @@
 <package format="3">
   <name>view</name>
   <version>0.1.0</version>
-  <description>视觉检测集合：red_quad（HSV）、r1_block（RGB-D 分面）、calib_board（ChArUco）</description>
+  <description>视觉检测集合：red_quad（HSV）、r1_block（RGB-D 分面）、usb_stereo（双目）、calib_board（ChArUco）</description>
   <maintainer email="kangy@todo.todo">kangy</maintainer>
   <license>Apache-2.0</license>
 
@@ -14,6 +14,9 @@
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
+  <!-- usb_stereo 复制件的仿真与点云依赖，当前由系统 Python 提供 -->
+  <exec_depend>python3-mujoco</exec_depend>
+  <exec_depend>python3-open3d</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>realsense2_camera</exec_depend>

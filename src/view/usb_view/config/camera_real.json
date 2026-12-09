@@ -1,0 +1,35 @@
+{
+  "left_device": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:3.2:1.0-video-index0",
+  "right_device": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:3.1:1.0-video-index0",
+  "width": 640,
+  "height": 480,
+  "fps": 30,
+  "fourcc": "YUYV",
+  "calibration_path": "config/stereo_calibration.json",
+  "T_world_cam": null,
+  "uvc": {
+    "auto_exposure": null,
+    "exposure": null,
+    "auto_white_balance": null,
+    "gain": null,
+    "brightness": null,
+    "contrast": null,
+    "saturation": null
+  },
+  "max_frame_skew_ms": 100.0,
+  "reconnect_attempts": 5,
+  "reconnect_interval_s": 0.5,
+  "color": {
+    "red_ranges": [
+      [[0, 70, 50], [12, 255, 255]],
+      [[168, 70, 50], [180, 255, 255]]
+    ],
+    "blue_ranges": [
+      [[100, 70, 40], [135, 255, 255]]
+    ]
+  },
+  "sgbm": {
+    "num_disparities": 80,
+    "block_size": 5
+  }
+}

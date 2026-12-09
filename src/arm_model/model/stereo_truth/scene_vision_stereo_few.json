@@ -1,0 +1,98 @@
+{
+  "case": "few",
+  "scene": "scene_vision_stereo_few.xml",
+  "zone_center": [
+    0.75,
+    0.0
+  ],
+  "camera": {
+    "position": [
+      0.0,
+      0.0,
+      0.2
+    ],
+    "target": [
+      0.75,
+      0.0,
+      0.2
+    ],
+    "quaternion_wxyz": [
+      0.5,
+      0.5,
+      -0.5,
+      -0.5
+    ],
+    "baseline": 0.06,
+    "fovy_deg": 90.0,
+    "image_width": 800,
+    "image_height": 462,
+    "xyaxes": [
+      0.0,
+      -1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "left_position": [
+      0.0,
+      0.03,
+      0.2
+    ],
+    "right_position": [
+      0.0,
+      -0.03,
+      0.2
+    ]
+  },
+  "blocks": [
+    {
+      "name": "big_0",
+      "category": "big",
+      "position": [
+        0.9872607662535708,
+        -0.24460426572472257,
+        0.175
+      ],
+      "yaw_deg": 13.770794281914158,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_1",
+      "category": "big",
+      "position": [
+        0.9872607662535708,
+        -0.24460426572472257,
+        0.5249999999999999
+      ],
+      "yaw_deg": 13.770794281914158,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "sky_0",
+      "category": "sky",
+      "position": [
+        0.5289025121149276,
+        -0.3480830498808964,
+        0.1
+      ],
+      "yaw_deg": -10.72212829762708,
+      "red_top": true,
+      "size": [
+        0.2,
+        0.2,
+        0.1
+      ]
+    }
+  ]
+}

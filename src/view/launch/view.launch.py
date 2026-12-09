@@ -43,6 +43,12 @@
     ros2 launch view view.launch.py detector:=r1_block camera_only:=true
     ros2 run view r1_block_preview   # 主检测器已在跑时另开叠加图窗口
 
+切换到 usb_stereo 双目检测器（实机两路话题与光学帧 TF 由外部相机驱动提供）：
+
+    ros2 launch view view.launch.py detector:=usb_stereo \\
+        left_color_topic:=/cam_left/color right_color_topic:=/cam_right/color \\
+        usb_calibration_file:=/abs/stereo_calibration.json
+
 相机 TF 由 view/camera_tf_broadcaster 统一发布，用 camera_tf_source 选数据源：
 
     manual   读 arm_controller/config/arms/<arm_type>.yaml 的 camera 段（默认）
@@ -178,7 +184,7 @@ def _launch_setup(context):
         name='r1_block_detector',
         output='screen',
         emulate_tty=True,
-        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '2'},
+        additional_env={'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1'},
         condition=IfCondition(AndSubstitution(
             LaunchConfiguration('start_detector'),
             PythonExpression(["'", detector_kind, "' == 'r1_block'"]))),
@@ -207,7 +213,38 @@ def _launch_setup(context):
             'camera_roi': LaunchConfiguration('camera_roi'),
         }],
     )
-    return resolved + [red_quad, r1_block]
+    usb_config = PathJoinSubstitution([
+        FindPackageShare('view'), 'config', 'usb_stereo', 'detector.yaml'])
+    usb_view_root = os.path.join(get_package_share_directory('view'), 'usb_view')
+    usb_stereo = Node(
+        package='view',
+        executable='usb_stereo_detector',
+        name='usb_stereo_detector',
+        output='screen',
+        emulate_tty=True,
+        condition=IfCondition(AndSubstitution(
+            LaunchConfiguration('start_detector'),
+            PythonExpression(["'", detector_kind, "' == 'usb_stereo'"]))),
+        additional_env={'USB_VIEW_ROOT': usb_view_root,
+                        'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1'},
+        parameters=[ParameterFile(usb_config), {
+            'left_color_topic': LaunchConfiguration('left_color_topic'),
+            'right_color_topic': LaunchConfiguration('right_color_topic'),
+            'left_info_topic': LaunchConfiguration('left_info_topic'),
+            'right_info_topic': LaunchConfiguration('right_info_topic'),
+            'left_optical_frame': LaunchConfiguration('left_optical_frame'),
+            'right_optical_frame': LaunchConfiguration('right_optical_frame'),
+            'world_frame': LaunchConfiguration('world_frame'),
+            'child_frame_id': LaunchConfiguration('child_frame_id'),
+            'target_topic': LaunchConfiguration('target_topic'),
+            'publish_target': ParameterValue(
+                LaunchConfiguration('publish_target'), value_type=bool),
+            'calibration_file': LaunchConfiguration('usb_calibration_file'),
+            'target_kind': 'sky' if target_kind == 'sky_block' else 'big',
+        }],
+    )
+
+    return resolved + [red_quad, r1_block, usb_stereo]
 
 
 def generate_launch_description():
@@ -293,8 +330,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'detector', default_value='red_quad',
             description=(
-                '检测器二选一：red_quad=现有红色色块检测（默认）；'
-                'r1_block=r1 RGB-D 分面检测（要求相机能看到箱体顶面）'
+                '检测器三选一：red_quad=现有红色色块检测（默认）；'
+                'r1_block=r1 RGB-D 分面检测；usb_stereo=双目识别，'
+                '实机需外部发布两路相机话题与光学帧 TF'
             )),
         DeclareLaunchArgument(
             'camera_only', default_value='false',
@@ -305,6 +343,27 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'camera_roi', default_value='',
             description='r1_block 可选识别区域 x,y,width,height（像素）'),
+        DeclareLaunchArgument(
+            'left_color_topic', default_value='/cam_left/color',
+            description='usb_stereo 左目彩色话题'),
+        DeclareLaunchArgument(
+            'right_color_topic', default_value='/cam_right/color',
+            description='usb_stereo 右目彩色话题'),
+        DeclareLaunchArgument(
+            'left_info_topic', default_value='/cam_left/camera_info',
+            description='usb_stereo 左目内参话题'),
+        DeclareLaunchArgument(
+            'right_info_topic', default_value='/cam_right/camera_info',
+            description='usb_stereo 右目内参话题'),
+        DeclareLaunchArgument(
+            'left_optical_frame', default_value='cam_left_optical_frame',
+            description='usb_stereo 左目光学帧（TargetFace/TF 的父帧）'),
+        DeclareLaunchArgument(
+            'right_optical_frame', default_value='cam_right_optical_frame',
+            description='usb_stereo 右目光学帧'),
+        DeclareLaunchArgument(
+            'usb_calibration_file', default_value='',
+            description='usb_stereo 实机双目标定 JSON；留空则按 CameraInfo+TF 推导'),
     ]
 
     for name, (default, description, _) in TUNABLES.items():
