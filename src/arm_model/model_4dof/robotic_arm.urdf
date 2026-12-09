@@ -100,6 +100,9 @@
       <param name="loopback">$(arg loopback)</param>
       <!-- 超过该时长没收到 MCU 状态包就返回 ERROR，让 controller_manager 停控制器。 -->
       <param name="state_timeout_ms">100</param>
+      <!-- 激活时等待"激活之后到达"的首帧状态，超时拒绝激活：
+           用它初始化保持目标，而不是把默认 0（URDF 零位）锁存成初始位置。 -->
+      <param name="startup_state_timeout_ms">1000</param>
       <!-- 实际驱动的电机数：4 轴硬件只有 4 个电机，占用 MCU 帧（固定 6 槽）的前 4 槽。
            第 5/6 槽不发新目标，见 arm_real_interfaces.cpp 的 write()。 -->
       <param name="motor_count">4</param>

@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -70,6 +71,10 @@ private:
 
     void on_pack_praser(const uint8_t* data, int size);
 
+    /// 把 received_states_（固件原始角）按 dir/zero 换算写入 states_；
+    /// 无电机关节镜像当前命令值。调用者必须持有 received_states_mutex_。
+    void update_states_from_received_locked();
+
     /// 从臂型总配置的 calibration 段载入前 motor_count_ 个关节的 dir/zero；
     /// 关节名按 URDF 取（找不到时回退 joint<i>）。无电机关节可带 fixed 占位角。
     bool load_calibration(const std::string& path);
@@ -83,7 +88,10 @@ private:
     std::vector<JointStateData> received_states_;
     std::vector<JointCommandData> commands_;
     std::mutex received_states_mutex_;
-    // 最近一次收到状态包（或回环刷新）的时刻；read() 用它判断是否掉线。
+    // 状态包到达通知：on_activate 等待"激活之后到达"的首帧，避免拿旧姿态当初始位置。
+    std::condition_variable state_cv_;
+    // 最近一次收到状态包（或回环刷新）的时刻；read() 用它判断是否掉线，
+    // on_activate 用它判断首帧是否在激活之后到达。
     std::chrono::steady_clock::time_point last_state_time_{};
 
     // ---- 关节标定：q_urdf = dir * (q_raw - zero) ----
@@ -114,6 +122,10 @@ private:
     bool loopback_{false};
     // 来自 URDF <param name="state_timeout_ms">，默认 100 ms。
     std::chrono::milliseconds state_timeout_{100};
+    // 来自 URDF <param name="startup_state_timeout_ms">，默认 1000 ms。
+    // on_activate 在这个窗口内等待激活之后到达的首帧状态；超时拒绝激活，
+    // 而不是在未知姿态上进入 idel 锁存默认 0（= URDF 零位）。
+    std::chrono::milliseconds startup_state_timeout_{1000};
     uint16_t vid_{0x0483};
     // 与下位机固件一致：USB_DEVICE/App/usbd_desc.c 里 USBD_PID_FS = 22337 = 0x5741。
     // ST 官方模板常写 0x5740，本固件不是，按 0x5740 打开会找不到设备。

@@ -133,6 +133,23 @@ hardware_interface::CallbackReturn ArmRealInterfaces::on_init(const hardware_int
         state_timeout_ = std::chrono::milliseconds(100);
     }
 
+    // 启动首帧窗口：只用于 on_activate 等待"激活之后到达"的第一帧 MCU 状态。
+    // 与运行期 state_timeout_ms 分开，固件复位/枚举阶段可以给更宽的余量。
+    const auto startup_timeout_it = hardware_info.hardware_parameters.find("startup_state_timeout_ms");
+    if (startup_timeout_it != hardware_info.hardware_parameters.end()) {
+        try {
+            startup_state_timeout_ = std::chrono::milliseconds(std::stol(startup_timeout_it->second));
+        } catch (const std::exception& error) {
+            RCLCPP_WARN(
+                rclcpp::get_logger("arm_real_interfaces"),
+                "startup_state_timeout_ms=\"%s\" 无法解析（%s），沿用 1000 ms。",
+                startup_timeout_it->second.c_str(), error.what());
+        }
+    }
+    if (startup_state_timeout_.count() <= 0) {
+        startup_state_timeout_ = std::chrono::milliseconds(1000);
+    }
+
     // 关节标定文件：缺省 dir=1/zero=0 等同直接透传（未标定时唯一的“安全”默认）。
     // 文件路径写在 URDF 的 <hardware><param name="joint_calibration_file">。
     const auto calib_it = hardware_info.hardware_parameters.find("joint_calibration_file");
@@ -151,9 +168,11 @@ hardware_interface::CallbackReturn ArmRealInterfaces::on_init(const hardware_int
 
     RCLCPP_INFO(
         rclcpp::get_logger("arm_real_interfaces"),
-        "Configured ArmRealInterfaces for %zu joints, %zu motors (loopback=%s, state_timeout=%lld ms).",
+        "Configured ArmRealInterfaces for %zu joints, %zu motors (loopback=%s, state_timeout=%lld ms, "
+        "startup_state_timeout=%lld ms).",
         joint_names_.size(), motor_count_, loopback_ ? "true" : "false",
-        static_cast<long long>(state_timeout_.count()));
+        static_cast<long long>(state_timeout_.count()),
+        static_cast<long long>(startup_state_timeout_.count()));
     for (std::size_t i = 0; i < motor_count_; ++i) {
         RCLCPP_INFO(
             rclcpp::get_logger("arm_real_interfaces"), "  %s: dir=%+.3f zero=%+.6f",
@@ -275,10 +294,62 @@ hardware_interface::CallbackReturn ArmRealInterfaces::on_configure(const rclcpp_
 
 hardware_interface::CallbackReturn ArmRealInterfaces::on_activate(const rclcpp_lifecycle::State& previous_state) {
     (void)previous_state;
-    // 激活时刻作为掉线判据的起点：MCU 若一直不发状态包，超时后 read() 报错，
-    // 而不是拿 on_init 里的空状态当真实反馈。
-    std::lock_guard<std::mutex> lock(received_states_mutex_);
-    last_state_time_ = std::chrono::steady_clock::now();
+
+    if (loopback_) {
+        // 无硬件冒烟没有 MCU 首帧可读：维持原行为，状态由 read() 从指令回读。
+        std::lock_guard<std::mutex> lock(received_states_mutex_);
+        last_state_time_ = std::chrono::steady_clock::now();
+        return hardware_interface::CallbackReturn::SUCCESS;
+    }
+
+    // 激活时刻同时是掉线判据与"新帧"判据的起点：只接受这之后到达的状态帧，
+    // 避免硬件停用期间留下的旧姿态被当成初始位置。
+    const auto activation_time = std::chrono::steady_clock::now();
+    std::unique_lock<std::mutex> lock(received_states_mutex_);
+    if (last_state_time_ <= activation_time) {
+        // MCU 若一直不发状态包，超时后 read() 报错，而不是拿 on_init 里的空状态当真实反馈。
+        last_state_time_ = activation_time;
+    }
+    const bool got_frame = state_cv_.wait_until(
+        lock, activation_time + startup_state_timeout_,
+        [this, activation_time]() { return last_state_time_ > activation_time; });
+    if (!got_frame) {
+        RCLCPP_ERROR(
+            rclcpp::get_logger("arm_real_interfaces"),
+            "启动 %.0f ms 内未收到激活之后的 MCU 状态帧，拒绝激活：初始关节角未知，"
+            "不能在 URDF 零位上锁存保持目标。检查 USB 连接与下位机固件是否在发状态包。",
+            static_cast<double>(startup_state_timeout_.count()));
+        return hardware_interface::CallbackReturn::ERROR;
+    }
+
+    // 首帧回填：states_ 按 dir/zero 换算，commands_ 同步写成同一姿态。
+    // 这样从硬件激活到控制器激活的空窗期里，write() 也不会先下发固件零位；
+    // 控制器 on_activate 随后从 state 拷贝 command，idel 进入时锁存的也是实测角。
+    // 注意 q_raw_out = zero + dir * (dir * (q_raw - zero)) = q_raw，
+    // 所以即使 zero 标定有偏差，这一拍也不会产生运动。
+    update_states_from_received_locked();
+    const auto driven_count = std::min({commands_.size(), states_.size(), motor_count_});
+    for (std::size_t i = 0; i < driven_count; ++i) {
+        commands_[i].position = states_[i].position;
+        commands_[i].velocity = 0.0;
+        commands_[i].effort   = 0.0;
+    }
+
+    for (std::size_t i = 0; i < states_.size(); ++i) {
+        if (i < motor_count_) {
+            RCLCPP_INFO(
+                rclcpp::get_logger("arm_real_interfaces"),
+                "初始位置 %s: %.6f rad（固件原始 %.6f，dir=%+.0f zero=%+.6f）",
+                joint_names_[i].c_str(), states_[i].position, received_states_[i].position,
+                calib_dir_[i], calib_zero_[i]);
+        } else {
+            RCLCPP_INFO(
+                rclcpp::get_logger("arm_real_interfaces"),
+                "初始位置 %s: %.6f rad（无电机，沿用命令值）",
+                joint_names_[i].c_str(), states_[i].position);
+        }
+    }
+
     return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -337,6 +408,30 @@ std::vector<hardware_interface::CommandInterface> ArmRealInterfaces::export_comm
     return command_interfaces;
 }
 
+void ArmRealInterfaces::update_states_from_received_locked() {
+    // 前 motor_count_ 个关节有电机：把固件原始角度换算到 URDF 坐标系
+    // （q_urdf = dir * (q_raw - zero)）。力矩与角速度同步乘 dir，保证上行
+    // effort/velocity 与角度在同一套符号下。
+    const auto driven_count = std::min({states_.size(), received_states_.size(), motor_count_});
+    for (std::size_t i = 0; i < driven_count; ++i) {
+        const double direction = calib_dir_[i];
+        states_[i].position     = direction * (received_states_[i].position - calib_zero_[i]);
+        states_[i].velocity     = direction * received_states_[i].velocity;
+        states_[i].effort       = direction * received_states_[i].effort;
+        states_[i].acceleration = 0.0;
+    }
+
+    // 无电机关节（仅 6 轴旧模型的 joint6）：固件那一槽永远是 0，既不能读也不能写。
+    // 这里把状态回写成指令值，让到位判据自洽；代价是 /joint_states 里它是
+    // “镜像值”而不是实测，因此它不能参与任务空间。
+    for (std::size_t i = motor_count_; i < states_.size() && i < commands_.size(); ++i) {
+        states_[i].position     = commands_[i].position;
+        states_[i].velocity     = 0.0;
+        states_[i].effort       = 0.0;
+        states_[i].acceleration = 0.0;
+    }
+}
+
 hardware_interface::return_type ArmRealInterfaces::read(const rclcpp::Time& time, const rclcpp::Duration& period) {
     (void)time;
     (void)period;
@@ -369,26 +464,8 @@ hardware_interface::return_type ArmRealInterfaces::read(const rclcpp::Time& time
     }
 
     // 前 motor_count_ 个关节有电机：把固件原始角度换算到 URDF 坐标系
-    // （q_urdf = dir * (q_raw - zero)）。力矩与角速度同步乘 dir，保证上行
-    // effort/velocity 与角度在同一套符号下。
-    const auto driven_count = std::min({states_.size(), received_states_.size(), motor_count_});
-    for (std::size_t i = 0; i < driven_count; ++i) {
-        const double direction = calib_dir_[i];
-        states_[i].position = direction * (received_states_[i].position - calib_zero_[i]);
-        states_[i].velocity = direction * received_states_[i].velocity;
-        states_[i].effort   = direction * received_states_[i].effort;
-        states_[i].acceleration = 0.0;
-    }
-
-    // 无电机关节（仅 6 轴旧模型的 joint6）：固件那一槽永远是 0，既不能读也不能写。
-    // 这里把状态回写成指令值，让到位判据自洽；代价是 /joint_states 里它是
-    // “镜像值”而不是实测，因此它不能参与任务空间。
-    for (std::size_t i = motor_count_; i < states_.size() && i < commands_.size(); ++i) {
-        states_[i].position     = commands_[i].position;
-        states_[i].velocity     = 0.0;
-        states_[i].effort       = 0.0;
-        states_[i].acceleration = 0.0;
-    }
+    // （q_urdf = dir * (q_raw - zero)）。
+    update_states_from_received_locked();
 
     return hardware_interface::return_type::OK;
 }
@@ -527,6 +604,8 @@ void ArmRealInterfaces::on_pack_praser(const uint8_t* data, int size) {
             }
             last_state_time_ = std::chrono::steady_clock::now();
             has_received_state_.store(true);
+            // 唤醒 on_activate 中等待启动首帧的线程。
+            state_cv_.notify_all();
         }
 
         std::memmove(rx_buffer_.data(), rx_buffer_.data() + kFrameSize, rx_len_ - kFrameSize);

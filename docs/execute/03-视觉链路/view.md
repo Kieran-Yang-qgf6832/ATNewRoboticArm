@@ -39,6 +39,12 @@ ros2 launch view view.launch.py target_face_mode:=top
 
 - /target_face 有 valid 消息；TF 同 stamp。
 - 单面时 `has_box=true`：箱心由 `square_size_mm` 作已知边长反推；top 模式可直接发布顶面。
+- `red_quad` 的 frontal/top 任一模式，只要 tracker 持有可用样本（含失锁 0.2s 内的续播），
+  就同时发布 `target_face` TF；TF 与消息的 stamp、父帧、子帧完全一致。
+- `pose.orientation` 的 +Z 恒为 `-normal`：垂直当前发布面、指向箱内。frontal 的当前面
+  可以是最正对相机的侧面（此时 +Z 水平），不要求是顶面；top 的当前面是反算顶面。
+- 不发 TF 的例外只有三种：`publish_target=false`、`camera_axis!=optical`、彩色帧无父帧
+  且无兜底。此时只发 `valid=false` 消息。
 
 ## 失败信号
 
