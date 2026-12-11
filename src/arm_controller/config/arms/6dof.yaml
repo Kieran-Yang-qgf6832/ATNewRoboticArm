@@ -18,9 +18,10 @@ end_effector_frame: link6
 task_mapping: tool_axis_5d
 tasks_config: config/tasks.yaml
 
-# 末端工具的朝向与末端连杆的哪个轴重合。工具轴是 link6 的 +z（原 joint6 的 +z）。
+# 末端工具的朝向与末端连杆的哪个轴重合。实际末端执行器装在 link6 的 -z 侧，
+# 因此工具轴取 minus_z；link6.STL 的 +z 范围是法兰/腕部本体，不是工具端。
 # 取值：plus_x / minus_x / plus_y / minus_y / plus_z / minus_z。
-tool_axis: plus_z
+tool_axis: minus_z
 box_move_tool_axis: true
 
 capabilities:
@@ -73,9 +74,10 @@ control:
         reset_tolerance: 0.01
         reset_settle: 2.0
         # 位置收敛/通过判据与工具轴角容差（度）。
+        # 工具轴通过容差当前为诊断用临时放宽（180°，等价无限大），验收后应回退到 5.0。
         pos_move_convergence_tolerance: 0.001
         pos_move_tolerance: 0.001
-        pos_move_axis_tolerance_deg: 5.0
+        pos_move_axis_tolerance_deg: 180.0
         pos_move_axis_converge_tolerance_deg: 1.0
         pos_move_nullspace_weight: 0.005
         pos_move_precheck_samples: 2

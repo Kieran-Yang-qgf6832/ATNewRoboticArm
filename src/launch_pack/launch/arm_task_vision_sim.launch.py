@@ -88,6 +88,16 @@ def generate_launch_description():
         default_value=default_scene,
         description="含 vision_camera 与红色箱体的 MJCF；默认 model_4dof/scene_vision.xml",
     )
+    urdf_path_arg = DeclareLaunchArgument(
+        "urdf_path",
+        default_value="",
+        description="控制器使用的 URDF；留空时由臂型 profile 选择，宽限位场景必须与 MJCF 同步传 wide URDF",
+    )
+    tool_axis_arg = DeclareLaunchArgument(
+        "tool_axis",
+        default_value="",
+        description="仿真专用工具轴覆盖；空 = 用臂型 profile（实机仍读 profile）",
+    )
     controller_overlay_arg = DeclareLaunchArgument(
         "controller_overlay",
         default_value=default_overlay,
@@ -150,6 +160,8 @@ def generate_launch_description():
             "headless": LaunchConfiguration("headless"),
             "show_rviz": LaunchConfiguration("show_rviz"),
             "mujoco_model": LaunchConfiguration("mujoco_model"),
+            "urdf_path": LaunchConfiguration("urdf_path"),
+            "tool_axis": LaunchConfiguration("tool_axis"),
             "controller_overlay": LaunchConfiguration("controller_overlay"),
             "exit_when_idle": LaunchConfiguration("exit_when_idle"),
             "record_bag": LaunchConfiguration("record_bag"),
@@ -177,6 +189,8 @@ def generate_launch_description():
             headless_arg,
             show_rviz_arg,
             mujoco_model_arg,
+            urdf_path_arg,
+            tool_axis_arg,
             controller_overlay_arg,
             vision_display_arg,
             target_face_mode_arg,

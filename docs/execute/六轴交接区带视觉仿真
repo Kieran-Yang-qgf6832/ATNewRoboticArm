@@ -13,7 +13,7 @@ ros2 launch view view_sim.launch.py detector:=usb_stereo display:=true \
 # joint_state_broadcaster 都是 active 后再运行
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
-  -p tool_axis:=plus_z \
+  -p tool_axis:=minus_z \
   -p task_sequence:=handover_grasp_probe \
   -p exit_when_idle:=true
   

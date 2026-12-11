@@ -21,6 +21,8 @@
 #include "kinematic.hpp"
 #include "model_from_urdf.hpp"
 
+#include <robot_msgs/tool_axis.hpp>
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -38,6 +40,7 @@ int main(int argc, char** argv) {
     bool once                  = false;
     double accept_axis_deg     = 5.0; // 与控制器 pos_move_axis_tolerance_deg 默认值一致
     double accept_position_m   = 0.0; // 0 = 与收敛判据（1 mm）相同
+    std::string tool_axis_name  = "plus_z";
     while (argument_offset < argc) {
         const std::string flag = argv[argument_offset];
         if (flag == "--axis") {
@@ -55,18 +58,28 @@ int main(int argc, char** argv) {
         } else if (flag == "--accept-position" && argument_offset + 1 < argc) {
             accept_position_m = std::atof(argv[argument_offset + 1]);
             argument_offset += 2;
+        } else if (flag == "--tool-axis" && argument_offset + 1 < argc) {
+            tool_axis_name = argv[argument_offset + 1];
+            argument_offset += 2;
         } else {
             break;
         }
     }
     if (argc < 13 + argument_offset) {
         fprintf(stderr, "usage: ik_solve [--axis|--position] [--accept-axis <deg>] [--accept-position <m>] "
-                        "<urdf> <t0..t5> <s0..s5>\n");
+                        "[--tool-axis <name>] <urdf> <t0..t5> <s0..s5>\n");
         return 1;
     }
 
     auto model   = std::make_shared<ModelFromURDF>(argv[argument_offset], "link6");
     auto mapping = std::make_shared<Default6DofTaskSpaceMapping>();
+    robot_msgs::tool_axis::ToolAxis tool_axis;
+    if (!robot_msgs::tool_axis::parse(tool_axis_name, &tool_axis)) {
+        fprintf(stderr, "invalid --tool-axis %s\n", tool_axis_name.c_str());
+        return 1;
+    }
+    const auto tool_axis_components = robot_msgs::tool_axis::unit(tool_axis);
+    mapping->set_tool_axis(Eigen::Vector3d(tool_axis_components[0], tool_axis_components[1], tool_axis_components[2]));
     IKSolver solver(model, mapping);
     constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
     if (axis_mode) {

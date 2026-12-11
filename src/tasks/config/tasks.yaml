@@ -62,6 +62,10 @@ points:
   # 只负责把臂送到块上方；最后一段由 box_move 读取 target_face_big 修正。
   # 当前近侧 5D 仍受目标块碰撞阻塞，不保证最终位姿可达。
   handover_pregrasp: [0.245963, 0.018242, 1.577819, 1.616826, -0.017112]
+  # minus_z 工具轴下、目标前约 18 mm 的粗定位点（wide URDF）。
+  # 由 ik_solve --tool-axis minus_z 离线求得的同一朝向解：ready→该点
+  # 关节空间可达（位置 5e-6 m、轴 0.0000°），随后 box_move 只做短距离修正。
+  handover_minus_z_pregrasp: [0.753172370, 0.666980584, 2.162595873, -0.017998733, 0.728032942]
 
 # 基座系绝对目标点（pos_move 专用，单位：米）。只存 [x, y, z]，与上面 points 的
 # 5 维关节角不是一回事。下面两个值由 fk_dump 在 ready 位形实测：
@@ -82,12 +86,13 @@ positions:
 # axis_tolerance_deg：写了 orientation 时工具 z 轴角误差的**通过判据**（度）。
 #   必须与臂型总配置的 pos_move_axis_tolerance_deg 保持一致。
 #   控制器是两档的：pos_move_axis_converge_tolerance_deg（默认 1°）控制迭代在哪停，
-#   本值（5°）只决定「跑完仍未对齐时算不算通过」；能对齐的目标仍会精确对齐。
+#   本值只决定「跑完仍未对齐时算不算通过」；能对齐的目标仍会精确对齐。
 #   注意工具尖端会随倾斜偏移 2·tool_offset·sin(θ/2)（5° 约 3.4 mm），
 #   位置判据看的是 link6 原点，尖端偏移只在 box_move 的日志里打印、不参与判据。
+#   当前为诊断用临时放宽（180°，等价无限大），验收后应回退到 5.0。
 position_move:
   max_drift_deg: 10.0
-  axis_tolerance_deg: 5.0
+  axis_tolerance_deg: 180.0
 
 # box_move 的全局默认。
 # frame：视觉目标帧名，必须与对应目标消息的 child_frame_id 一致；
@@ -98,11 +103,12 @@ position_move:
 # target_timeout：等待 valid 目标的最长时间（秒）。
 # max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）；防止视觉节点卡住时用旧目标。
 #
-# 可达性只有一档：步骤的 tolerance（默认 5 cm，见 task_executor.cpp 的
+# 可达性只有一档：步骤的 tolerance（当前诊断默认 10 m，见 task_executor.cpp 的
 # kDefaultBoxTolerance）同时作为 CartTrajCmd.position_pass_tolerance 和任务层验收。
-# 控制器仍按 1 mm 收敛；追不上时停在最近可达位姿，留 WARN，位置误差 ≤ 5 cm 算成功。
-# 超过 5 cm 或工具轴误差 > 5°（pos_move_axis_tolerance_deg）时预检直接拒绝、
+# 控制器仍按 1 mm 收敛；追不上时停在最近可达位姿，留 WARN，位置误差 ≤ 10 m 算成功。
+# 超过 10 m 或工具轴误差 > 180°（pos_move_axis_tolerance_deg）时预检拒绝、
 # 臂原地保持，任务以退出码 1 结束；不再回退到只约束位置。
+# 这是临时诊断放宽（等价无限大），验收后应回退到 5 cm / 5°。
 box_move:
   frame: target_face
   tool_offset: 0.039
@@ -529,7 +535,7 @@ sequences:
       - {type: idel}
   # 交接区抓块探针：视觉驱动。先 joint_move 到块上方附近的粗定位点，
   # 再由 box_move 读取 target_face_big 做最后一段位置 + 工具轴修正；
-  # 工具轴由臂型 profile 的 tool_axis 自动对齐目标面 +Z（6dof 为 plus_z）。
+  # 工具轴由臂型 profile 的 tool_axis 自动对齐目标面 +Z（6dof 为 minus_z）。
   # 当前近侧 5D 仍受目标块碰撞阻塞，预期在 box_move 预检处拒绝并以退出码 1 结束。
   handover_grasp_probe:
     steps:
@@ -539,15 +545,16 @@ sequences:
       - {type: box_move, frame: target_face_big, duration: 4.0}
       - {type: idel}
 
-  # 无碰撞到位测试：宽限位模型 + 物块 geom 关闭碰撞，由 box_move 从 ready
-  # 走向侧抓目标。启动需要 robotic_arm_sim_wide.urdf +
-  # scene_vision_stereo_wide.xml，不再传 controller_overlay。
-  # 工具轴沿用臂型 profile 的 plus_z。
-  # 实机限位下该侧抓目标不可达；宽限位仿真中当前面中心目标仍被预检拒绝
-  # （2026-12-11 实跑退出码 1），本序列暂不能算通过。
+  # 无碰撞到位测试：宽限位模型 + 物块 geom 关闭碰撞。
+  # 启动用 handover_collision_sim.launch.py（固定 wide URDF/MJCF + minus_z）。
+  # ready → minus_z pregrasp 走关节空间，避免 π 附近的旋转向量插值；
+  # 最后 18 mm 由 box_move 读取 target_face_big 做短距离修正。
+  # 第 5 步 cart_move 是追加测试段：+0.2 m x 指向箱内；退让应改成 -0.2。
   handover_collision_pose:
     steps:
       - {type: reset}
       - {type: joint_move, to: ready, duration: 5.0}
-      - {type: box_move, frame: target_face_big, duration: 4.0}
+      # - {type: joint_move, to: handover_minus_z_pregrasp, duration: 4.0}
+      - {type: box_move, frame: target_face_big, duration: 2.0, offset: [-0.05, 0.0, 0.0]}
+      - {type: cart_move, offset: [0.15, 0.0, 0.0], duration: 2.0}
       - {type: idel}

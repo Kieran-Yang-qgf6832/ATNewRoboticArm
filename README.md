@@ -89,6 +89,9 @@ ros2 launch launch_pack arm_task_vision_sim.launch.py \
     mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model_4dof/scene_vision_skyblock.xml \
     target_kind:=sky_block task_sequence:=box_move_demo_sky
 
+# 六轴交接区 wide 限位无碰撞到位测试（joint5 ±0.8，物块不参与碰撞）
+ros2 launch launch_pack handover_collision_sim.launch.py
+
 # 基座运动补偿 / 末端惯性空间保持（mocap 基座 + 动态 TF）
 ros2 launch arm_base_motion inertial_hold_sim.launch.py
 ros2 run arm_base_motion evaluate_inertial_hold.py --duration 30

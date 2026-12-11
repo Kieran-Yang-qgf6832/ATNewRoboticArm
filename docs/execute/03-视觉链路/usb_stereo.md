@@ -156,15 +156,17 @@ ros2 launch view view_sim.launch.py detector:=usb_stereo display:=true \
 # 终端 3：等控制器 active 后运行视觉抓块探针
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
-  -p tool_axis:=plus_z \
+  -p tool_axis:=minus_z \
   -p task_sequence:=handover_grasp_probe \
   -p exit_when_idle:=true
 ```
 
 启动后至少等 20~25 s；终端 3 过早启动会报
 `service /arm_controller/set_parameters is unavailable`。手动 `ros2 run` 必须
-显式给 `tool_axis`，且要与 6dof profile 的 `plus_z` 一致。预期现象、判据和
-修复方向见 [handover_grasp_probe](../05-任务层与序列/sequences/handover_grasp_probe.md)。
+显式给 `tool_axis`，且要与 6dof profile 的 `minus_z` 一致。预期现象、判据和
+修复方向见 [handover_grasp_probe](../05-任务层与序列/sequences/handover_grasp_probe.md)；
+wide 限位 + 无碰撞的到位验收见
+[handover_collision_pose](../05-任务层与序列/sequences/handover_collision_pose.md)。
 
 ### 原 `box_move_demo` 为什么不能直接用
 

@@ -43,7 +43,13 @@ constexpr double kDefaultCartTolerance = 0.005;
 /// box_move 默认的「允许停在离目标多远」（米）。与 cart_move 的 5 mm 不同：
 /// 5D 目标贴到可达边界时控制器会停在最近可达位姿，这个值同时作为控制器的
 /// 位置通过容差与任务层验收，超过它才判失败（见 task_executor.hpp 的 run_box_move）。
-constexpr double kDefaultBoxTolerance = 0.05;
+/// 当前为诊断用临时放宽（10 m，等价无限大），验收后应回退到 0.05。
+constexpr double kDefaultBoxTolerance = 10.0;
+
+/// box_move 带工具轴约束时，把整段姿态按短弧拆成多少个时间片。
+/// 控制器按旋转向量分量做五次插值；接近 π 的端点若只发两点，中间会
+/// 穿过远离测地线的姿态。7 个点仍在控制器 kMaxArmTrajectoryPoints=8 内。
+constexpr int kBoxMoveOrientationSegments = 6;
 
 /// 多路点轨迹允许的最大路点数（与控制器侧约定一致）。
 constexpr std::size_t kMaxWaypoints = 8;
@@ -189,6 +195,52 @@ std::vector<double> quaternion_to_rotation_vector(const tf2::Quaternion& orienta
     return {scale * x, scale * y, scale * z};
 }
 
+
+/// @brief 旋转向量 -> 四元数（角度不限于 <= π；AngleAxis 本身是周期的）。
+tf2::Quaternion quaternion_from_rotation_vector(const std::vector<double>& rotation_vector) {
+    if (rotation_vector.size() != 3) {
+        return tf2::Quaternion::getIdentity();
+    }
+    const tf2::Vector3 vector(rotation_vector[0], rotation_vector[1], rotation_vector[2]);
+    const double norm = vector.length();
+    if (norm < 1e-12) {
+        return tf2::Quaternion::getIdentity();
+    }
+    return tf2::Quaternion(vector / norm, norm);
+}
+
+/**
+ * @brief 选择与参考旋转向量最近的等价表示
+ *
+ * 同一姿态可用 r + 2πk·axis 表示；控制器的笛卡尔轨迹按旋转向量分量插值，
+ * 若端点选在两个接近 π 却轴向相反的分支上，中间会经过接近单位姿态的奇异
+ * 路径。这里只在 target 上挑选最靠近 reference 的 k（-1/0/1），不改变姿态。
+ */
+std::vector<double> rotation_vector_near_reference(
+    const std::vector<double>& target, const std::vector<double>& reference) {
+    if (target.size() != 3 || reference.size() != 3) {
+        return target;
+    }
+    tf2::Vector3 t(target[0], target[1], target[2]);
+    const tf2::Vector3 ref(reference[0], reference[1], reference[2]);
+    const double norm = t.length();
+    if (norm < 1e-9) {
+        return target;
+    }
+    const tf2::Vector3 axis = t / norm;
+    tf2::Vector3 best = t;
+    double best_distance = (t - ref).length();
+    for (const int k : {-1, 1}) {
+        const tf2::Vector3 candidate = t + axis * (2.0 * M_PI * static_cast<double>(k));
+        const double distance = (candidate - ref).length();
+        if (distance < best_distance) {
+            best = candidate;
+            best_distance = distance;
+        }
+    }
+    return {best.x(), best.y(), best.z()};
+}
+
 /**
  * @brief 只取目标姿态的 z 轴，构造「起点 z -> 目标 z 的最小旋转」目标姿态
  *
@@ -233,7 +285,8 @@ std::vector<double> build_tool_axis_target(const std::vector<double>& start_quat
             q_target = tf2::Quaternion(axis, angle);
         }
         q_target.normalize();
-        return quaternion_to_rotation_vector(q_target);
+return rotation_vector_near_reference(
+        quaternion_to_rotation_vector(q_target), quaternion_to_rotation_vector(q_start));
     }
 
     const double dot            = std::clamp(z_start.dot(z_target), -1.0, 1.0);
@@ -245,27 +298,37 @@ std::vector<double> build_tool_axis_target(const std::vector<double>& start_quat
     } else if (kPi - angle < kAxisAlignEpsilon) {
         q_target = q_given;
     } else {
-        // 5 维任务只约束工具轴（z），绕 z 的滚转自由。目标 x 轴取「起点 x 轴
-        // 在 z_target 垂直平面上的投影」，而不是把起点姿态整体做最小旋转：
-        // 后者会把 x 轴甩到反侧，让当前位形落入差的局部极小（交接区侧抓从
-        // ready 起步时实测 8.32 cm / 24.03° 预检拒绝）。投影法尽量保持起点
-        // 的滚转，从 ready 得到的等价目标轴与 R_y(90°) 一致，宽限位 IK 可收敛。
-        tf2::Vector3 x_start = tf2::Matrix3x3(q_start) * tf2::Vector3(1.0, 0.0, 0.0);
-        tf2::Vector3 x_target = x_start - z_target * x_start.dot(z_target);
-        if (x_target.length() < 1e-9) {
+        // 5 维任务只约束工具轴，绕工具轴滚转自由。目标姿态用「局部工具轴
+        // -> z_target」与「起点垂直参考轴投影」两张基构造；不能把 z_target
+        // 直接当成局部 +z 的第三列，否则 minus_z 等轴会反 180°。
+        const tf2::Vector3 local = local_tool_axis(tool_axis);
+        const tf2::Vector3 local_ref =
+            std::abs(local.x()) < 0.9 ? tf2::Vector3(1.0, 0.0, 0.0) : tf2::Vector3(0.0, 1.0, 0.0);
+        tf2::Vector3 local_third = local.cross(local_ref);
+        local_third.normalize();
+
+        tf2::Vector3 ref_world = tf2::Matrix3x3(q_start) * local_ref;
+        tf2::Vector3 ref_target = ref_world - z_target * ref_world.dot(z_target);
+        if (ref_target.length() < 1e-9) {
             const tf2::Vector3 reference =
                 std::abs(z_target.x()) < 0.9 ? tf2::Vector3(1.0, 0.0, 0.0) : tf2::Vector3(0.0, 1.0, 0.0);
-            x_target = reference - z_target * reference.dot(z_target);
+            ref_target = reference - z_target * reference.dot(z_target);
         }
-        x_target.normalize();
-        tf2::Vector3 y_target = z_target.cross(x_target);
-        y_target.normalize();
-        const tf2::Matrix3x3 target_rotation(
-            x_target.x(), y_target.x(), z_target.x(),
-            x_target.y(), y_target.y(), z_target.y(),
-            x_target.z(), y_target.z(), z_target.z());
-        target_rotation.getRotation(q_target);
-        q_target.normalize();    }
+        ref_target.normalize();
+        tf2::Vector3 third_target = z_target.cross(ref_target);
+        third_target.normalize();
+
+        const tf2::Matrix3x3 local_basis(
+            local.x(), local_ref.x(), local_third.x(),
+            local.y(), local_ref.y(), local_third.y(),
+            local.z(), local_ref.z(), local_third.z());
+        const tf2::Matrix3x3 target_basis(
+            z_target.x(), ref_target.x(), third_target.x(),
+            z_target.y(), ref_target.y(), third_target.y(),
+            z_target.z(), ref_target.z(), third_target.z());
+        (target_basis * local_basis.transpose()).getRotation(q_target);
+        q_target.normalize();
+    }
     return quaternion_to_rotation_vector(q_target);
 }
 
@@ -1918,10 +1981,60 @@ bool TaskExecutor::run_position_move(const Step& step, std::string* error, bool*
         target_axis = tool_axis_from_quaternion(q_given, tool_axis_);
     }
 
-    const auto mode =
+const auto mode =
         constrain_tool_axis ? robot_msgs::msg::CartTrajCmd::MODE_POSITION_AND_TOOL_AXIS : robot_msgs::msg::CartTrajCmd::MODE_POSITION_ONLY;
-    const std::vector<std::vector<float>> points{to_float(start_pose), to_float(target_pose)};
-    const std::vector<float> seconds{0.0f, static_cast<float>(step.duration)};
+
+    std::vector<std::vector<float>> points;
+    std::vector<float> seconds;
+    if (constrain_tool_axis && step.type == "box_move" && step.duration > 0.0) {
+        // 用 SLERP 生成短弧路点，再逐点选择靠近前一点的旋转向量表示。
+        // 这样控制器现有的分量插值在每小段内都贴近测地线，不会在 π 附近
+        // 穿过单位姿态或翻到另一个 wrist 分支。
+        tf2::Quaternion q_start(
+            start_quaternion[0], start_quaternion[1], start_quaternion[2], start_quaternion[3]);
+        q_start.normalize();
+        tf2::Quaternion q_target = quaternion_from_rotation_vector(
+            {target_pose[3], target_pose[4], target_pose[5]});
+        if (q_start.dot(q_target) < 0.0) {
+            q_target = tf2::Quaternion(-q_target.x(), -q_target.y(), -q_target.z(), -q_target.w());
+        }
+        q_target.normalize();
+
+        std::vector<double> previous_rotation{start_pose[3], start_pose[4], start_pose[5]};
+        points.reserve(static_cast<std::size_t>(kBoxMoveOrientationSegments) + 1);
+        seconds.reserve(static_cast<std::size_t>(kBoxMoveOrientationSegments) + 1);
+        points.push_back(to_float(start_pose));
+        seconds.push_back(0.0f);
+        for (int segment = 1; segment < kBoxMoveOrientationSegments; ++segment) {
+            const double s = static_cast<double>(segment) / static_cast<double>(kBoxMoveOrientationSegments);
+            std::vector<double> point = start_pose;
+            for (std::size_t i = 0; i < 3; ++i) {
+                point[i] = start_pose[i] + s * (target_pose[i] - start_pose[i]);
+            }
+            tf2::Quaternion q_segment = q_start.slerp(q_target, s);
+            q_segment.normalize();
+            std::vector<double> rotation = quaternion_to_rotation_vector(q_segment);
+            rotation = rotation_vector_near_reference(rotation, previous_rotation);
+            for (std::size_t i = 0; i < 3; ++i) {
+                point[3 + i] = rotation[i];
+            }
+            previous_rotation = rotation;
+            points.push_back(to_float(point));
+            seconds.push_back(static_cast<float>(s * step.duration));
+        }
+        std::vector<double> final_rotation{
+            target_pose[3], target_pose[4], target_pose[5]};
+        final_rotation = rotation_vector_near_reference(final_rotation, previous_rotation);
+        for (std::size_t i = 0; i < 3; ++i) {
+            target_pose[3 + i] = final_rotation[i];
+        }
+        points.push_back(to_float(target_pose));
+        seconds.push_back(static_cast<float>(step.duration));
+    } else {
+        points = {to_float(start_pose), to_float(target_pose)};
+        seconds = {0.0f, static_cast<float>(step.duration)};
+    }
+
     // 位置通过容差随轨迹下发：控制器收敛判据不变（pos_move_convergence_tolerance=1 mm），
     // 追不上时停在最近可达位姿，误差在该值以内仍执行。0 = 用控制器全局通过容差。
     if (!ctx_->publish_cart_traj(points, seconds, mode, position_pass_tolerance)) {

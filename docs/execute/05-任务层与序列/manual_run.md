@@ -27,7 +27,7 @@ ros2 launch launch_pack arm_controller_test_sim.launch.py
 # 终端 2：任务层
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
-  -p tool_axis:="plus_z" \
+  -p tool_axis:="minus_z" \
   -p task_sequence:="reset_then_joint"
 ```
 
@@ -62,7 +62,7 @@ ros2 launch launch_pack arm_real.launch.py
 
 # 终端 2：任务层（实机不加 use_sim_time）
 ros2 run tasks task_runner --ros-args \
-  -p tool_axis:="plus_z" \
+  -p tool_axis:="minus_z" \
   -p task_sequence:="reset_then_joint"
 ```
 
@@ -103,7 +103,7 @@ ros2 launch view view_sim.launch.py \
 # 终端 3：任务层
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
-  -p tool_axis:="plus_z" \
+  -p tool_axis:="minus_z" \
   -p task_sequence:="box_move_demo"
 ```
 
@@ -117,6 +117,11 @@ ros2 run tasks task_runner --ros-args \
 > 预检处**预期失败**。运行方法与失败信号见
 > [handover_grasp_probe](sequences/handover_grasp_probe.md)，5D 验收结果见
 > [usb_stereo](../03-视觉链路/usb_stereo.md)。
+>
+> wide 限位 + 无碰撞的到位验收不需要手动三终端，直接用
+> `ros2 launch launch_pack handover_collision_sim.launch.py`；运行、验收与
+> joint5 限位排查见
+> [handover_collision_pose](sequences/handover_collision_pose.md)。
 
 ### 仿真 · 四轴
 
@@ -179,7 +184,7 @@ ros2 launch view view.launch.py camera_tf_source:=handeye
 
 # 终端 3：任务层
 ros2 run tasks task_runner --ros-args \
-  -p tool_axis:="plus_z" \
+  -p tool_axis:="minus_z" \
   -p task_sequence:="box_move_demo"
 ```
 

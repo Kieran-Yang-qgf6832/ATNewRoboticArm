@@ -57,7 +57,7 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnProcessStart
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution
-from launch_pack.arm_profile import arm_type_arg, resolve_arm_profile, write_arm_parameters_file
+from launch_pack.arm_profile import TOOL_AXES, arm_type_arg, resolve_arm_profile, write_arm_parameters_file
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 from robot_contracts import PARAMS
@@ -71,6 +71,12 @@ def _resolve_arm_profile(context):
     if urdf_override:
         urdf_path = urdf_override
         profile['urdf_path'] = urdf_override
+    tool_axis_override = context.perform_substitution(LaunchConfiguration("tool_axis")).strip()
+    if tool_axis_override:
+        if tool_axis_override not in TOOL_AXES:
+            raise RuntimeError(
+                f"tool_axis must be one of {', '.join(TOOL_AXES)}; got {tool_axis_override!r}")
+        profile['tool_axis'] = tool_axis_override
     params_path = write_arm_parameters_file(profile, mode="sim")
     resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
     return [
@@ -141,6 +147,15 @@ def generate_launch_description():
         description=(
             "仿真专用 URDF 覆盖；空 = 用臂型 profile。侧抓仿真用 "
             "arm_model/model/robotic_arm_sim_wide.urdf（joint4/5 放宽）"
+        ),
+    )
+
+    tool_axis_arg = DeclareLaunchArgument(
+        "tool_axis",
+        default_value="",
+        description=(
+            "仿真专用工具轴覆盖；空 = 用臂型 profile。"
+            "合法值 plus_x / minus_x / plus_y / minus_y / plus_z / minus_z"
         ),
     )
 
@@ -330,6 +345,7 @@ def generate_launch_description():
             arm_type_arg(),
             mujoco_model_arg,
             urdf_path_arg,
+            tool_axis_arg,
             OpaqueFunction(function=_resolve_arm_profile),
             headless_arg,
             floating_base_arg,

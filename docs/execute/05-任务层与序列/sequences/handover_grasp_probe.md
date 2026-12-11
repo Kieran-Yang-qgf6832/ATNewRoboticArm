@@ -9,8 +9,9 @@
 3. `box_move` 读取 `target_face_big`，走最后一段位置 + 工具轴修正；
 4. 回 `idel`。
 
-`box_move` 按臂型 profile 的 `tool_axis` 自动对齐目标面 +Z，六轴配置为
-`plus_z`（link6 网格末端即工具端）。因此这条序列同时验证「视觉选帧 + 工具轴对齐」链路。
+`box_move` 按臂型 profile 的 `tool_axis` 自动对齐目标面 +Z；六轴配置为
+`minus_z`（实际末端执行器装在 link6 -z 侧，`link6.STL` 的 +z 是法兰侧）。
+因此这条序列同时验证「视觉选帧 + 工具轴对齐」链路。
 
 **当前仍是预期失败序列**：交接区近侧 5D 目标受目标块碰撞阻塞，`box_move`
 通常会在控制器预检处被拒绝。它不是成功抓块演示，用于回归该阻塞并检查
@@ -31,7 +32,7 @@ ros2 launch view view_sim.launch.py detector:=usb_stereo \
 # 终端 3：等控制器 active 后运行探针
 ros2 run tasks task_runner --ros-args \
   -p use_sim_time:=true \
-  -p tool_axis:=plus_z \
+  -p tool_axis:=minus_z \
   -p task_sequence:=handover_grasp_probe \
   -p exit_when_idle:=true
 ```
@@ -45,7 +46,7 @@ ros2 run tasks task_runner --ros-args \
 > 来自旧相机/旧排序，需以实际日志为准。
 
 手动 `ros2 run` 不读臂型 profile，必须显式给 `tool_axis`；这里要与
-`arm_controller/config/arms/6dof.yaml` 的 `plus_z` 一致。用 launch 启动
+`arm_controller/config/arms/6dof.yaml` 的 `minus_z` 一致。用 launch 启动
 任务时由 profile 自动注入，不需要该参数。
 
 ## 预期现象
@@ -54,7 +55,7 @@ ros2 run tasks task_runner --ros-args \
   约 0.20 rad 的 `joint2` 残差结束（控制器锁存指令端点，形成静态偏差）。
   它只影响粗定位，不改变后面 `box_move` 读到的视觉目标；
 - `box_move` 先打印目标工具轴日志，例如
-  `box_move: tool_axis=plus_z target axis(base_link) [...] axis error 0.000000 deg`。
+  `box_move: tool_axis=minus_z target axis(base_link) [...] axis error 0.000000 deg`。
   这一行说明工具轴已对齐 `target_face_big` 的 +Z（指向箱内）；
 - 若检测器未启动，`box_move` 等待 5 s 后报
   `no valid target in frame 'target_face_big'`，任务退出码 1；
@@ -88,45 +89,10 @@ python3 src/view/scripts/check_stereo_scenes.py \
 报告里 `big_0`/`big_1`/`sky_0` 的 `stats.target_collision` 会显示所有
 5D IK 成功解都因目标块碰撞被拒绝。
 
-## handover_collision_pose（无碰撞测试，当前预检拒绝）
+## handover_collision_pose
 
-宽限位仿真 + 关闭物块碰撞，用于验证 `box_move` 能否走到侧抓目标位形；
-不再观察接触碰撞。序列为 `reset → joint_move ready → box_move → idel`，
-仍由 `box_move` 读取 `target_face_big` 驱动。物块 geom 保留视觉与检测用，
-只在 `scene_vision_stereo_wide.xml` 里设置 `contype=0 conaffinity=0`；
-不再传 `controller_overlay`，`pos_move_precheck_samples` 恢复为 2。
-
-工具轴沿用臂型 profile 的 `plus_z`，与 link6 网格末端的几何一致。
-以序列走到 `idel` 且退出码 0 为通过标准。2026-12-11 实跑仍未通过：
-`box_move` 在控制器预检处被拒绝（约 0.270 m / 45.8°），任务退出码 1。
-面中心目标在现有几何下不可达，本次未改目标或容差，详见
-[changelog 2026-12-11/1552](../../../changelog/2026-12-11/1552-六轴交接区无碰撞到位测试.md)。
-
-```bash
-# 终端 1：宽限位模型 + 无碰撞物块
-ros2 launch launch_pack arm_controller_test_sim.launch.py \
-  arm_type:=6dof headless:=false show_rviz:=false record_bag:=false \
-  urdf_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/robotic_arm_sim_wide.urdf \
-  mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo_wide.xml
-
-# 终端 2：相机 TF + usb_stereo
-ros2 launch view view_sim.launch.py detector:=usb_stereo display:=true \
-  scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo_wide.xml
-
-# 终端 3：等控制器 active 后
-ros2 run tasks task_runner --ros-args \
-  -p use_sim_time:=true \
-  -p tool_axis:=plus_z \
-  -p task_sequence:=handover_collision_pose \
-  -p exit_when_idle:=true
-```
-
-- 旧的接触碰撞诊断记录（2026-12-10）：位置残差 **0.152 m**、控制器 `joint1`
-  跟踪偏差 **0.416 rad**、退出码 1；那是物块接触导致，现在物块不参与碰撞，
-  该结果不再适用。
-- `robotic_arm_sim_wide.urdf`（joint2/joint4/joint5 放宽）和 wide 场景仅用于仿真；
-  实机限位下该侧抓目标不可达。
-- 常规验收仍用 `scene_vision_stereo.xml` + 标准 URDF，不要带这个场景。
+wide 限位 + 无碰撞的到位测试已独立成页：
+[handover_collision_pose](handover_collision_pose.md)。
 
 ## 修复方向
 

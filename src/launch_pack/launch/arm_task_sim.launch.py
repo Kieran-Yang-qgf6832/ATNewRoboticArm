@@ -47,13 +47,16 @@ def _resolve_arm_profile(context):
     if not tasks_config:
         tasks_config = profile["tasks_config_path"]
     resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
+    tool_axis_override = context.perform_substitution(LaunchConfiguration("tool_axis")).strip()
     handle, path = tempfile.mkstemp(prefix="task_runner_profile_", suffix=".yaml")
     runner_params = {"joints": profile["joints"]}
     # 4dof 用 xz_axis2d 映射：box_move 不做工具轴硬判，且工具轴是 -x 而非 +z。
     # 默认保持六轴行为（box_move_tool_axis=true、tool_axis=plus_z）。
     if "box_move_tool_axis" in profile:
         runner_params["box_move_tool_axis"] = bool(profile["box_move_tool_axis"])
-    if "tool_axis" in profile:
+    if tool_axis_override:
+        runner_params["tool_axis"] = tool_axis_override
+    elif "tool_axis" in profile:
         runner_params["tool_axis"] = str(profile["tool_axis"])
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
         yaml.safe_dump({"task_runner": {"ros__parameters": runner_params}}, stream, allow_unicode=True)
@@ -95,6 +98,16 @@ def generate_launch_description():
         default_value="",
         description="MuJoCo MJCF 场景；留空时由臂型 profile 选择",
     )
+    urdf_path_arg = DeclareLaunchArgument(
+        "urdf_path",
+        default_value="",
+        description="控制器使用的 URDF；留空时由臂型 profile 选择（宽限位仿真需显式传 wide URDF）",
+    )
+    tool_axis_arg = DeclareLaunchArgument(
+        "tool_axis",
+        default_value="",
+        description="仿真专用工具轴覆盖；空 = 用臂型 profile（实机仍读 profile）",
+    )
     controller_overlay_arg = DeclareLaunchArgument(
         "controller_overlay",
         default_value=os.path.join(
@@ -127,6 +140,8 @@ def generate_launch_description():
             "headless": LaunchConfiguration("headless"),
             "show_rviz": LaunchConfiguration("show_rviz"),
             "mujoco_model": LaunchConfiguration("resolved_mujoco_model"),
+            "urdf_path": LaunchConfiguration("urdf_path"),
+            "tool_axis": LaunchConfiguration("tool_axis"),
             "controller_overlay": LaunchConfiguration("controller_overlay"),
             "record_bag": LaunchConfiguration("record_bag"),
             "bag_dir": LaunchConfiguration("bag_dir"),
@@ -159,6 +174,8 @@ def generate_launch_description():
             arm_type_arg(),
             tasks_config_arg,
             mujoco_model_arg,
+            urdf_path_arg,
+            tool_axis_arg,
             OpaqueFunction(function=_resolve_arm_profile),
             task_sequence_arg,
             headless_arg,
