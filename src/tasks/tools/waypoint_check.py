@@ -44,17 +44,16 @@ try:
 except ImportError:
     HAVE_SCIPY = False
 
-JOINT_NAMES = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6"]
+JOINT_NAMES = ["joint1", "joint2", "joint3", "joint4", "joint5"]
 
-# URDF 限位（rad）：joint1 ±1.8、joint2 ±1.570796327、joint3 ±2.9、
-# joint4 -2.0..1.8、joint5 ±0.610865238、joint6 ±3.14159
+# URDF 限位（rad）：joint1 ±3.14、joint2 ±1.57、joint3 ±2.8、
+# joint4 -1.82..1.92、joint5 ±0.4
 JOINT_LIMITS = [
-    (-1.8, 1.8),
-    (-1.570796327, 1.570796327),
-    (-2.9, 2.9),
-    (-2.0, 1.8),
-    (-0.610865238, 0.610865238),
-    (-3.14159, 3.14159),
+    (-3.14, 3.14),
+    (-1.57, 1.57),
+    (-2.8, 2.8),
+    (-1.82, 1.92),
+    (-0.4, 0.4),
 ]
 
 # 数值噪声下限：差分放大的采样噪声，阈值 = limit * 1.10 + noise。
@@ -68,17 +67,17 @@ FALLBACK_RATE_HZ = 500.0
 
 
 def parse_limit(text):
-    """接受单值或逗号分隔的 6 值，返回 (6,) 数组。"""
+    """接受单值或逗号分隔的 5 值，返回 (5,) 数组。"""
     parts = [p.strip() for p in text.split(",") if p.strip()]
     try:
         values = [float(p) for p in parts]
     except ValueError:
         raise argparse.ArgumentTypeError(f"无法解析数值：{text!r}")
     if len(values) == 1:
-        return np.full(6, values[0])
-    if len(values) == 6:
+        return np.full(5, values[0])
+    if len(values) == 5:
         return np.array(values)
-    raise argparse.ArgumentTypeError(f"需要 1 个或 6 个值，收到 {len(values)} 个：{text!r}")
+    raise argparse.ArgumentTypeError(f"需要 1 个或 5 个值，收到 {len(values)} 个：{text!r}")
 
 
 def parse_args():
@@ -87,14 +86,14 @@ def parse_args():
         description="多路点轨迹仿真验收：限位、路点到达、平滑度（velocity/acceleration/jerk 峰值）。",
         epilog=(
             "示例：ros2 run tasks waypoint_check --mode joint "
-            "--expected '[[0,0,0,0,0,0],[0.3,0.2,-0.2,0,0,0]]'"
+            "--expected '[[0,0,0,0,0],[0.3,0.2,-0.2,0,0]]'"
         ),
     )
     parser.add_argument(
         "--mode",
         choices=["joint", "cart"],
         default="joint",
-        help="joint：期望路点为 [[q1..q6], ...]；cart：[[x,y,z,qx,qy,qz,qw], ...]（默认 joint）",
+        help="joint：期望路点为 [[q1..q5], ...]；cart：[[x,y,z,qx,qy,qz,qw], ...]（默认 joint）",
     )
     parser.add_argument(
         "--expected",
@@ -112,21 +111,21 @@ def parse_args():
         type=parse_limit,
         default=parse_limit("1.0"),
         metavar="V",
-        help="速度上限 rad/s，单值或逗号分隔 6 值（默认 1.0）",
+        help="速度上限 rad/s，单值或逗号分隔 5 值（默认 1.0）",
     )
     parser.add_argument(
         "--acc-limit",
         type=parse_limit,
         default=parse_limit("2.0"),
         metavar="A",
-        help="加速度上限 rad/s²，单值或逗号分隔 6 值（默认 2.0）",
+        help="加速度上限 rad/s²，单值或逗号分隔 5 值（默认 2.0）",
     )
     parser.add_argument(
         "--jerk-limit",
         type=parse_limit,
         default=parse_limit("10.0"),
         metavar="J",
-        help="jerk 上限 rad/s³，单值或逗号分隔 6 值（默认 10.0）",
+        help="jerk 上限 rad/s³，单值或逗号分隔 5 值（默认 10.0）",
     )
     parser.add_argument(
         "--timeout",
@@ -166,7 +165,7 @@ def parse_args():
 class WaypointChecker(Node):
     def __init__(self):
         super().__init__("waypoint_check")
-        # 每项：(header_stamp, 到达时刻, position[6], velocity[6])
+        # 每项：(header_stamp, 到达时刻, position[5], velocity[5])
         self.samples = []
         self.collecting = False
         self.t0 = 0.0
@@ -184,7 +183,7 @@ class WaypointChecker(Node):
 
     @staticmethod
     def align(msg):
-        """按名字对齐到 joint1..joint6；名字不全时退回消息顺序。"""
+        """按名字对齐到 joint1..joint5；名字不全时退回消息顺序。"""
         indices = None
         if msg.name:
             try:
@@ -198,10 +197,10 @@ class WaypointChecker(Node):
                 for i in indices
             ]
             return pos, vel
-        if len(msg.position) < 6:
+        if len(msg.position) < 5:
             return None
-        pos = [float(v) for v in msg.position[:6]]
-        vel = [float(v) for v in msg.velocity[:6]] if len(msg.velocity) >= 6 else [0.0] * 6
+        pos = [float(v) for v in msg.position[:5]]
+        vel = [float(v) for v in msg.velocity[:5]] if len(msg.velocity) >= 5 else [0.0] * 5
         return pos, vel
 
     def on_joint_state(self, msg):
@@ -253,8 +252,8 @@ def load_expected(raw, mode):
         return None
     expected = []
     for i, wp in enumerate(data):
-        if not isinstance(wp, list) or len(wp) < (6 if mode == "joint" else 3):
-            need = "6 个关节角" if mode == "joint" else "至少 3 个值（x,y,z）"
+        if not isinstance(wp, list) or len(wp) < (5 if mode == "joint" else 3):
+            need = "5 个关节角" if mode == "joint" else "至少 3 个值（x,y,z）"
             print(f"错误：第 {i} 个路点格式不对，{mode} 模式需要 {need}", file=sys.stderr)
             return None
         expected.append([float(v) for v in wp])
@@ -307,9 +306,9 @@ def smoothness_peaks(q, t, smooth_window, polyorder, enabled):
         acc, t_a = derivative(vel, t_v)
         jerk, _ = derivative(acc, t_a)
         peaks = {
-            "vel": np.max(np.abs(vel), axis=0) if vel.size else np.zeros(6),
-            "acc": np.max(np.abs(acc), axis=0) if acc.size else np.zeros(6),
-            "jerk": np.max(np.abs(jerk), axis=0) if jerk.size else np.zeros(6),
+            "vel": np.max(np.abs(vel), axis=0) if vel.size else np.zeros(5),
+            "acc": np.max(np.abs(acc), axis=0) if acc.size else np.zeros(5),
+            "jerk": np.max(np.abs(jerk), axis=0) if jerk.size else np.zeros(5),
         }
         reason = "关闭（裸差分）" if enabled and not HAVE_SCIPY else "关闭（裸差分，--no-smoothing）"
         return peaks, reason, dt
@@ -462,7 +461,7 @@ def main():
     if args.mode == "joint":
         print("\n[路点到达]")
         for i, wp in enumerate(expected):
-            target = np.array(wp[:6], dtype=float)
+            target = np.array(wp[:5], dtype=float)
             dist = float(np.min(np.max(np.abs(q - target), axis=1)))
             passed = dist <= tolerance
             ok = ok and passed
@@ -491,10 +490,10 @@ def main():
         print_joint_vector("峰值", peaks[key], "{:.4f}")
         print_joint_vector("阈值", thresholds, "{:.4f}")
         if not order_ok:
-            over_names = ", ".join(f"joint{j + 1}" for j in range(6) if over[j])
+            over_names = ", ".join(f"joint{j + 1}" for j in range(5) if over[j])
             print(f"  超限关节: {over_names}")
 
-    ref_peak = np.max(np.abs(vel_ref), axis=0) if vel_ref.size else np.zeros(6)
+    ref_peak = np.max(np.abs(vel_ref), axis=0) if vel_ref.size else np.zeros(5)
     print("\n[参考] /joint_states 自带 velocity 的峰值（不参与判定）")
     print_joint_vector("峰值", ref_peak, "{:.4f}")
 

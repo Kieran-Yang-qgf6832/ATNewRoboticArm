@@ -1,5 +1,5 @@
 model:
-  active_joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+  active_joints: [joint1, joint2, joint3, joint4, joint5]
 
 data:
   # 必须与 CSV 实际采样周期一致。实测 CSV 是 500 Hz（0.002），原来写的 0.02（50 Hz）差了 10 倍。

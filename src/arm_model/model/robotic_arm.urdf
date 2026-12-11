@@ -3,6 +3,9 @@
   场景身份：6dof 默认机器人本体（URDF + xacro），仿真与实机共用
   用途：6dof profile 的标准模型；hardware 参数切换 mujoco / real / loopback
   状态：在用；由 arms/6dof.yaml 选中，MuJoCo 默认加载 model/scene.xml
+  2026-12-11：实机 hardware 只有 5 个驱动，joint6 无电机且机械锁死。为消除
+  「URDF 6 轴 / 实机 5 轴」两套形态，joint6 改为 fixed，link6 保留为固定末端
+  frame（相机挂点、工具轴与相机外参不变）。本模型现在是 5 自由度。
 -->
 <!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
      Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
@@ -101,15 +104,6 @@
       <state_interface name="acceleration"/>
     </joint>
 
-    <joint name="joint6">
-      <command_interface name="effort"/>
-      <state_interface name="position"/>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- 真实关节加速度：mujoco_ros2_control 从 qacc 导出，参数辨识用它替代
-           "对记录速度二次求导"（docs/bugs.md O8）。 -->
-      <state_interface name="acceleration"/>
-    </joint>
 
   </ros2_control>
   </xacro:if>
@@ -125,7 +119,7 @@
       <!-- 激活时等待"激活之后到达"的首帧状态，超时拒绝激活：
            用它初始化保持目标，而不是把默认 0（URDF 零位）锁存成初始位置。 -->
       <param name="startup_state_timeout_ms">1000</param>
-      <!-- 旧六轴硬件只有 5 个电机：joint6 机械锁死，占用 MCU 帧但不驱动。 -->
+      <!-- 5 轴硬件：5 个电机，joint1..joint5 逐个驱动。 -->
       <param name="motor_count">5</param>
       <!-- 关节标定表：q_urdf = dir * (q_raw - zero)。固件零位与 URDF 的 SolidWorks
            零位没有共同基准，必须现场标定；未标定时文件里是 dir=1/zero=0 的占位值。 -->
@@ -217,22 +211,6 @@
       <state_interface name="acceleration"/>
     </joint>
 
-    <joint name="joint6">
-      <!-- 下位机固件只接收位置/速度/力矩前馈，kp/kd/ki **不会**上总线
-           （固件跑自己的位置/速度双环 PID）。保留这三个接口只是为了满足
-           ArmController 的命令接口声明，值在 ArmRealInterfaces::write 里被丢弃。 -->
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <command_interface name="kp"/>
-      <command_interface name="kd"/>
-      <command_interface name="ki"/>
-      <state_interface name="position"/>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- MCU 不上报加速度；接口导出恒 0，满足控制器对 acceleration 的请求。 -->
-      <state_interface name="acceleration"/>
-    </joint>
 
   </ros2_control>
   </xacro:unless>
@@ -620,7 +598,7 @@
   </link>
   <joint
     name="joint6"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="0.109242825291171 -0.00191951430536242 -0.0510772149208419"
       rpy="0.0171393597075962 1.51361065936655 3.14159265358978" />
@@ -628,13 +606,5 @@
       link="link5" />
     <child
       link="link6" />
-    <axis
-      xyz="0 0 1" />
-    <limit
-      lower="-3.14"
-      upper="3.14"
-      effort="50"
-      velocity="10" />
-    <dynamics damping="1.0" friction="0.1"/>
   </joint>
 </robot>

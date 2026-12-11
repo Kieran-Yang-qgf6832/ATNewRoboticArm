@@ -88,18 +88,26 @@ python3 src/view/scripts/check_stereo_scenes.py \
 报告里 `big_0`/`big_1`/`sky_0` 的 `stats.target_collision` 会显示所有
 5D IK 成功解都因目标块碰撞被拒绝。
 
-## 接触碰撞演示（box_move）
+## handover_collision_pose（无碰撞测试，当前预检拒绝）
 
-当前侧抓目标在实机限位下不可达；要观察 `box_move` 走向目标时的**接触碰撞**，
-用宽限位仿真模型 + 接触开启 + 跳过中间预检采样的诊断 overlay：
+宽限位仿真 + 关闭物块碰撞，用于验证 `box_move` 能否走到侧抓目标位形；
+不再观察接触碰撞。序列为 `reset → joint_move ready → box_move → idel`，
+仍由 `box_move` 读取 `target_face_big` 驱动。物块 geom 保留视觉与检测用，
+只在 `scene_vision_stereo_wide.xml` 里设置 `contype=0 conaffinity=0`；
+不再传 `controller_overlay`，`pos_move_precheck_samples` 恢复为 2。
+
+工具轴沿用臂型 profile 的 `plus_z`，与 link6 网格末端的几何一致。
+以序列走到 `idel` 且退出码 0 为通过标准。2026-12-11 实跑仍未通过：
+`box_move` 在控制器预检处被拒绝（约 0.270 m / 45.8°），任务退出码 1。
+面中心目标在现有几何下不可达，本次未改目标或容差，详见
+[changelog 2026-12-11/1552](../../../changelog/2026-12-11/1552-六轴交接区无碰撞到位测试.md)。
 
 ```bash
-# 终端 1：宽限位模型 + 当前布局（物块接触开启）
+# 终端 1：宽限位模型 + 无碰撞物块
 ros2 launch launch_pack arm_controller_test_sim.launch.py \
   arm_type:=6dof headless:=false show_rviz:=false record_bag:=false \
   urdf_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/robotic_arm_sim_wide.urdf \
-  mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo_wide.xml \
-  controller_overlay:=$PWD/src/launch_pack/config/ros2_controller_allow_collision.yaml
+  mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo_wide.xml
 
 # 终端 2：相机 TF + usb_stereo
 ros2 launch view view_sim.launch.py detector:=usb_stereo display:=true \
@@ -113,15 +121,12 @@ ros2 run tasks task_runner --ros-args \
   -p exit_when_idle:=true
 ```
 
-- `handover_collision_pose` = `reset → joint_move ready → box_move → idel`，
-  碰撞运动由 `box_move` 驱动，不是关节空间摆位。
-- `ros2_controller_allow_collision.yaml` 只把 `pos_move_precheck_samples` 设为 0：
-  仍检查最终目标，但跳过中间路径采样，让 `box_move` 真正执行并撞上物块。
-- 实测：`box_move` 最终位置残差 **0.152 m**，控制器 `joint1` 跟踪偏差
-  **0.416 rad**，任务退出码 1；这是目标块接触限制的结果，不是配置错误。
+- 旧的接触碰撞诊断记录（2026-12-10）：位置残差 **0.152 m**、控制器 `joint1`
+  跟踪偏差 **0.416 rad**、退出码 1；那是物块接触导致，现在物块不参与碰撞，
+  该结果不再适用。
 - `robotic_arm_sim_wide.urdf`（joint2/joint4/joint5 放宽）和 wide 场景仅用于仿真；
   实机限位下该侧抓目标不可达。
-- 常规验收仍用 `scene_vision_stereo.xml` + 标准 URDF，不要带这个 overlay。
+- 常规验收仍用 `scene_vision_stereo.xml` + 标准 URDF，不要带这个场景。
 
 ## 修复方向
 

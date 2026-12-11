@@ -55,7 +55,7 @@ public:
     struct Options {
         std::string controller_node{robot_msgs::contracts::kControllerNodeName}; ///< 控制器节点名，用于拼接参数服务名
         std::vector<std::string> joints{                 ///< 关节顺序，需与臂型总配置一致
-            "joint1", "joint2", "joint3", "joint4", "joint5", "joint6"};
+            "joint1", "joint2", "joint3", "joint4", "joint5"};
         std::string cart_traj_topic{robot_msgs::contracts::kArmCartTrajTopic};     ///< 笛卡尔轨迹话题
         std::string joint_traj_topic{robot_msgs::contracts::kArmJointTrajTopic};   ///< 关节轨迹话题
         std::string admittance_topic{"arm_admittance"};   ///< 导纳期望轨迹话题

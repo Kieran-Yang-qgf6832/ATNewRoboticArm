@@ -101,8 +101,7 @@ def generate_launch_description():
             launch_pack_share, "config", "ros2_controller_overlay_none.yaml"
         ),
         description=(
-            "控制器参数叠加文件；real-compat 仿真传 "
-            "config/ros2_controller_real_compat.yaml，并配合 scene_real_compat.xml"
+            "控制器参数叠加文件；默认空映射，实验时传自己的 overlay YAML"
         ),
     )
     exit_when_idle_arg = DeclareLaunchArgument(

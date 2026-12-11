@@ -6,10 +6,12 @@
 
 1. [phase-1-safety-usb.md](phase-1-safety-usb.md)
 2. [phase-2-loopback.md](phase-2-loopback.md)
-3. [phase-3-real-compat.md](phase-3-real-compat.md)
-4. [phase-4-joint-calibration.md](phase-4-joint-calibration.md)
-5. [phase-5-torque-direction.md](phase-5-torque-direction.md)
-6. [phase-6-disconnect-check.md](phase-6-disconnect-check.md)
+3. [phase-4-joint-calibration.md](phase-4-joint-calibration.md)
+4. [phase-5-torque-direction.md](phase-5-torque-direction.md)
+5. [phase-6-disconnect-check.md](phase-6-disconnect-check.md)
+
+> 原 Phase 3 real-compat 仿真验收已随 2026-12-11 主模型统一为 5 轴而退役；
+> 普通仿真（`arm_task_sim.launch.py`）现在就是 5 轴，可直接做上电前验收。
 
 ## 任务层
 

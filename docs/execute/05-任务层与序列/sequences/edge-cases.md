@@ -19,7 +19,7 @@ ros2 launch launch_pack arm_task_sim.launch.py task_sequence:=<下方序列名>
 | `pos_move_near` | 下发前拒绝，退出码 1 |
 | `pos_axis_limit_probe` | 两档阈值观测，不能作为 A/B 证明 |
 | `box_move_low` | 预检拒绝，臂不动，退出码 1 |
-| `real_compat_joint6_lock` | joint6 锁死验证，退出码 1 |
+
 
 ## 步骤
 

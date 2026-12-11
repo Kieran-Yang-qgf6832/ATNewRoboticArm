@@ -3,6 +3,8 @@
     场景身份：6dof 宽限位仿真 MJCF 本体（侧抓探索，未采纳）
     用途：放宽 joint2/4/5 限位，与 robotic_arm_sim_wide.urdf 配套
     状态：实验残留、非默认；仅 scene_vision_stereo_wide.xml include
+    2026-12-11：跟随主模型同步为 5 轴，删除 joint6 hinge 与 motor6，
+    link6 作为固定 body 保留；放宽限位保持不变。
   -->
     <!--
     关节限位必须与 robotic_arm.urdf 的 <limit> 完全一致。
@@ -12,7 +14,7 @@
     失败，控制器回退 idel，任务层看到一次莫名其妙的求解失败。
     当前一致性（URDF 为准，2026-11-14 换代后）：
       joint1 ±3.14   joint2 ±1.57（仿真放宽版 ±1.70）   joint3 ±2.8
-      joint4 -1.82 ~ 1.92（仿真放宽版 ±2.50）            joint5 ±0.4（仿真放宽版 ±0.80）   joint6 ±3.14
+      joint4 -1.82 ~ 1.92（仿真放宽版 ±2.50）            joint5 ±0.4（仿真放宽版 ±0.80）
     注意：joint2/joint3/joint4 的轴是 0 0 -1，joint5 的轴相对工具 z 倾斜 3.28°
     （-0.05715 0 -0.99837），都是新一代 CAD 原值，未做正交化。
   -->
@@ -53,7 +55,7 @@
                 <geom type="mesh" rgba="0.698039215686274 0.698039215686274 0.698039215686274 1" mesh="link5" />
                 <body name="link6" pos="0.109242825291171 -0.00191951430536242 -0.0510772149208419" euler="3.14159265358978 1.51361065936655 0.0171393597075962">
                   <inertial pos="3.46944695195361e-18 -1.17961196366423e-16 0.0196990985019004" mass="0.150213928644987" fullinertia="7.59512548879523e-05 7.59512548879523e-05 0.00011238690149753 6.71670657393058e-21 -1.05879118406788e-20 -2.26088313745444e-19" />
-                  <joint name="joint6" pos="0 0 0" axis="0 0 1" range="-3.14 3.14" damping="2.0" actuatorfrcrange="-100 100" />
+
                   <geom type="mesh" rgba="0.113725490196078 0.113725490196078 0.113725490196078 1" mesh="link6" />
                   <site name="ee_site" pos="0 0 0.05" size="0.01" />
                   <!-- 末端挂载立方体：有质量参与动力学，但不参与碰撞
@@ -102,7 +104,6 @@
     <motor name="motor3" joint="joint3" gear="1" ctrllimited="true" ctrlrange="-100 100" />
     <motor name="motor4" joint="joint4" gear="1" ctrllimited="true" ctrlrange="-100 100" />
     <motor name="motor5" joint="joint5" gear="1" ctrllimited="true" ctrlrange="-100 100" />
-    <motor name="motor6" joint="joint6" gear="1" ctrllimited="true" ctrlrange="-100 100" />
   </actuator>
   <sensor>
     <actuatorpos name="motor1_p" actuator="motor1" />
@@ -110,19 +111,16 @@
     <actuatorpos name="motor3_p" actuator="motor3" />
     <actuatorpos name="motor4_p" actuator="motor4" />
     <actuatorpos name="motor5_p" actuator="motor5" />
-    <actuatorpos name="motor6_p" actuator="motor6" />
     <actuatorvel name="motor1_v" actuator="motor1" />
     <actuatorvel name="motor2_v" actuator="motor2" />
     <actuatorvel name="motor3_v" actuator="motor3" />
     <actuatorvel name="motor4_v" actuator="motor4" />
     <actuatorvel name="motor5_v" actuator="motor5" />
-    <actuatorvel name="motor6_v" actuator="motor6" />
     <actuatorfrc name="motor1_f" actuator="motor1" noise="1e-3" />
     <actuatorfrc name="motor2_f" actuator="motor2" noise="1e-3" />
     <actuatorfrc name="motor3_f" actuator="motor3" noise="1e-3" />
     <actuatorfrc name="motor4_f" actuator="motor4" noise="1e-3" />
     <actuatorfrc name="motor5_f" actuator="motor5" noise="1e-3" />
-    <actuatorfrc name="motor6_f" actuator="motor6" noise="1e-3" />
     <framepos name="ee_pos" objtype="site" objname="ee_site" />
     <framequat name="ee_quat" objtype="site" objname="ee_site" />
   </sensor>

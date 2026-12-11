@@ -525,14 +525,14 @@ void TaskContext::on_joint_state(const sensor_msgs::msg::JointState::SharedPtr m
         const auto it = std::find(msg->name.begin(), msg->name.end(), joint);
         if (it == msg->name.end()) {
             // 静默 return 会让上层只看到「no usable /joint_states」这种误导信息
-            // （实测四轴硬件发布 joint1..4，而 task_runner 默认 joints 是 joint1..joint6）。
+            // （实测四轴硬件发布 joint1..4，而 task_runner 默认 joints 是 joint1..joint5）。
             if (!joint_mismatch_reported_) {
                 joint_mismatch_reported_ = true;
                 RCLCPP_ERROR(
                     node_->get_logger(),
                     "/joint_states is missing joint '%s' (task_runner joints: [%s]; received: [%s]); "
                     "the 'joints' parameter does not match this arm profile "
-                    "(6dof: joint1..joint6, 4dof: joint1..joint4)",
+                    "(6dof: joint1..joint5, 4dof: joint1..joint4)",
                     joint.c_str(), join_names(options_.joints).c_str(), join_names(msg->name).c_str());
             }
             return;

@@ -55,9 +55,9 @@ class ServoTrackDemo(Node):
         self.base_frame = self.declare_parameter('base_frame', PARAMS['base_frame']).value
         self.ee_frame = self.declare_parameter('ee_frame', PARAMS['ee_frame']).value
         self.joint_names = list(self.declare_parameter(
-            'joints', ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']).value)
+            'joints', ['joint1', 'joint2', 'joint3', 'joint4', 'joint5']).value)
         self.ready_joints = [float(v) for v in self.declare_parameter(
-            'ready_joints', [0.0, 0.3, -0.3, 0.0, 0.3, 0.0]).value]
+            'ready_joints', [0.0, 0.3, -0.3, 0.0, 0.3]).value]
 
         self.radius = float(self.declare_parameter('radius', 0.05).value)
         self.period = float(self.declare_parameter('period', 20.0).value)

@@ -144,8 +144,8 @@ def generate_launch_description():
         ),
     )
 
-    # 可选控制器参数叠加文件：默认是一个空映射，传 real-compat 文件即可覆盖
-    # real_mode / task_dim / allow_constrained_traj。沿用 arm_real.launch.py 的
+    # 可选控制器参数叠加文件：默认是一个空映射，实验时传自己的 overlay YAML
+    # 覆盖 real_mode / allow_constrained_traj 等。沿用 arm_real.launch.py 的
     # 「后一个 ParameterFile 覆盖前一个」语义。
     # 浮动基座分支：true 时 URDF 去掉 world 固定关节，base_link 成为 TF 根，
     # world→base_link 由 arm_base_motion 的 TF 节点动态发布（基座运动补偿仿真）。
@@ -161,8 +161,7 @@ def generate_launch_description():
             launch_pack_share, "config", "ros2_controller_overlay_none.yaml"
         ),
         description=(
-            "叠加到臂型总配置合成参数之上的控制器参数文件；"
-            "real-compat 仿真传 config/ros2_controller_real_compat.yaml"
+            "叠加到臂型总配置合成参数之上的控制器参数文件；默认空映射"
         ),
     )
 

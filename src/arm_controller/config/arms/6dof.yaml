@@ -1,6 +1,9 @@
 # 六轴机械臂臂型配置（本体配置的唯一来源）。
 # 路径相对 arm_model / tasks 的 share；control.common 与 control.sim/real 由
 # launch_pack/arm_profile.py 合成 ROS2 参数文件。
+#
+# 2026-12-11：实机 hardware 只有 5 个驱动，主 URDF 已把 joint6 改为 fixed。
+# 这里保持 arm_type=6dof（硬件型号名），但关节列表、任务映射与全部数组均为 5 轴。
 
 arm_type: 6dof
 
@@ -9,13 +12,13 @@ model:
   urdf: robotic_arm.urdf
   mujoco_model: scene.xml
 
-joints: [joint1, joint2, joint3, joint4, joint5, joint6]
-sim_pid_joints: [joint1, joint2, joint3, joint4, joint5, joint6]
+joints: [joint1, joint2, joint3, joint4, joint5]
+sim_pid_joints: [joint1, joint2, joint3, joint4, joint5]
 end_effector_frame: link6
-task_mapping: full_6dof
+task_mapping: tool_axis_5d
 tasks_config: config/tasks.yaml
 
-# 末端工具的朝向与末端连杆的哪个轴重合。工具轴是 joint6 的 +z。
+# 末端工具的朝向与末端连杆的哪个轴重合。工具轴是 link6 的 +z（原 joint6 的 +z）。
 # 取值：plus_x / minus_x / plus_y / minus_y / plus_z / minus_z。
 tool_axis: plus_z
 box_move_tool_axis: true
@@ -33,9 +36,7 @@ calibration:
     joint3: {dir:  1.0, zero: 0.0}
     joint4: {dir:  1.0, zero: 0.0}
     joint5: {dir: -1.0, zero: 0.0}
-  # joint6 无电机、机械锁死，固件那一槽既不读也不写。
-  joint6:
-    fixed: 0.0
+
 
 # 实机相机安装位置（手眼标定前为占位值，需现场更新）。
 camera:
@@ -67,7 +68,7 @@ control:
         # 所有保持路径的重力前馈补偿（docs/bugs.md O6 / O7）。
         gravity_compensation: true
         torque_slew_rate: 300.0
-        reset_joint_pos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        reset_joint_pos: [0.0, 0.0, 0.0, 0.0, 0.0]
         reset_duration: 3.0
         reset_tolerance: 0.01
         reset_settle: 2.0
@@ -84,6 +85,8 @@ control:
         measure_csv_file_path: measured_for_identification.csv
         measure_record_sample_rate: 500.0
         measure_trajectory_seed: 0
+        # 导纳参数是**任务空间 6 维**（位置 3 + 姿态 3），不是关节数；
+        # tool_axis_5d 下第 6 维（绕工具轴滚转）仍保留协议槽位，故此处保持 6 项。
         admittance_mass: [1.0, 1.0, 1.0, 0.1, 0.1, 0.1]
         admittance_damping: [20.0, 20.0, 20.0, 2.0, 2.0, 2.0]
         admittance_stiffness: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -128,8 +131,8 @@ control:
     arm_controller:
       ros__parameters:
         command_interface_prefix: sim_pid_controller
-        default_kp: [200.0, 200.0, 200.0, 10.0, 10.0, 1.0]
-        default_kd: [8.0, 8.0, 8.0, 0.4, 0.2, 0.05]
+        default_kp: [200.0, 200.0, 200.0, 10.0, 10.0]
+        default_kd: [8.0, 8.0, 8.0, 0.4, 0.2]
   real:
     controller_manager:
       ros__parameters:
@@ -139,11 +142,9 @@ control:
         command_interface_prefix: ""
         real_mode: true
         allow_constrained_traj: false
-        # 实机只有 5 个自由度：joint6 无电机，投影掉绕工具轴的滚转。
-        task_mapping: tool_axis_5d
         exp_state: idel
-        default_kp: [40.0, 40.0, 40.0, 2.0, 2.0, 0.2]
-        default_kd: [1.6, 1.6, 1.6, 0.08, 0.04, 0.01]
+        default_kp: [40.0, 40.0, 40.0, 2.0, 2.0]
+        default_kd: [1.6, 1.6, 1.6, 0.08, 0.04]
         gravity_compensation_scale: 1.0
         test_torque_joint: 0
         test_torque_value: 0.0

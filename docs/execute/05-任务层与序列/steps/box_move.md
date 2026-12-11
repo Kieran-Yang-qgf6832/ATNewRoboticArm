@@ -27,6 +27,7 @@
 
 臂型 profile 校验要求 `box_move_tool_axis: true` 只能配 `full_6dof` /
 `tool_axis_5d`；`xyz_q4` / `xz_axis2d` 会忽略姿态，启动前直接报错。
+6dof 生产 profile 现在是 `tool_axis_5d`（joint6 固定后的 5 轴模型）。
 4dof 的 `xz_axis2d` 仍要求 `tool_axis: minus_x`（控制器 2D 映射的固有约束）。
 
 全局参数 `box_move.max_age` 当前为 1.5 s：r1 RGB-D 分面单帧约 1~2 s，目标 stamp

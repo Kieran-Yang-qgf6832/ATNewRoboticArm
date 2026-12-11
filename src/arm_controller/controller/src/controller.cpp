@@ -291,9 +291,9 @@ controller_interface::CallbackReturn ArmController::on_init() {
     // 多路点 C3 轨迹（WaypointTrajCmd）的每关节速度/加速度/jerk 上限。构造期读取一次，
     // 改 yaml 必须重启控制器（C6）。长度规则：1 = 全部关节广播，= 关节数 = 逐关节，
     // 其它长度退回内部默认值 1 / 2 / 10；速度还会与 URDF 的 upper_joint_vel 逐关节取 min。
-    auto_declare<std::vector<double>>("multi_traj_max_vel", {1.0, 1.0, 1.0, 1.0, 1.0, 1.0});
-    auto_declare<std::vector<double>>("multi_traj_max_acc", {2.0, 2.0, 2.0, 2.0, 2.0, 2.0});
-    auto_declare<std::vector<double>>("multi_traj_max_jerk", {10.0, 10.0, 10.0, 10.0, 10.0, 10.0});
+    auto_declare<std::vector<double>>("multi_traj_max_vel", {});
+    auto_declare<std::vector<double>>("multi_traj_max_acc", {});
+    auto_declare<std::vector<double>>("multi_traj_max_jerk", {});
     // 实机模式：置 true 时拒绝 teach_pendant / measure 这两个物理上不成立的状态
     // （MCU 不接收阻抗增益、不上报加速度，joint6 无电机）。
     auto_declare<bool>("real_mode", false);
@@ -304,7 +304,7 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<bool>("base_comp_capable", true);
     auto_declare<bool>("base_ff_capable", false);
     // 位置约束类轨迹（position-only / position-and-axis）与笛卡尔多路点的放行开关。
-    // 与 real_mode 解耦：仿真默认 true，实机在 real-compat 仿真验证通过后再显式打开。
+    // 与 real_mode 解耦：仿真默认 true，实机在 5 轴仿真验收通过后再显式打开。
     // 默认 false 时这两类轨迹在下发任何运动之前被拒绝并回 idel。
     auto_declare<bool>("allow_constrained_traj", false);
     auto_declare<std::vector<std::string>>("joints", {});
@@ -469,7 +469,9 @@ controller_interface::CallbackReturn ArmController::on_init() {
             std::vector<double> values;
             node->get_parameter(name, values);
             Eigen::VectorXd result = Eigen::VectorXd::Constant(dof, fallback);
-            if (values.size() == 1) {
+            if (values.empty()) {
+                return result;
+            } else if (values.size() == 1) {
                 result.setConstant(dof, values.front());
             } else if (values.size() == static_cast<std::size_t>(dof)) {
                 for (Eigen::Index i = 0; i < dof; ++i) {

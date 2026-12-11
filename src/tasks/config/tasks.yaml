@@ -20,7 +20,7 @@
 #
 # 常用字段：duration（秒）、tolerance（到位容差）。
 # reset / joint_console / teach / measure 只能从 idel 进出，执行器会自动先等待控制器空闲。
-# pos_move 的 to 查 positions 段（3 维坐标），joint_move 的 to 查 points 段（6 维关节角），
+# pos_move 的 to 查 positions 段（3 维坐标），joint_move 的 to 查 points 段（5 维关节角），
 # 两者同名但互不相关。
 # pos_move 的可选 orientation 是基座系四元数 [x, y, z, w]：只取它的 z 轴作为
 # link6 的目标朝向，绕 z 的滚转不约束；给了 orientation 就不能再写 max_drift_deg
@@ -35,39 +35,36 @@ tool:
 
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 points:
-  home:      [0.0, 0.0,  0.0, 0.0, 0.0, 0.0]
-  ready:     [0.0, 1.2,  2.0, -1.0, 0.0, 0.0]
-  above_box: [0.2, 0.1,  0.4, 0.0, 0.5, 0.0]
+  home:      [0.0, 0.0, 0.0, 0.0, 0.0]
+  ready:     [0.0, 1.2, 2.0, -1.0, 0.0]
+  above_box: [0.2, 0.1, 0.4, 0.0, 0.5]
   # 抬高视觉场景（scene_vision_raised.xml，箱体/相机 z=0.6）的粗定位点。
   # 由该场景 target_face 的 5D IK 解与 ready 做 90% 关节插值得到：
   #   末端约 [0.556, -0.018, 0.697]，到最终 [0.566, -0.019, 0.601] 约 10 cm。
   # 直接从 ready 走一条 1 m 的长笛卡尔直线会在 t≈1.6 s 处越过 5D 可达集；
   # 先用关节空间粗定位、再由 box_move 做最后 10 cm 的视觉修正，路径才可行。
   # 换箱体位置/相机后必须重算这个点（或用 joint_console 手动找）。
-  box_pregrasp: [-0.035035025, 0.032012081, -1.580386931, 0.126714924, 0.560780707, 0.790765396]
-  # 5 自由度（joint6 锁死）版本：位置与工具轴和 box_pregrasp 完全相同，只把 joint6
-  # 置 0。joint6 绕工具轴旋转，不改变 5 维位姿，所以这也是该位姿在 task_dim=5 下的
-  # 自然解。real-compat 仿真与实机只能用这个点，原来的 0.7908 rad 在真机上到不了。
-  box_pregrasp_5dof: [-0.035035025, 0.032012081, -1.580386931, 0.126714924, 0.560780707, 0.0]
+  box_pregrasp: [-0.035035025, 0.032012081, -1.580386931, 0.126714924, 0.560780707]
+
   # 更高的 5DOF 粗定位点：同样的工具轴，link6 原点抬高 0.15 m。
   # 用途：joint6 锁死时，原 box_pregrasp 的夹爪朝向会挡住相机看到的目标面，
   # 检测会切到另一面；从箱体上方接近可以避开遮挡。5D 直线约 25 cm，需预检验证。
-  box_pregrasp_5dof_high: [-0.035004687, -0.026084921, -1.169398899, -0.227237066, 0.560505502, 0.0]
+  box_pregrasp_5dof_high: [-0.035004687, -0.026084921, -1.169398899, -0.227237066, 0.560505502]
   # 低处视觉场景（scene_vision.xml，箱体/相机 z≈0.175）的回退验证粗定位点。
   # 由低处 position-only IK 解与 ready 做约 90% 关节插值得到：
   #   末端约 [0.676, -0.103, 0.295]，到最终 [0.617, -0.109, 0.176] 约 12 cm。
   # 直接从 ready 走一条 1.2 m 的长直线会撞关节限位/不可达区；先粗定位再回退。
-  box_low_pregrasp: [0.0, 0.872665, -2.268928, -0.698132, 0.0, 0.0]
+  box_low_pregrasp: [0.0, 0.872665, -2.268928, -0.698132, 0.0]
   # joint5 压到 URDF 上限（±0.4 rad）的探针位形，与 axis_limit_pos 配合，
   # 用来验证「收敛 1° / 通过 5°」的放宽分支（见 pos_axis_relaxed）。
-  axis_limit_ready: [0.0, 0.3, -0.3, 0.0, 0.4, 0.0]
+  axis_limit_ready: [0.0, 0.3, -0.3, 0.0, 0.4]
   # 交接区近侧 big_1 附近的粗定位点（scene_vision_stereo.xml，zone=0.75）。
   # 只负责把臂送到块上方；最后一段由 box_move 读取 target_face_big 修正。
   # 当前近侧 5D 仍受目标块碰撞阻塞，不保证最终位姿可达。
-  handover_pregrasp: [0.245963, 0.018242, 1.577819, 1.616826, -0.017112, -0.057143]
+  handover_pregrasp: [0.245963, 0.018242, 1.577819, 1.616826, -0.017112]
 
 # 基座系绝对目标点（pos_move 专用，单位：米）。只存 [x, y, z]，与上面 points 的
-# 6 维关节角不是一回事。下面两个值由 fk_dump 在 ready 位形实测：
+# 5 维关节角不是一回事。下面两个值由 fk_dump 在 ready 位形实测：
 #   translation = [-0.147874210, -0.015724594, 1.232796278]
 # 换模型 / 改关节标定 / 改 TF 参考系后必须重测，否则 pos_move 会去错地方。
 positions:
@@ -121,10 +118,9 @@ joint_limits:
   joints:
     joint1: {min: -1.7995,  max: 1.7995}
     joint2: {min: -1.5708,  max: 1.5708}
-    joint3: {min: -2.9007,  max: 2.9007}
-    joint4: {min: -2.0002,  max: 1.7995}
-    joint5: {min: -0.61087, max: 0.61087}
-    joint6: {min: -3.14159, max: 3.14159}
+    joint3: {min: -2.8,     max: 2.8}
+    joint4: {min: -1.82,    max: 1.8}
+    joint5: {min: -0.4,     max: 0.4}
 
 sequences:
   # 最小可用序列：仅复位后回到空闲，用于验证执行器骨架。
@@ -213,7 +209,7 @@ sequences:
   # 注意：终端版必须用 ros2 run（需要把当前终端 stdin 接到 task_runner）；用 launch 启动时
   # 节点没有交互 stdin，会立即看到 EOF 并结束步骤。窗口版见下面的 joint_console_ui。
   #
-  # **逐项输入**，一次只敲一个数：先 6 个关节角（弧度），再 1 个执行时间（秒；
+  # **逐项输入**，一次只敲一个数：先 5 个关节角（弧度），再 1 个执行时间（秒；
   # 直接回车用本步骤的 duration，本步骤没写则用参数 console_default_duration，默认 3 s）。
   # 输入途中直接回车 = 取消本组重来，exit 结束步骤；运动中输入 stop 立即切回 idel
   # 并在当前位置保持（下一轮输入会自动重新进入 joint_traj）。
@@ -231,7 +227,7 @@ sequences:
   #   ros2 launch launch_pack arm_task_sim.launch.py
   # 也可以单独起 task_runner：
   #   ros2 run tasks task_runner --ros-args -p use_sim_time:=true -p task_sequence:="joint_console_ui"
-  # 窗口里 6 个目标关节角（弧度）+ 执行时间；Execute 下发，Stop 切 idel 就地保持，
+  # 窗口里 5 个目标关节角（弧度）+ 执行时间；Execute 下发，Stop 切 idel 就地保持，
   # Exit 结束；输入框里按 Enter 等同 Execute。
   joint_console_ui:
     steps:
@@ -319,47 +315,7 @@ sequences:
       - {type: idel}
 
   # ==========================================================================
-  # real-compat 仿真验收（task_dim=5 + joint6 锁死 + allow_constrained_traj=true）
-  #
-  # 启动方式见 docs/real_first_run.md：
-  #   ros2 launch launch_pack arm_task_sim.launch.py \
-  #     task_sequence:=real_compat_joint \
-  #     mujoco_model:=<arm_model>/model/scene_real_compat.xml \
-  #     controller_overlay:=<launch_pack>/config/ros2_controller_real_compat.yaml
-  #
-  # 三条分别覆盖：关节空间、纯位置、位置 + 工具轴 + 视觉。
-  # 所有目标点的 joint6 必须为 0，否则在锁死的 joint6 上会一直判不到位。
-  # ==========================================================================
-  real_compat_joint:
-    steps:
-      - {type: joint_move, to: box_pregrasp_5dof, duration: 4.0}
-      - {type: idel}
 
-  real_compat_pos:
-    steps:
-      - {type: joint_move, to: ready, duration: 3.0}
-      - {type: pos_move, to: below_ready_5cm, duration: 2.0}
-      - {type: idel}
-
-  real_compat_box:
-    steps:
-      - {type: joint_move, to: box_pregrasp_5dof_high, duration: 4.0}
-      - {type: box_move, duration: 4.0}
-      - {type: idel}
-
-  # **反例，预期失败**：joint6 目标 0.5 rad，但 real-compat 场景把 joint6 锁死在 0。
-  # 用来确认锁死生效：任务应退出码 1；若这条意外通过，说明场景的约束没有生效。
-  # 注意任务层的 "moved" 是**六轴最大值**，失败消息里的 0.04 rad 来自其他关节的
-  # 重力沉降，不是 joint6；joint6 本身在 /joint_states 里始终接近 0（实测 1e-11）。
-  real_compat_joint6_lock:
-    steps:
-      - type: joint_move
-        target: [0.0, 0.0, 0.0, 0.0, 0.0, 0.5]
-        duration: 2.0
-        tolerance: 0.01
-      - {type: idel}
-
-  # ==========================================================================
   # 多路点验收序列（16 条）：waypoints_joint_1..8 / waypoints_cart_1..8
   # 覆盖「1..8 个用户路点」的关节空间与笛卡尔空间多路点轨迹。数字 = 用户路点数；
   # 第 N 条取同一组 8 个候选路点中的前 N 个，便于逐条对比轨迹规划与验收行为。
@@ -375,7 +331,7 @@ sequences:
   #   基座系。四元数直接取 fk_dump 输出（已是单位四元数、同一半球）。
   #   生成命令（换模型 / 改关节标定 / 改 TF 后必须重算）：
   #     source /opt/ros/jazzy/setup.bash && source install/setup.bash
-  #     ./build/arm_controller/fk_dump src/arm_model/model/robotic_arm.urdf q1..q6
+  #     ./build/arm_controller/fk_dump src/arm_model/model/robotic_arm.urdf q1..q5
   #   每条序列先用 joint_move 到 ready 离开零位形（零位形在工作空间边界，
   #   不能直接做笛卡尔运动），再执行 cart_waypoints。
   # ==========================================================================
@@ -385,7 +341,7 @@ sequences:
       - type: joint_waypoints
         duration: 4.0
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
       - {type: idel}
 
   waypoints_joint_2:
@@ -393,8 +349,8 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
-          - [0.060, 0.030, 0.115, -0.020, 0.145, 0.040]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
+          - [0.060, 0.030, 0.115, -0.020, 0.145]
       - {type: idel}
 
   waypoints_joint_3:
@@ -402,9 +358,9 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
-          - [0.060, 0.030, 0.115, -0.020, 0.145, 0.040]
-          - [0.088, 0.046, 0.165, -0.028, 0.208, 0.055]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
+          - [0.060, 0.030, 0.115, -0.020, 0.145]
+          - [0.088, 0.046, 0.165, -0.028, 0.208]
       - {type: idel}
 
   waypoints_joint_4:
@@ -412,10 +368,10 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
-          - [0.060, 0.030, 0.115, -0.020, 0.145, 0.040]
-          - [0.088, 0.046, 0.165, -0.028, 0.208, 0.055]
-          - [0.112, 0.062, 0.212, -0.034, 0.265, 0.064]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
+          - [0.060, 0.030, 0.115, -0.020, 0.145]
+          - [0.088, 0.046, 0.165, -0.028, 0.208]
+          - [0.112, 0.062, 0.212, -0.034, 0.265]
       - {type: idel}
 
   waypoints_joint_5:
@@ -423,11 +379,11 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
-          - [0.060, 0.030, 0.115, -0.020, 0.145, 0.040]
-          - [0.088, 0.046, 0.165, -0.028, 0.208, 0.055]
-          - [0.112, 0.062, 0.212, -0.034, 0.265, 0.064]
-          - [0.132, 0.077, 0.256, -0.038, 0.318, 0.068]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
+          - [0.060, 0.030, 0.115, -0.020, 0.145]
+          - [0.088, 0.046, 0.165, -0.028, 0.208]
+          - [0.112, 0.062, 0.212, -0.034, 0.265]
+          - [0.132, 0.077, 0.256, -0.038, 0.318]
       - {type: idel}
 
   waypoints_joint_6:
@@ -435,12 +391,12 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
-          - [0.060, 0.030, 0.115, -0.020, 0.145, 0.040]
-          - [0.088, 0.046, 0.165, -0.028, 0.208, 0.055]
-          - [0.112, 0.062, 0.212, -0.034, 0.265, 0.064]
-          - [0.132, 0.077, 0.256, -0.038, 0.318, 0.068]
-          - [0.150, 0.089, 0.300, -0.040, 0.368, 0.066]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
+          - [0.060, 0.030, 0.115, -0.020, 0.145]
+          - [0.088, 0.046, 0.165, -0.028, 0.208]
+          - [0.112, 0.062, 0.212, -0.034, 0.265]
+          - [0.132, 0.077, 0.256, -0.038, 0.318]
+          - [0.150, 0.089, 0.300, -0.040, 0.368]
       - {type: idel}
 
   waypoints_joint_7:
@@ -448,13 +404,13 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.030, 0.015, 0.060, -0.010, 0.075, 0.020]
-          - [0.060, 0.030, 0.115, -0.020, 0.145, 0.040]
-          - [0.088, 0.046, 0.165, -0.028, 0.208, 0.055]
-          - [0.112, 0.062, 0.212, -0.034, 0.265, 0.064]
-          - [0.132, 0.077, 0.256, -0.038, 0.318, 0.068]
-          - [0.150, 0.089, 0.300, -0.040, 0.368, 0.066]
-          - [0.173, 0.097, 0.345, -0.040, 0.418, 0.058]
+          - [0.030, 0.015, 0.060, -0.010, 0.075]
+          - [0.060, 0.030, 0.115, -0.020, 0.145]
+          - [0.088, 0.046, 0.165, -0.028, 0.208]
+          - [0.112, 0.062, 0.212, -0.034, 0.265]
+          - [0.132, 0.077, 0.256, -0.038, 0.318]
+          - [0.150, 0.089, 0.300, -0.040, 0.368]
+          - [0.173, 0.097, 0.345, -0.040, 0.418]
       - {type: idel}
 
   waypoints_joint_8:
@@ -462,14 +418,14 @@ sequences:
       - {type: reset}
       - type: joint_waypoints
         waypoints:
-          - [0.3, 0.3, 0.060, -0.2, 0.075, 0.020]
-          - [0.60, 0.6, 0.3, 0.0, 0.145, 0.040]
-          - [0.88, 0.4, 0.0, 0.3, 0.208, 0.055]
-          - [1.12, 0.1, -0.3, 0.5, 0.265, 0.064]
-          - [1.32, -0.2, 0.0, 0.3, 0.318, 0.068]
-          - [1.50, -0.5, 0.3, 0.0, 0.368, 0.066]
-          - [1.7, -0.3, 0.0, -0.2, 0.418, 0.058]
-          - [1.5, 0.0, 0.392, -0.3, 0.468, 0.045]
+          - [0.3, 0.3, 0.060, -0.2, 0.075]
+          - [0.60, 0.6, 0.3, 0.0, 0.145]
+          - [0.88, 0.4, 0.0, 0.3, 0.208]
+          - [1.12, 0.1, -0.3, 0.5, 0.265]
+          - [1.32, -0.2, 0.0, 0.3, 0.318]
+          - [1.50, -0.5, 0.3, 0.0, 0.368]
+          - [1.7, -0.3, 0.0, -0.2, 0.418]
+          - [1.5, 0.0, 0.392, -0.3, 0.468]
       - {type: idel}
 
   waypoints_cart_1:
@@ -583,12 +539,12 @@ sequences:
       - {type: box_move, frame: target_face_big, duration: 4.0}
       - {type: idel}
 
-  # 接触碰撞演示：宽限位模型 + 接触开启，由 box_move 从 ready 走向侧抓目标。
-  # 启动需要 robotic_arm_sim_wide.urdf + scene_vision_stereo_wide.xml +
-  # controller_overlay:=src/launch_pack/config/ros2_controller_allow_collision.yaml
-  # （该 overlay 跳过中间预检采样，只检查最终目标）。
-  # 实测：手臂在接触处被目标块挡住，位置残差 0.152 m，joint1 跟踪偏差 0.416 rad。
-  # 实机限位下该侧抓目标不可达；本序列只用于仿真观察接触碰撞。
+  # 无碰撞到位测试：宽限位模型 + 物块 geom 关闭碰撞，由 box_move 从 ready
+  # 走向侧抓目标。启动需要 robotic_arm_sim_wide.urdf +
+  # scene_vision_stereo_wide.xml，不再传 controller_overlay。
+  # 工具轴沿用臂型 profile 的 plus_z。
+  # 实机限位下该侧抓目标不可达；宽限位仿真中当前面中心目标仍被预检拒绝
+  # （2026-12-11 实跑退出码 1），本序列暂不能算通过。
   handover_collision_pose:
     steps:
       - {type: reset}

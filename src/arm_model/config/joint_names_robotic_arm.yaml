@@ -1,4 +1,4 @@
-# 场景身份：旧版 6dof 关节名列表，不对应任何当前场景
+# 场景身份：历史 6dof 关节名列表，不对应任何当前场景
 # 用途：历史遗留；现在的关节名由 arm_profile.py 从 arms/*.yaml 注入
-# 状态：未被引用、未被 CMake 安装，仅作 6dof 关节名参考
-controller_joint_names: ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
+# 状态：未被引用、未被 CMake 安装，仅作 6dof 关节名参考（2026-12-11 起为 5 轴）
+controller_joint_names: ['joint1', 'joint2', 'joint3', 'joint4', 'joint5']

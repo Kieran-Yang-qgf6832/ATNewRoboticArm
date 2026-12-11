@@ -1,13 +1,13 @@
 # RoboticArm
 
-基于 ROS 2（Jazzy）与 `ros2_control` 的机械臂控制系统，同一构建产物支持 **六轴（默认）与四轴**
-两套模型（launch 参数 `arm_type:=6dof|4dof`），以及 **MuJoCo 仿真**与 **实机（USB CDC → MCU）**
-两种运行模式。内置 Pinocchio 运动学/动力学计算、控制器侧状态机、配置驱动的任务层，以及
-基于 FIGAROH + CMA-ES 的动力学参数辨识工作流。
+基于 ROS 2（Jazzy）与 `ros2_control` 的机械臂控制系统，同一构建产物支持 **六轴硬件（默认，joint6
+固定、5 个驱动）与四轴**两套模型（launch 参数 `arm_type:=6dof|4dof`），以及 **MuJoCo 仿真**与
+**实机（USB CDC → MCU）**两种运行模式。内置 Pinocchio 运动学/动力学计算、控制器侧状态机、
+配置驱动的任务层，以及基于 FIGAROH + CMA-ES 的动力学参数辨识工作流。
 
 > **当前状态**
 > - 仿真链路端到端验证通过（含 MuJoCo 深度相机与红色目标检测）；
-> - 实机链路 loopback 冒烟通过，**尚未真机上电验证**；上电前必须先做 real-compat 5 自由度验收；
+> - 实机链路 loopback 冒烟通过，**尚未真机上电验证**；上电前必须先做 5 轴仿真验收；
 > - F1–F12、O1–O16 已闭环（O1 已证伪），R1–R4、R6 已处理；**R5 固件无指令看门狗仍未实现**（拔线≠停机）。
 
 ## 特性
@@ -23,7 +23,7 @@
   仿真基线：位置 RMS 0.42 mm、姿态峰值 0.36°。见
   [docs/execute/10-基座运动补偿.md](docs/execute/10-基座运动补偿.md)。
 - **臂型 profile**：`src/launch_pack/config/arms/<arm_type>.yaml` 统一描述模型目录、关节列表、
-  末端 frame、任务映射（六轴 `full_6dof` / 四轴 `xz_axis2d`）、增益与任务配置；launch 按
+  末端 frame、任务映射（六轴 `tool_axis_5d` / 四轴 `xz_axis2d`）、增益与任务配置；launch 按
   `arm_type` 自动展开，切换臂型不需要改代码或 launch 文件。四轴细节见
   [02 仿真运行 § 四轴臂型](docs/execute/02-仿真运行/task_sim.md)。
 - **配置驱动任务层**：任务写在 `src/tasks/config/tasks.yaml`（四轴为 `tasks_4dof.yaml`），
@@ -35,7 +35,7 @@
   （`target_face_mode=top` 时无论相机装在哪都发布箱体顶面）；同时支持 35cm 红色立方体与
   20cm 红蓝双拼天块（`dual_color:=true`，见 `docs/execute/03-视觉链路/README.md`）。
 - **实时安全**：500 Hz 热路径不做 ROS 参数读写、不做动态内存分配；不可达目标在下发前拒绝。
-- **实机兼容**：5 自由度（joint6 锁死）、关节标定、real-compat 仿真与断链检查清单。
+- **实机兼容**：5 自由度（joint6 固定）、关节标定、5 轴仿真与断链检查清单。
 
 ## 架构
 
@@ -77,7 +77,7 @@ ros2 launch launch_pack arm_task_sim.launch.py
 # 任意序列
 ros2 launch launch_pack arm_task_sim.launch.py task_sequence:=pos_move_demo
 
-# 四轴（不写 arm_type 时仍是六轴）：模型、关节列表、任务配置全部由 profile 自动切换
+# 四轴（不写 arm_type 时默认 6dof，即六轴硬件的 5 自由度模型）：模型、关节列表、任务配置全部由 profile 自动切换
 ros2 launch launch_pack arm_task_sim.launch.py arm_type:=4dof
 ros2 launch launch_pack arm_task_sim.launch.py arm_type:=4dof task_sequence:=reset_then_joint
 
@@ -97,7 +97,7 @@ ros2 run arm_base_motion evaluate_inertial_hold.py --duration 30
 ### 实机
 
 > **先读 [实机首次运行与标定](docs/execute/04-实机首次运行与标定/README.md)**：USB 权限、loopback、
-> 关节标定、Phase 3.5 real-compat 验收、Phase 6.5 断链验证。未标定前只允许 `idel`。
+> 关节标定、Phase 3.5 5 轴仿真验收、Phase 6.5 断链验证。未标定前只允许 `idel`。
 
 ```bash
 # 无硬件冒烟
@@ -155,7 +155,7 @@ ros2 run parameter_identify identify_arm \
 | --- | --- | --- |
 | `arm_controller` | ament_cmake | 控制核心，导出 `ArmController` / `SimPidController` / `ArmRealInterfaces` 三个插件 |
 | `tasks` | ament_cmake | 配置驱动任务层与 `task_runner` |
-| `arm_model` | ament_cmake | 六轴 `model/` 与四轴 `model_4dof/` 的 URDF、STL、MJCF 场景（含 real-compat） |
+| `arm_model` | ament_cmake | 六轴 `model/`（5 轴）与四轴 `model_4dof/` 的 URDF、STL、MJCF 场景 |
 | `launch_pack` | ament_cmake | launch、臂型 profile（`config/arms/<arm_type>.yaml`）、控制器 YAML、RViz 配置 |
 | `mujoco_ros2_control` | ament_cmake | MuJoCo 的 ros2_control 插件（第三方） |
 | `parameter_identify` | ament_python | 离线参数辨识 CLI（`identify_arm`） |

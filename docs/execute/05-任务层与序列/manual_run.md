@@ -8,8 +8,8 @@
 ## 前置条件
 
 - `task_runner` 不会拉起控制器、TF 或视觉节点，必须先启动对应链路。
-- 四轴必须显式传 `tasks_config`、`joints`、`ee_frame`：默认值按六轴走，只给四轴链路时
-  `joint5/joint6` 缺失，会一直报 `no usable /joint_states`（见
+- 四轴必须显式传 `tasks_config`、`joints`、`ee_frame`：默认值按 5 轴六轴硬件走，只给四轴链路时
+  `joint5` 缺失，会一直报 `no usable /joint_states`（见
   [2237-四轴任务层默认六轴关节列表](../../bugs/2026-11-30/2237-四轴任务层默认六轴关节列表.md)）。
 - `task_sequence` 是**序列名**，不是步骤列表。
 - 以下命令默认已 `source install/setup.bash`，`$(ros2 pkg prefix ...)` 才能展开。
@@ -31,7 +31,7 @@ ros2 run tasks task_runner --ros-args \
   -p task_sequence:="reset_then_joint"
 ```
 
-六轴的 `tasks_config`（`tasks.yaml`）、`joints`（joint1..joint6）、`ee_frame`（link6）都是默认值，
+六轴的 `tasks_config`（`tasks.yaml`）、`joints`（joint1..joint5）、`ee_frame`（link6）都是默认值，
 不用再传；`tool_axis` 来自臂型配置 `arm_controller/config/arms/6dof.yaml`。
 
 ### 仿真 · 四轴
@@ -209,14 +209,12 @@ ros2 run tasks task_runner --ros-args \
 | `joint_console_ui` | Qt 关节控制窗口（rad） | ✓ | ✓ | 需图形会话 |
 | `admittance_demo` | 自由导纳 / 导纳轨迹 | — | ✓ | 需外力 |
 | `teach_demo` | 零力拖动示教 | — | ✓ | 需外力 |
-| `real_compat_joint` / `real_compat_pos` | real-compat 仿真验收 | ✓ | — | 需 real-compat 场景与覆盖 |
-| `real_compat_box` | real-compat 视觉验收 | ✓* | — | 需视觉；受 O18 |
 | `waypoints_joint_*` / `waypoints_cart_*` | 多路点关节/笛卡尔回归 | ✓ | ✓ | 子集不同，见 [waypoints](sequences/waypoints.md) |
 
 `*` 表示六轴目标点仍受
 [O18](../../bugs/2026-11-14/1730-模型更新后目标点未重测.md) 影响：`pos_move_demo` / `pos_move_direct`
 会跑到按旧模型给的坐标（`pos_move_demo` 实测偏约 0.38 m 且退出码仍为 0），
-`pos_axis_demo` / `box_move_demo` / `real_compat_box` 会在下发前被预检拒绝。
+`pos_axis_demo` / `box_move_demo` 会在下发前被预检拒绝。
 
 ### 反例（预期失败）
 
