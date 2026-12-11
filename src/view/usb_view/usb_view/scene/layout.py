@@ -1,5 +1,7 @@
 """场景布局: 条目生成、防重叠采样与分层堆叠。"""
 
+import math
+
 import numpy as np
 
 from usb_view.constants import BIG_HALF, SKY_HALF
@@ -8,6 +10,16 @@ DEFAULT_SEED = 42
 HANDOVER_HALF = 0.5
 MARGIN = 0.05
 MAX_PILE_TOP = 0.40
+
+# 近/远两侧分组布局参数（交接区局部坐标：+x 为靠近相机侧，最终由生成脚本镜像）。
+NEAR_FAR_SIDE_CENTER_X = 0.25
+NEAR_FAR_PILE_BASE_Y = 0.20
+NEAR_FAR_PILE_SPREAD_Y = 0.175
+NEAR_FAR_SKY_BESIDE_Y = 0.30
+NEAR_FAR_SKY_EDGE_Y = 0.40
+NEAR_FAR_SKY_TWO_PILE_Y = 0.45
+NEAR_FAR_MIN_X = 0.02
+NEAR_FAR_MAX_X = 0.48
 
 
 def z_quat(angle):
@@ -187,4 +199,139 @@ def place_blocks(
         x, y, ang, aabb_half = position
         piles.append({"x": x, "y": y, "aabb_half": aabb_half})
         out.append((entry, x, y, SKY_HALF, ang, entry["red_top"]))
+    return out
+
+def _near_far_pile_sizes(count, max_layers):
+    """把一侧的大块数量拆成若干柱, 每柱不超过 max_layers 层。"""
+    count = int(count)
+    if count <= 0:
+        return []
+    layers = max(1, int(max_layers))
+    pile_count = max(1, int(np.ceil(count / layers)))
+    base, extra = divmod(count, pile_count)
+    return [base + (1 if index < extra else 0) for index in range(pile_count)]
+
+
+def _near_far_sky_piles(count):
+    """一侧天空块按每堆最多 2 层拆分。"""
+    count = int(count)
+    if count <= 0:
+        return []
+    pile_count = max(1, int(np.ceil(count / 2.0)))
+    base, extra = divmod(count, pile_count)
+    return [base + (1 if index < extra else 0) for index in range(pile_count)]
+
+
+def _clamp_side_x(x, half):
+    """把块心限制在交接区侧半区, 允许 2cm 以内的边缘外伸。"""
+    return float(np.clip(x, -HANDOVER_HALF + half - 0.02,
+                         HANDOVER_HALF - half + 0.02))
+
+
+def place_blocks_near_far(
+    rng,
+    big_count=4,
+    sky_count=2,
+    max_big_layers=3,
+    stack_offset=0.0,
+    stack_yaw_jitter=0.0,
+    sky_offset_x=0.0,
+    sky_offset_y=0.0,
+    sky_yaw_deg=0.0,
+    sky_side="alternate",
+    sky_edge=False,
+):
+    """近/远两侧分组布局。
+
+    约定交接区局部坐标 +x 为“靠近相机/机械臂”一侧, -x 为远侧;
+    生成脚本随后对 x/角度做镜像, 使近侧落到世界坐标的小 x 方向。
+    大块在每侧沿 y 自动分柱(每柱最多 max_big_layers 层);
+    天空块在每侧独立成堆(每堆最多 2 层), 默认放在大块柱的 y 侧。
+    """
+    big_entries = make_entries(big_count, 0)
+    sky_entries = make_entries(0, sky_count)
+
+    near_big = (int(big_count) + 1) // 2
+    far_big = int(big_count) - near_big
+    near_sky = (int(sky_count) + 1) // 2
+    far_sky = int(sky_count) - near_sky
+
+    sky_y_sign = 1.0 if sky_side == "swap" else -1.0
+    side_specs = (
+        ("near", 1.0, near_big, near_sky, sky_y_sign),
+        ("far", -1.0, far_big, far_sky, sky_y_sign),
+    )
+
+    out = []
+    for side_name, side_sign, side_big, side_sky, sky_y_sign in side_specs:
+        pile_sizes = _near_far_pile_sizes(side_big, max_big_layers)
+        pile_count = len(pile_sizes)
+        pile_y_sign = 1.0 if sky_side != "swap" else -1.0
+        if pile_count == 1:
+            pile_ys = [NEAR_FAR_PILE_BASE_Y * pile_y_sign]
+        elif pile_count == 2:
+            pile_ys = [-NEAR_FAR_PILE_SPREAD_Y, NEAR_FAR_PILE_SPREAD_Y]
+        else:
+            pile_ys = list(np.linspace(-NEAR_FAR_PILE_SPREAD_Y,
+                                       NEAR_FAR_PILE_SPREAD_Y, pile_count))
+
+        piles = []
+        pile_x = side_sign * NEAR_FAR_SIDE_CENTER_X
+        for pile_y, size in zip(pile_ys, pile_sizes):
+            piles.append({"x": pile_x, "y": pile_y,
+                          "half": BIG_HALF, "side": side_name})
+            for layer in range(size):
+                entry = big_entries.pop(0)
+                layer_x = pile_x
+                layer_y = pile_y
+                if stack_offset:
+                    layer_x += float(rng.uniform(-stack_offset, stack_offset)) * layer
+                    layer_y += float(rng.uniform(-stack_offset, stack_offset)) * layer
+                layer_ang = 0.0
+                if stack_yaw_jitter:
+                    layer_ang += float(rng.uniform(-stack_yaw_jitter, stack_yaw_jitter)) * layer
+                out.append((entry,
+                            _clamp_side_x(layer_x, BIG_HALF),
+                            float(np.clip(layer_y, -HANDOVER_HALF + BIG_HALF - 0.02,
+                                          HANDOVER_HALF - BIG_HALF + 0.02)),
+                            BIG_HALF + 2.0 * layer * BIG_HALF,
+                            layer_ang,
+                            None))
+
+        sky_sizes = _near_far_sky_piles(side_sky)
+        if sky_sizes:
+            if sky_edge:
+                preferred_y = sky_y_sign * NEAR_FAR_SKY_EDGE_Y
+            elif pile_count >= 2:
+                preferred_y = sky_y_sign * NEAR_FAR_SKY_TWO_PILE_Y
+            else:
+                preferred_y = sky_y_sign * NEAR_FAR_SKY_BESIDE_Y
+            preferred_y += float(sky_offset_y)
+            sky_x = side_sign * (NEAR_FAR_SIDE_CENTER_X + float(sky_offset_x))
+            for pile_index, size in enumerate(sky_sizes):
+                if pile_index % 2 == 1:
+                    base_y = -preferred_y
+                else:
+                    base_y = preferred_y
+                piles.append({"x": sky_x, "y": base_y,
+                              "half": SKY_HALF, "side": side_name})
+                for layer in range(size):
+                    entry = sky_entries.pop(0)
+                    entry["red_top"] = bool(rng.integers(0, 2))
+                    layer_x = sky_x
+                    layer_y = base_y
+                    if stack_offset:
+                        layer_x += float(rng.uniform(-stack_offset, stack_offset)) * layer
+                        layer_y += float(rng.uniform(-stack_offset, stack_offset)) * layer
+                    layer_ang = math.radians(float(sky_yaw_deg))
+                    if stack_yaw_jitter:
+                        layer_ang += float(rng.uniform(-stack_yaw_jitter, stack_yaw_jitter)) * layer
+                    sky_overhang = 0.05 if pile_count >= 2 else 0.02
+                    out.append((entry,
+                                _clamp_side_x(layer_x, SKY_HALF),
+                                float(np.clip(layer_y, -HANDOVER_HALF + SKY_HALF - sky_overhang,
+                                              HANDOVER_HALF - SKY_HALF + sky_overhang)),
+                                SKY_HALF + 2.0 * layer * SKY_HALF,
+                                layer_ang,
+                                entry["red_top"]))
     return out

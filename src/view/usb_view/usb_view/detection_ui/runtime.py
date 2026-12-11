@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from usb_view import vision as vr
+from usb_view.ordering import assign_labels
 
 DETECT_WORKERS = 3
 HEADLESS_DETECT_WORKERS = 4
@@ -44,7 +45,7 @@ def _preferred_cpus():
 class ViewDetection:
     """跨进程回传的轻量检测结果。"""
 
-    __slots__ = ("category", "position", "quaternion", "size", "bbox")
+    __slots__ = ("category", "position", "quaternion", "size", "bbox", "label")
 
     def __init__(self, category, position, quaternion, size, bbox):
         self.category = category
@@ -52,6 +53,8 @@ class ViewDetection:
         self.quaternion = list(quaternion)
         self.size = list(size)
         self.bbox = tuple(int(v) for v in bbox)
+        # 由 MultiProcessDetector 统一按类别 + 位置顺序写入（big_0 / sky_0 ...）。
+        self.label = ""
 
 
 def _detector_worker(
@@ -152,6 +155,10 @@ class MultiProcessDetector:
         self._width = int(width)
         self._workers = int(workers)
         self._detect_params = detect_params or {}
+        # UI 编号与 ROS 的 select_by_order 共用同一套排序；近/远分组用
+        # detect_params 的 zone_center，独立 UI 没传时不分组，只按 z/y/x。
+        zone_center = self._detect_params.get("zone_center")
+        self._label_zone = None if zone_center is None else tuple(zone_center)
         self._ordered = bool(ordered)
         self._worker_cpus = tuple(worker_cpus) if worker_cpus else None
         self._results = {}
@@ -217,6 +224,12 @@ class MultiProcessDetector:
     def workers(self):
         return self._workers
 
+    def _make_detections(self, payload):
+        """把子进程回传的轻量结果转成 ViewDetection，并统一写入类别序号标签。"""
+        detections = [ViewDetection(*item) for item in payload]
+        assign_labels(detections, self._label_zone)
+        return detections
+
     def submit(self, left, right):
         self._drain()
         for offset in range(self._workers):
@@ -281,7 +294,7 @@ class MultiProcessDetector:
                     continue
                 self._latest_frame = frame_id
                 self.latest_frame_id = frame_id
-                self._latest = [ViewDetection(*item) for item in payload]
+                self._latest = self._make_detections(payload)
                 self.latest_submit_time = submit_time
                 self.latest_start_time = start_time
                 self.latest_done_time = done_time
@@ -306,7 +319,7 @@ class MultiProcessDetector:
                 )
                 self._next_frame += 1
                 self.latest_frame_id = self._next_frame - 1
-                self._latest = [ViewDetection(*item) for item in payload]
+                self._latest = self._make_detections(payload)
                 self.latest_submit_time = submit_time
                 self.latest_start_time = start_time
                 self.latest_done_time = done_time

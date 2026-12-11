@@ -22,6 +22,7 @@
 #include <robot_msgs/msg/cart_traj_cmd.hpp>
 #include <yaml-cpp/yaml.h>
 
+#include "box_orientation.hpp"
 #include "joint_console_ui.hpp"
 
 #include <tf2/LinearMath/Matrix3x3.h>
@@ -244,11 +245,27 @@ std::vector<double> build_tool_axis_target(const std::vector<double>& start_quat
     } else if (kPi - angle < kAxisAlignEpsilon) {
         q_target = q_given;
     } else {
-        tf2::Vector3 axis = z_start.cross(z_target);
-        axis.normalize();
-        q_target = tf2::Quaternion(axis, angle) * q_start;
-        q_target.normalize();
-    }
+        // 5 维任务只约束工具轴（z），绕 z 的滚转自由。目标 x 轴取「起点 x 轴
+        // 在 z_target 垂直平面上的投影」，而不是把起点姿态整体做最小旋转：
+        // 后者会把 x 轴甩到反侧，让当前位形落入差的局部极小（交接区侧抓从
+        // ready 起步时实测 8.32 cm / 24.03° 预检拒绝）。投影法尽量保持起点
+        // 的滚转，从 ready 得到的等价目标轴与 R_y(90°) 一致，宽限位 IK 可收敛。
+        tf2::Vector3 x_start = tf2::Matrix3x3(q_start) * tf2::Vector3(1.0, 0.0, 0.0);
+        tf2::Vector3 x_target = x_start - z_target * x_start.dot(z_target);
+        if (x_target.length() < 1e-9) {
+            const tf2::Vector3 reference =
+                std::abs(z_target.x()) < 0.9 ? tf2::Vector3(1.0, 0.0, 0.0) : tf2::Vector3(0.0, 1.0, 0.0);
+            x_target = reference - z_target * reference.dot(z_target);
+        }
+        x_target.normalize();
+        tf2::Vector3 y_target = z_target.cross(x_target);
+        y_target.normalize();
+        const tf2::Matrix3x3 target_rotation(
+            x_target.x(), y_target.x(), z_target.x(),
+            x_target.y(), y_target.y(), z_target.y(),
+            x_target.z(), y_target.z(), z_target.z());
+        target_rotation.getRotation(q_target);
+        q_target.normalize();    }
     return quaternion_to_rotation_vector(q_target);
 }
 
@@ -379,10 +396,6 @@ TaskExecutor::TaskExecutor(const rclcpp::Node::SharedPtr& node, TaskContext* ctx
             throw std::runtime_error(
                 "tool_axis='" + tool_axis + "' 非法或缺失：臂型配置必须提供 "
                 "plus_x/minus_x/plus_y/minus_y/plus_z/minus_z");
-        }
-        if (box_move_tool_axis_ && !robot_msgs::tool_axis::supports_box_move(tool_axis_)) {
-            throw std::runtime_error(
-                "tool_axis='" + tool_axis + "' 不支持 box_move_tool_axis 校验（只允许 plus_z/minus_x）");
         }
         // joint_console 的兵底时长：步骤没写 duration 时才生效。
         console_default_duration_ = node_->declare_parameter<double>("console_default_duration", console_default_duration_);
@@ -2097,7 +2110,7 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
     while (rclcpp::ok()) {
         ctx_->spin_some();
 
-        if (ctx_->latest_target_face(&target)) {
+        if (ctx_->latest_target_face(frame, &target)) {
             if (!target.valid) {
                 last_reason = "TargetFace.valid=false";
             } else if (target.child_frame_id != frame) {
@@ -2162,29 +2175,12 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
         resolved.position[2] += step.offset[2];
     }
     if (box_move_tool_axis_) {
-        if (tool_axis_ == robot_msgs::tool_axis::ToolAxis::MinusX) {
-            // xz_axis2d 的工具轴是 link4 -X，面帧 +Z = -normal（指向箱内）。
-            // 目标轴相对面 +Z 留 2° 倾斜、yaw≈8°，避开 pitch=-90° 的奇异，
-            // 同时贴近 above_box 的起始 yaw，防止 IK 跳到 joint3≈-π 分支。
-            constexpr double kTiltRad = 2.0 * M_PI / 180.0;
-            constexpr double kYawRad  = 8.0 * M_PI / 180.0;
-            const tf2::Vector3 desired(std::sin(kTiltRad) * std::cos(kYawRad),
-                                       std::sin(kTiltRad) * std::sin(kYawRad),
-                                       std::cos(kTiltRad));
-            const tf2::Vector3 base(-1.0, 0.0, 0.0);
-            const double dot   = std::clamp(base.dot(desired), -1.0, 1.0);
-            const double angle = std::acos(dot);
-            tf2::Vector3 axis  = base.cross(desired);
-            if (axis.length() < 1e-9) {
-                return fail("box_move: degenerate tool-axis alignment");
-            }
-            axis.normalize();
-            const tf2::Quaternion q_align(axis, angle);
-            const tf2::Quaternion q_tool = q_face * q_align;
-            resolved.orientation = {q_tool.x(), q_tool.y(), q_tool.z(), q_tool.w()};
-        } else {
-            // 六轴 5D 的工具 +z 与面 +Z 同向，原样透传。
-            resolved.orientation = face_quaternion;
+        // 任意 tool_axis 都用同一个几何关系：工具轴指向面 +Z（箱内），
+        // 只约束轴方向，绕工具轴的滚转交给控制器的 5 维零空间。
+        if (!make_box_tool_orientation(face_quaternion, tool_axis_, &resolved.orientation)) {
+            return fail(
+                "box_move: cannot derive a tool orientation for tool_axis="
+                + std::string(robot_msgs::tool_axis::name(tool_axis_)));
         }
     }
     resolved.max_drift_deg = 0.0;
@@ -2196,6 +2192,21 @@ bool TaskExecutor::run_box_move(const Step& step, std::string* error) {
         frame.c_str(), target_age, face_pose[0], face_pose[1], face_pose[2], normal_base.x(), normal_base.y(), normal_base.z(),
         tool_offset, step.offset.empty() ? 0.0 : step.offset[0], step.offset.empty() ? 0.0 : step.offset[1],
         step.offset.empty() ? 0.0 : step.offset[2], resolved.position[0], resolved.position[1], resolved.position[2]);
+
+    if (!resolved.orientation.empty()) {
+        // 冒烟验收只看这一行：目标工具轴应与 face +Z（-normal）重合。
+        tf2::Quaternion q_tool(resolved.orientation[0], resolved.orientation[1],
+                               resolved.orientation[2], resolved.orientation[3]);
+        q_tool.normalize();
+        const tf2::Vector3 target_tool_axis = tool_axis_from_quaternion(q_tool, tool_axis_);
+        const double tool_axis_error_deg =
+            std::acos(std::clamp(target_tool_axis.dot(face_z), -1.0, 1.0)) / kDegToRad;
+        RCLCPP_INFO(
+            node_->get_logger(),
+            "box_move: tool_axis=%s target axis(base_link) [%.3f %.3f %.3f], axis error %.6f deg",
+            robot_msgs::tool_axis::name(tool_axis_), target_tool_axis.x(), target_tool_axis.y(), target_tool_axis.z(),
+            tool_axis_error_deg);
+    }
 
     // 可达性只有一档：step.tolerance（默认 5 cm）同时是控制器的位置通过容差和
     // 任务层验收。控制器按 1 mm 收敛，追不上时停在最近可达位姿；超过 5 cm 或

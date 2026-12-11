@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  场景身份：6dof 默认机器人本体（URDF + xacro），仿真与实机共用
+  用途：6dof profile 的标准模型；hardware 参数切换 mujoco / real / loopback
+  状态：在用；由 arms/6dof.yaml 选中，MuJoCo 默认加载 model/scene.xml
+-->
 <!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
      Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
      For more information, please see http://wiki.ros.org/sw_urdf_exporter -->

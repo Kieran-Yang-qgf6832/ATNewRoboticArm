@@ -35,10 +35,38 @@ def test_sky_uses_top_face_and_z_points_down():
     assert np.allclose(face.rotation[:, 2], [0.0, 0.0, -1.0])
 
 
-def test_select_detection_priority_and_fallback():
+ZONE = [0.65, 0.0, 0.0]
+
+
+def test_select_by_order_is_per_category_without_fallback():
     big = FakeDetection('big', [0.2, 0, 0.1], [0.35] * 3, 50)
     sky = FakeDetection('sky', [0.4, 0, 0.1], [0.2] * 3, 200)
-    assert target.select_detection([big, sky], 'big') is big
-    assert target.select_detection([big, sky], 'sky') is sky
-    assert target.select_detection([big], 'sky') is big
-    assert target.select_detection([], 'big') is None
+    assert target.select_by_order([big, sky], 'big', ZONE) is big
+    assert target.select_by_order([big, sky], 'sky', ZONE) is sky
+    assert target.select_by_order([big], 'sky', ZONE) is None
+    assert target.select_by_order([], 'big', ZONE) is None
+
+
+def test_select_by_order_uses_near_left_top_keys():
+    far = FakeDetection('big', [0.7, 0.0, 0.2], [0.35] * 3)
+    near_right = FakeDetection('big', [0.6, -0.1, 0.2], [0.35] * 3)
+    near_left = FakeDetection('big', [0.6, 0.1, 0.2], [0.35] * 3)
+    near_left_top = FakeDetection('big', [0.6, 0.1, 0.4], [0.35] * 3)
+    pool = [far, near_right, near_left, near_left_top]
+    assert target.select_by_order(pool, 'big', ZONE) is near_left_top
+
+
+def test_select_by_order_treats_same_stack_and_column_as_ties():
+    bottom = FakeDetection('big', [0.600, 0.10, 0.175], [0.35] * 3)
+    top = FakeDetection('big', [0.605, 0.10, 0.525], [0.35] * 3)
+    assert target.select_by_order([bottom, top], 'big', ZONE) is top
+
+    right = FakeDetection('sky', [0.430, -0.18, 0.1], [0.2] * 3)
+    left = FakeDetection('sky', [0.429, 0.18, 0.1], [0.2] * 3)
+    assert target.select_by_order([right, left], 'sky', ZONE) is left
+
+
+def test_select_by_order_prefers_near_group_before_height():
+    near_low = FakeDetection('big', [0.60, 0.0, 0.2], [0.35] * 3)
+    far_left_top = FakeDetection('big', [0.70, 0.5, 0.9], [0.35] * 3)
+    assert target.select_by_order([far_left_top, near_low], 'big', ZONE) is near_low

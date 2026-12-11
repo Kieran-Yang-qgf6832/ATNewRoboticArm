@@ -1,0 +1,6 @@
+# 诊断叠加参数：只检查 box_move 的最终目标，跳过中间预检采样。
+# 用途：宽限位模型 + scene_vision_stereo_wide.xml 下观察 box_move 走向侧抓目标
+# 时的接触碰撞；正常仿真/实机不要用。
+arm_controller:
+  ros__parameters:
+    pos_move_precheck_samples: 0

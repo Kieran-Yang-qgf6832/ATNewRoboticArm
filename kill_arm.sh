@@ -2,11 +2,14 @@
 # kill_arm.sh — 终止本工作区的机械臂相关进程，释放仿真 / 任务 / 视觉链路的占用。
 #
 # 终止范围（仅当前用户）：
-#   1. 可执行文件或命令行位于本工作区 install/ 下的节点（仿真控制器、任务层、
-#      视觉检测、基座补偿、手眼标定等）；
+#   1. 本工作区内的进程：可执行文件位于工作区（install/、build/、.venv/ 等），
+#      或 python / uv 启动的脚本位于工作区（含源码树里直接启动的视觉 UI）；
 #   2. 通用节点：rviz2、robot_state_publisher、static_transform_publisher、
-#      joint_state_publisher_gui、realsense2_camera_node、controller_manager spawner；
+#      joint_state_publisher_gui、realsense2_camera_node、realsense-viewer、
+#      rqt_calibrator / rqt_image_view、controller_manager spawner；
 #   3. rosbag 录制/回放，以及本工作区包的 ros2 launch / ros2 run 父进程。
+# 编辑器语言服务（pylsp / pyright / pylance 等）按工作区目录误匹配时会被跳过；
+# 脚本自身及其父进程链（启动它的终端 / 工具）不在终止范围内。
 #
 # 流程：SIGINT → 等 3 秒 → 残留进程 SIGKILL → 复查。
 # 实机保护：检测到本工作区实机驱动（ros2_control_node 加载 ros2_controller_real*.yaml）
@@ -18,7 +21,8 @@
 set -uo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-INSTALL_DIR="$SCRIPT_DIR/install"
+PROJECT_ROOT="$SCRIPT_DIR"
+INSTALL_DIR="$PROJECT_ROOT/install"
 CURRENT_UID=$(id -u)
 GRACE_SECONDS=3
 KILL_WAIT_SECONDS=2
@@ -58,15 +62,73 @@ done
 proc_uid() { stat -c %u "/proc/$1" 2>/dev/null || true; }
 proc_exe() { readlink -f "/proc/$1/exe" 2>/dev/null || true; }
 proc_cmd() { tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null || true; }
+proc_cwd() { readlink -f "/proc/$1/cwd" 2>/dev/null || true; }
+proc_arg1() {
+    local -a argv=()
+    mapfile -d '' -t argv <"/proc/$1/cmdline" 2>/dev/null || return 1
+    printf '%s' "${argv[1]:-}"
+}
+proc_ppid() {
+    local stat rest
+    stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    [[ "$stat" == *") "* ]] || return 1
+    rest=${stat##*) }
+    # shellcheck disable=SC2086
+    set -- $rest
+    printf '%s' "${2:-}"
+}
 
-is_workspace_proc() {
-    local exe=$1 cmd=$2
-    if [[ -n "$exe" && "$exe" == "$INSTALL_DIR"/* ]]; then
+# 跳过脚本自身和整条父进程链（启动它的终端、ROS launch 或工具），避免误杀。
+declare -A SKIP_PIDS=()
+_skip_pid=$$
+while [[ -n "$_skip_pid" && "$_skip_pid" != "1" ]]; do
+    SKIP_PIDS[$_skip_pid]=1
+    _skip_pid=$(proc_ppid "$_skip_pid") || break
+done
+is_under_project() {
+    local path=$1
+    [[ -n "$path" && ("$path" == "$PROJECT_ROOT" || "$path" == "$PROJECT_ROOT"/*) ]]
+}
+
+is_python_like() {
+    case "${1##*/}" in
+        python | python[0-9]* | pypy | pypy[0-9]* | uv) return 0 ;;
+    esac
+    return 1
+}
+
+# 编辑器语言服务常以 python 解释器工作区为 cwd 运行，不属于本项目的链路。
+is_ide_tooling() {
+    case "$1" in
+        *pylsp* | *jedi-language-server* | *jedi_language_server* | \
+            *pyright-langserver* | *pylance* | *"ruff server"* | \
+            *ipykernel_launcher* | *jupyter*)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+is_project_proc() {
+    local exe=$1 cmd=$2 cwd=$3 arg1=$4
+    # 可执行文件本身在工作区内（install/、build/、.venv/ 等）。
+    if is_under_project "$exe"; then
         return 0
     fi
-    if [[ "$cmd" == *"$INSTALL_DIR/"* ]]; then
-        return 0
+    if is_python_like "$exe" && ! is_ide_tooling "$cmd"; then
+        # 绝对路径落在工作区：python /abs/path/install/... 或源码脚本。
+        [[ "$cmd" == *"$PROJECT_ROOT/"* ]] && return 0
+        # 相对路径（如 uv run ... python scripts/sim_vision_ui.py）：cwd 在工作区。
+        is_under_project "$cwd" && return 0
     fi
+    # bash 包装脚本（view/usb_view/start.sh 等）不在可执行文件路径里体现工作区；
+    # 只认 `bash /abs/path/xxx.sh` 的直接运行，避免命中 cmdline 里顺带出现
+    # 工作区路径的其它 shell（编辑器任务、构建工具等）。
+    case "${exe##*/}" in
+        bash | sh | dash | zsh)
+            [[ "$arg1" == "$PROJECT_ROOT"/* && "$arg1" == *.sh ]] && return 0
+            ;;
+    esac
     return 1
 }
 
@@ -74,11 +136,14 @@ is_generic_proc() {
     local exe=$1 cmd=$2
     case "${exe##*/}" in
         rviz2 | robot_state_publisher | static_transform_publisher | \
-            joint_state_publisher_gui | realsense2_camera_node)
+            joint_state_publisher_gui | realsense2_camera_node | realsense-viewer)
             return 0
             ;;
     esac
     if [[ "$cmd" == *"/lib/controller_manager/spawner"* ]]; then
+        return 0
+    fi
+    if [[ "$cmd" == *"/rqt_calibrator"* || "$cmd" == *"/rqt_image_view"* ]]; then
         return 0
     fi
     if [[ "$cmd" == *"ros2 bag record"* || "$cmd" == *"ros2 bag play"* ]]; then
@@ -104,15 +169,22 @@ is_real_driver() {
 }
 
 collect_matches() {
-    local proc pid exe cmd
+    local proc pid exe cmd cwd arg1
     for proc in /proc/[0-9]*; do
         pid=${proc#/proc/}
         [[ "$pid" == "$$" || "$pid" == "$BASHPID" ]] && continue
+        [[ -n "${SKIP_PIDS[$pid]:-}" ]] && continue
         [[ "$(proc_uid "$pid")" == "$CURRENT_UID" ]] || continue
         exe=$(proc_exe "$pid")
         cmd=$(proc_cmd "$pid")
         [[ -z "$exe" && -z "$cmd" ]] && continue
-        if is_workspace_proc "$exe" "$cmd" || is_generic_proc "$exe" "$cmd" || is_real_driver "$exe" "$cmd"; then
+        cwd=$(proc_cwd "$pid")
+        arg1=""
+        case "${exe##*/}" in
+            bash | sh | dash | zsh) arg1=$(proc_arg1 "$pid") ;;
+        esac
+        if is_project_proc "$exe" "$cmd" "$cwd" "$arg1" || \
+            is_generic_proc "$exe" "$cmd" || is_real_driver "$exe" "$cmd"; then
             printf '%s\t%s\t%s\n' "$pid" "${exe##*/}" "$cmd"
         fi
     done
@@ -123,6 +195,7 @@ find_real_drivers() {
     for proc in /proc/[0-9]*; do
         pid=${proc#/proc/}
         [[ "$pid" == "$$" || "$pid" == "$BASHPID" ]] && continue
+        [[ -n "${SKIP_PIDS[$pid]:-}" ]] && continue
         [[ "$(proc_uid "$pid")" == "$CURRENT_UID" ]] || continue
         exe=$(proc_exe "$pid")
         cmd=$(proc_cmd "$pid")

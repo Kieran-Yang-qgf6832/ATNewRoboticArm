@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_single_face_scene">
   <!--
+    场景身份：4dof 单面红箱视觉场景（箱 yaw -21.8°，只看到一个面）
+    用途：以 square_size_mm=350 反推箱心再发顶面；双面链路仍用 scene_vision.xml
+    状态：在用（按 scene_path 切换）；视觉链路文档中的单面验收场景
+  -->
+  <!--
     4 轴视觉单面场景：scene_vision.xml 的「只看到一个面」版本。
 
     与 scene_vision.xml 的差别只有箱体绕 z 的转角：

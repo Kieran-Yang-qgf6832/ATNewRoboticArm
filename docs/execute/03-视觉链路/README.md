@@ -52,6 +52,9 @@ ros2 topic echo /target_face
 ros2 run tf2_ros tf2_echo camera_color_optical_frame target_face
 ```
 
+`usb_stereo` 例外：同时发布 `/target_face_big` 与 `/target_face_sky` 两路
+（同名 TF），不再发 `/target_face`。
+
 ## 仿真
 
 相机 TF 从 MJCF 解析（含 `<include>`），父帧取相机所在 body：worldbody 为
@@ -102,7 +105,7 @@ ros2 launch view view_sim.launch.py detector:=usb_stereo \
 | --- | --- | --- | --- |
 | `red_quad` | `red_quad_detector` | 默认；HSV 色块 + PnP，35cm 红箱 / 20cm 双拼天块 | 水平侧视场景用它 |
 | `r1_block` | `r1_block_detector` | RGB-D 分面，眼在手上、顶面可见的箱子 | 看不到顶面会 `no-target`；单帧约 1~2s |
-| `usb_stereo` | `usb_stereo_detector` | 双目 SGBM + 分层聚类，六轴交接区；天空块顶面 / 大块可见面 | 默认 2Hz 低 CPU；实机需外部双目话题与标定 |
+| `usb_stereo` | `usb_stereo_detector` | 双目 SGBM + 分层聚类，六轴交接区；同时发 `target_face_big`（大块可见面）与 `target_face_sky`（天空块顶面）两路 TF | 默认 2Hz 低 CPU；实机需外部双目话题与标定 |
 | `calib_board` | `calib_board_detector` | ChArUco 标定板，只由 `calib.launch.py` 启动 | 不作为 `/target_face` 生产者 |
 
 `r1_block` 预览叠加图在 `/r1/blocks/preview`；纯预览用

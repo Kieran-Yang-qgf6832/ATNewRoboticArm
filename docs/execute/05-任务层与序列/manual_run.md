@@ -85,6 +85,8 @@ ros2 run tasks task_runner --ros-args \
 ## 视觉序列的额外前置
 
 `box_move_demo` 等序列要读 `/target_face`，必须在任务层之前把相机 TF 与检测节点起好。
+用 `usb_stereo` 时目标在两路 `/target_face_big`、`/target_face_sky` 上；在 `box_move`
+步骤里显式写 `frame: target_face_big` 或 `frame: target_face_sky` 即可选择类别。
 
 ### 仿真 · 六轴
 
@@ -108,6 +110,13 @@ ros2 run tasks task_runner --ros-args \
 > 六轴 `box_move_demo` 当前受
 > [O18](../../bugs/2026-11-14/1730-模型更新后目标点未重测.md) 影响：目标点未按新模型重测，
 > 预检会拒绝，臂不会运动。等 O18 修复后再用这条链路。
+>
+> 交接区近/远侧场景的抓块探针 `handover_grasp_probe` 已改为视觉驱动：
+> 粗定位后由 `box_move` 读取 `target_face_big`，按臂型 `tool_axis` 自动对齐
+> 目标面 +Z；当前因机械臂 `link3`~`link5` 与目标块穿插而在 `box_move`
+> 预检处**预期失败**。运行方法与失败信号见
+> [handover_grasp_probe](sequences/handover_grasp_probe.md)，5D 验收结果见
+> [usb_stereo](../03-视觉链路/usb_stereo.md)。
 
 ### 仿真 · 四轴
 
@@ -218,6 +227,7 @@ ros2 run tasks task_runner --ros-args \
 | `unreachable_far` | 远超工作空间 | ✓ | ✓ | |
 | `pos_move_near` | ready 上方 +5 cm（六轴）/ +25 cm（四轴） | ✓ | ✓ | |
 | `box_move_low` | 低处视觉场景抓取 | ✓ | — | 受 O18 |
+| `handover_grasp_probe` | 交接区近侧视觉抓块探针（box_move） | ✓ | — | 目标块碰撞，box_move 预检拒绝；见 [handover_grasp_probe](sequences/handover_grasp_probe.md) |
 
 这些序列退出码 1 是正确行为，不要当成故障。
 

@@ -42,6 +42,7 @@ find_package(Qt5 REQUIRED COMPONENTS Widgets)
 # 任务定义在 config/tasks.yaml，新增任务不需要改本文件。
 add_library(tasks_core STATIC
   context/task_context.cpp
+  executor/box_orientation.cpp
   executor/step_types.cpp
   executor/task_executor.cpp
   executor/joint_console_ui.cpp
@@ -105,6 +106,9 @@ install(PROGRAMS tools/waypoint_check.py DESTINATION lib/${PROJECT_NAME} RENAME 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_box_orientation test/test_box_orientation.cpp)
+  target_link_libraries(test_box_orientation tasks_core)
 endif()
 
 ament_package()

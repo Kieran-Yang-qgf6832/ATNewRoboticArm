@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_skyblock_scene">
   <!--
+    场景身份：4dof 天块视觉场景（20cm 红蓝双拼 sky_block）
+    用途：天块检测与抓取；body 名保留 red_box 供插件与工具查找
+    状态：在用；target_kind:=sky_block 序列使用
+  -->
+  <!--
     4 轴红蓝双拼天块视觉场景：scene_vision.xml 的天块版本。
 
     与 scene_vision.xml 的差别只有目标尺寸/配色：

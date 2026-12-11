@@ -21,6 +21,7 @@ from usb_view.scene.layout import (
     make_entries,
     pile_grid_centers,
     place_blocks,
+    place_blocks_near_far,
     sample_position,
     sky_grid_position,
     z_quat,

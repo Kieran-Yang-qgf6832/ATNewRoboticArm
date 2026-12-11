@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_real_compat">
   <!--
+    场景身份：6dof 实机兼容 MJCF 本体（joint6 电机 gear=0）
+    用途：六轴硬件只有 5 个电机，joint6 机械锁死；配合 real-compat 场景使用
+    状态：在用；由 scene_real_compat.xml 与 scene_vision_raised_real_compat.xml include
+  -->
+  <!--
     实机兼容变体：与 robotic_arm.xml 只差 motor6 的 gear。
 
     real-compat 仿真把 joint6 当作实机那样「无电机、机械锁死」。只加 equality 约束时，

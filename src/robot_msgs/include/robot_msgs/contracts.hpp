@@ -13,6 +13,8 @@ inline constexpr const char* kArmServoTopicAbsolute     = "/arm_servo";
 inline constexpr const char* kBaseMotionStateTopic      = "base_motion_state";
 inline constexpr const char* kBaseMotionStateTopicAbsolute = "/base_motion_state";
 inline constexpr const char* kTargetFaceTopic           = "target_face";
+inline constexpr const char* kTargetFaceBigTopic        = "target_face_big";
+inline constexpr const char* kTargetFaceSkyTopic        = "target_face_sky";
 inline constexpr const char* kJointStatesTopic          = "/joint_states";
 
 inline constexpr const char* kControllerStateTopicLocal    = "~/state";

@@ -67,6 +67,10 @@ def _resolve_arm_profile(context):
     """把 arm_type 展开为完整控制器参数文件与 URDF 路径。"""
     arm_type = context.perform_substitution(LaunchConfiguration("arm_type"))
     profile, urdf_path, mujoco_model, _ = resolve_arm_profile(arm_type, mode="sim")
+    urdf_override = context.perform_substitution(LaunchConfiguration("urdf_path")).strip()
+    if urdf_override:
+        urdf_path = urdf_override
+        profile['urdf_path'] = urdf_override
     params_path = write_arm_parameters_file(profile, mode="sim")
     resolved_mujoco = context.perform_substitution(LaunchConfiguration("mujoco_model")) or mujoco_model
     return [
@@ -128,6 +132,15 @@ def generate_launch_description():
         description=(
             "MuJoCo 加载的 MJCF 场景。默认 scene.xml（辨识/测量共用）；"
             "视觉验证时传 arm_model/model/scene_vision.xml（含相机与红色目标箱）"
+        ),
+    )
+
+    urdf_path_arg = DeclareLaunchArgument(
+        "urdf_path",
+        default_value="",
+        description=(
+            "仿真专用 URDF 覆盖；空 = 用臂型 profile。侧抓仿真用 "
+            "arm_model/model/robotic_arm_sim_wide.urdf（joint4/5 放宽）"
         ),
     )
 
@@ -317,6 +330,7 @@ def generate_launch_description():
         [
             arm_type_arg(),
             mujoco_model_arg,
+            urdf_path_arg,
             OpaqueFunction(function=_resolve_arm_profile),
             headless_arg,
             floating_base_arg,

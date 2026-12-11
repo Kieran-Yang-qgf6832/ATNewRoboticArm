@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_eye_in_hand_skyblock_scene">
   <!--
+    场景身份：4dof 眼在手上天块视觉场景（相机挂 link4）
+    用途：r1_block RGB-D 分面识别与天块抓取；观察位姿 eih_see_box
+    状态：在用；box_move_eih_sky 序列使用
+  -->
+  <!--
     4 轴眼在手上（eye-in-hand）天块视觉场景。
 
     与 scene_vision_skyblock.xml 的差别：

@@ -235,12 +235,9 @@ def _launch_setup(context):
             'left_optical_frame': LaunchConfiguration('left_optical_frame'),
             'right_optical_frame': LaunchConfiguration('right_optical_frame'),
             'world_frame': LaunchConfiguration('world_frame'),
-            'child_frame_id': LaunchConfiguration('child_frame_id'),
-            'target_topic': LaunchConfiguration('target_topic'),
             'publish_target': ParameterValue(
                 LaunchConfiguration('publish_target'), value_type=bool),
             'calibration_file': LaunchConfiguration('usb_calibration_file'),
-            'target_kind': 'sky' if target_kind == 'sky_block' else 'big',
         }],
     )
 

@@ -12,6 +12,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from usb_view.geometry import quat_wxyz_to_matrix
+from usb_view.ordering import (  # noqa: F401  重新导出，保持既有调用路径
+    order_by_priority,
+    select_by_order,
+)
 
 WORLD_UP = np.array([0.0, 0.0, 1.0])
 
@@ -40,17 +44,6 @@ def _basis(normal: np.ndarray) -> np.ndarray:
     x /= np.linalg.norm(x)
     y = np.cross(z, x)
     return np.column_stack([x, y, z])
-
-
-def select_detection(detections, target_kind: str):
-    """按类别优先级选一个目标，同类里取可见像素最多的。"""
-    if not detections:
-        return None
-    kind = str(target_kind).strip().lower()
-    if kind not in ('big', 'sky'):
-        raise ValueError('target_kind 只支持 big / sky（收到 %r）' % target_kind)
-    pool = [item for item in detections if item.category == kind] or list(detections)
-    return max(pool, key=lambda item: int(np.asarray(item.mask).sum()))
 
 
 def top_face(det, position_source: int) -> FacePose:

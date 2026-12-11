@@ -9,7 +9,8 @@
 #   cart_move       笛卡尔轨迹；offset 为相对当前末端位姿的位移（3 维），严格保持姿态
 #   pos_move        把末端移动到基座系绝对位置（to / position）；可选 orientation
 #                   约束 link6 的 z 轴方向，缺省则姿态完全不参与收敛
-#   box_move        读取视觉目标面 TF，移动到箱体位姿；工具 z 对齐面 z。
+#   box_move        读取视觉目标面 TF，移动到箱体位姿；工具的 tool_axis 对齐面 +Z
+#                   （指向箱内，任意六种轴），只约束轴方向、滚转自由。
 #                   追不上时停在最近可达位姿，位置误差 ≤ tolerance（默认 5 cm）
 #                   仍算成功；超过 5 cm 或工具轴误差 > 5° 直接失败、原地保持
 #   admittance_move 导纳控制下的期望轨迹；同样用 offset
@@ -35,7 +36,7 @@ tool:
 # 命名目标点：修改一处，所有引用它的序列一起生效。
 points:
   home:      [0.0, 0.0,  0.0, 0.0, 0.0, 0.0]
-  ready:     [0.0, 0.3, -0.3, 0.0, 0.3, 0.0]
+  ready:     [0.0, 1.2,  2.0, -1.0, 0.0, 0.0]
   above_box: [0.2, 0.1,  0.4, 0.0, 0.5, 0.0]
   # 抬高视觉场景（scene_vision_raised.xml，箱体/相机 z=0.6）的粗定位点。
   # 由该场景 target_face 的 5D IK 解与 ready 做 90% 关节插值得到：
@@ -60,6 +61,10 @@ points:
   # joint5 压到 URDF 上限（±0.4 rad）的探针位形，与 axis_limit_pos 配合，
   # 用来验证「收敛 1° / 通过 5°」的放宽分支（见 pos_axis_relaxed）。
   axis_limit_ready: [0.0, 0.3, -0.3, 0.0, 0.4, 0.0]
+  # 交接区近侧 big_1 附近的粗定位点（scene_vision_stereo.xml，zone=0.75）。
+  # 只负责把臂送到块上方；最后一段由 box_move 读取 target_face_big 修正。
+  # 当前近侧 5D 仍受目标块碰撞阻塞，不保证最终位姿可达。
+  handover_pregrasp: [0.245963, 0.018242, 1.577819, 1.616826, -0.017112, -0.057143]
 
 # 基座系绝对目标点（pos_move 专用，单位：米）。只存 [x, y, z]，与上面 points 的
 # 6 维关节角不是一回事。下面两个值由 fk_dump 在 ready 位形实测：
@@ -88,9 +93,11 @@ position_move:
   axis_tolerance_deg: 5.0
 
 # box_move 的全局默认。
-# frame：视觉目标帧名，必须与 /target_face 消息的 child_frame_id 一致；
-# tool_offset：link6 +z 到工具尖端的距离（米）。5D 目标位置 = 面心 - tool_offset * 面 z，
-#   即工具尖端落在面心。
+# frame：视觉目标帧名，必须与对应目标消息的 child_frame_id 一致；
+#   默认 target_face 供 red_quad/r1_block 的单目标链路使用；usb_stereo 的步骤
+#   显式写 frame: target_face_big 或 target_face_sky 即可切到两路新目标。
+# tool_offset：link6 原点到工具尖端、沿臂型 tool_axis 的距离（米）。
+#   5D 目标位置 = 面心 - tool_offset * 面 +Z，即工具尖端落在面心。
 # target_timeout：等待 valid 目标的最长时间（秒）。
 # max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）；防止视觉节点卡住时用旧目标。
 #
@@ -563,4 +570,28 @@ sequences:
           - [-0.197146, -0.025052, 1.217195, -0.026496, 0.180744, 0.981965, -0.048722]
           - [-0.196327, -0.024328, 1.215932, -0.022405, 0.182812, 0.981700, -0.048410]
           - [-0.194338, -0.022882, 1.215080, -0.017135, 0.183919, 0.981744, -0.045378]
+      - {type: idel}
+  # 交接区抓块探针：视觉驱动。先 joint_move 到块上方附近的粗定位点，
+  # 再由 box_move 读取 target_face_big 做最后一段位置 + 工具轴修正；
+  # 工具轴由臂型 profile 的 tool_axis 自动对齐目标面 +Z（6dof 为 plus_z）。
+  # 当前近侧 5D 仍受目标块碰撞阻塞，预期在 box_move 预检处拒绝并以退出码 1 结束。
+  handover_grasp_probe:
+    steps:
+      - {type: reset}
+      - {type: joint_move, to: ready, duration: 5.0}
+      - {type: wait, duration: 1.0}
+      - {type: box_move, frame: target_face_big, duration: 4.0}
+      - {type: idel}
+
+  # 接触碰撞演示：宽限位模型 + 接触开启，由 box_move 从 ready 走向侧抓目标。
+  # 启动需要 robotic_arm_sim_wide.urdf + scene_vision_stereo_wide.xml +
+  # controller_overlay:=src/launch_pack/config/ros2_controller_allow_collision.yaml
+  # （该 overlay 跳过中间预检采样，只检查最终目标）。
+  # 实测：手臂在接触处被目标块挡住，位置残差 0.152 m，joint1 跟踪偏差 0.416 rad。
+  # 实机限位下该侧抓目标不可达；本序列只用于仿真观察接触碰撞。
+  handover_collision_pose:
+    steps:
+      - {type: reset}
+      - {type: joint_move, to: ready, duration: 5.0}
+      - {type: box_move, frame: target_face_big, duration: 4.0}
       - {type: idel}

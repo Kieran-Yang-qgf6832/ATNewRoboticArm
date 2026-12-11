@@ -1,4 +1,9 @@
 <mujoco model="robotic_arm_scene">
+  <!--
+    场景身份：4dof 默认仿真场景（无箱子）
+    用途：常规仿真与参数辨识；timestep=0.002 与 update_rate=500 对齐
+    状态：在用；4dof.yaml 的 mujoco_model 默认值
+  -->
   <!-- 场景入口：物理步长、地面、取景、光照。机械臂本体在 robotic_arm.xml。
        timestep=0.002 -> 500 Hz，与臂型总配置 control.sim 的
        controller_manager.update_rate=500 构成 1:1 整数分频：每个控制周期正好推进

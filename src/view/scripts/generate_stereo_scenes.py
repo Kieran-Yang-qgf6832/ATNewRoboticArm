@@ -5,8 +5,8 @@
     python3 src/view/scripts/generate_stereo_scenes.py \
         --out-dir src/arm_model/model \
         --zone 0.75 0 \
-        --camera-pos 0.0 -0.45 0.55 \
-        --camera-lift 0.20
+        --camera-pos -0.06 0.30 0.15 \
+        --camera-lift 0.41
 
 每个场景写 `scene_vision_stereo_<case>.xml` 与
 `stereo_truth/scene_vision_stereo_<case>.json`。baseline 场景名保持
@@ -31,62 +31,66 @@ sys.path.insert(0, str(ROOT / 'src' / 'view' / 'usb_view'))
 
 from usb_view import geometry  # noqa: E402
 from usb_view.constants import BIG_HALF, SKY_HALF, SKY_HALF_Z  # noqa: E402
-from usb_view.scene.layout import place_blocks, z_quat  # noqa: E402
+from usb_view.scene.layout import place_blocks_near_far, z_quat  # noqa: E402
 
 BASELINE_NAME = 'scene_vision_stereo.xml'
 
 # name, big_count, sky_count, seed, kind, params
+# 近/远两侧分组布局：4+2 每侧一柱两层；其余按每柱最多 3 层自动分柱。
+# offset10/yaw15/yaw_offset 现在表示“天空块相对同侧大块柱”的偏移，不再平移整场。
 CASES = [
-    ('baseline', 4, 2, 42, 'legacy', {}),
-    ('offset10', 4, 2, 42, 'legacy', {'dx': 0.10}),
-    ('yaw15', 4, 2, 42, 'legacy', {'yaw': 15.0}),
-    ('yaw_offset', 4, 2, 42, 'legacy', {'dx': 0.05, 'yaw': 10.0}),
-    ('stack_offset', 4, 2, 42, 'legacy', {'stack_offset': 0.10, 'stack_yaw_deg': 10.0}),
-    ('few', 2, 1, 0, 'grid', {}),
-    ('mid', 6, 3, 6, 'grid', {}),
-    ('many', 10, 5, 0, 'grid', {}),
-    ('sky_edge', 4, 3, 3, 'grid', {'sky_edge': True}),
-    ('three_layers', 6, 2, 5, 'grid', {'max_big_layers': 3, 'one_column': True}),
+    ('baseline', 4, 2, 42, 'near_far', {}),
+    ('offset10', 4, 2, 42, 'near_far', {'sky_offset_y': 0.10}),
+    ('yaw15', 4, 2, 42, 'near_far', {'sky_yaw_deg': 15.0}),
+    ('yaw_offset', 4, 2, 42, 'near_far', {'sky_offset_x': 0.05, 'sky_offset_y': 0.05, 'sky_yaw_deg': 10.0}),
+    ('stack_offset', 4, 2, 42, 'near_far', {'stack_offset': 0.10, 'stack_yaw_deg': 10.0}),
+    ('few', 2, 1, 0, 'near_far', {}),
+    ('mid', 6, 3, 6, 'near_far', {}),
+    ('many', 10, 5, 0, 'near_far', {}),
+    ('sky_edge', 4, 3, 3, 'near_far', {'sky_edge': True}),
+    ('three_layers', 6, 2, 5, 'near_far', {'max_big_layers': 3}),
 ]
+
+# 各 case 的场景身份，写进生成 MJCF 的头部注释
+SCENARIO_LABELS = {
+    'baseline': '交接区基准，4 大块 + 2 天空块（seed 42）',
+    'offset10': '天空块相对同侧大块柱沿 y 偏移 0.10 m',
+    'yaw15': '天空块 yaw 15°',
+    'yaw_offset': '天空块 x/y 各偏移 0.05 m 且 yaw 10°',
+    'stack_offset': '堆叠柱偏移 0.10 m 且 yaw 10°',
+    'few': '少量块，2 大块 + 1 天空块（seed 0）',
+    'mid': '中量块，6 大块 + 3 天空块（seed 6）',
+    'many': '大量块，10 大块 + 5 天空块（seed 0）',
+    'sky_edge': '天空块靠边布局，4 大块 + 3 天空块（seed 3）',
+    'three_layers': '大块最多三层，6 大块 + 2 天空块（seed 5）',
+}
 
 
 def _layout(case):
     name, big, sky, seed, kind, params = case
+    del kind
     rng = np.random.default_rng(seed)
-    if kind == 'legacy':
-        entries = place_blocks(
-            rng, big_count=big, sky_count=sky,
-            stack_offset=float(params.get('stack_offset', 0.0)),
-            stack_yaw_jitter=math.radians(float(params.get('stack_yaw_deg', 0.0))))
-    else:
-        max_layers = int(params.get('max_big_layers', 3))
-        entries = place_blocks(rng, big_count=big, sky_count=sky,
-                               max_big_layers=max_layers)
-        if params.get('one_column'):
-            rewritten = []
-            for item in entries:
-                if item[0]['kind'] == 'big':
-                    layer = int(round((item[3] - BIG_HALF) / (2.0 * BIG_HALF)))
-                    rewritten.append((item[0], 0.0, 0.0,
-                                      BIG_HALF + 2.0 * BIG_HALF * layer,
-                                      item[4], item[5]))
-                else:
-                    rewritten.append(item)
-            entries = rewritten
+    entries = place_blocks_near_far(
+        rng, big_count=big, sky_count=sky,
+        max_big_layers=int(params.get('max_big_layers', 3)),
+        stack_offset=float(params.get('stack_offset', 0.0)),
+        stack_yaw_jitter=math.radians(float(params.get('stack_yaw_deg', 0.0))),
+        sky_offset_x=float(params.get('sky_offset_x', 0.0)),
+        sky_offset_y=float(params.get('sky_offset_y', 0.0)),
+        sky_yaw_deg=float(params.get('sky_yaw_deg', 0.0)),
+        sky_side=str(params.get('sky_side', 'alternate')),
+        sky_edge=bool(params.get('sky_edge', False)),
+    )
     blocks = []
     for entry, x, y, z, ang, red_top in entries:
-        # 相机固定在 base 附近（-x 侧）朝 +x 看，天块必须比大块更靠近相机，
-        # 否则会被大块遮住；把原交接区局部 x 镜像并保持右手朝向。
+        # 相机在 base 侧后上方（-x/-y 侧）朝 +x 看交接区，近侧天空块必须比
+        # 大块更靠近相机，否则会被大块遮住；把布局局部 x 镜像并保持右手朝向。
         x, ang = -x, -ang
-        angle = ang + math.radians(float(params.get('yaw', 0.0)))
-        x += float(params.get('dx', 0.0))
-        if params.get('sky_edge') and entry['kind'] == 'sky':
-            y = math.copysign(0.30, y if y else 1.0)
         blocks.append({
             'name': '%s_%d' % (entry['kind'], entry['idx']),
             'category': entry['kind'],
             'position': [float(x), float(y), float(z)],
-            'yaw_deg': float(math.degrees(angle)),
+            'yaw_deg': float(math.degrees(ang)),
             'red_top': bool(red_top) if red_top is not None else None,
             'size': ([2.0 * BIG_HALF] * 3 if entry['kind'] == 'big'
                      else [2.0 * SKY_HALF, 2.0 * SKY_HALF, 2.0 * SKY_HALF_Z]),
@@ -109,6 +113,32 @@ def _camera_config(position, target, baseline, fovy, width, height):
         'xyaxes': np.concatenate([x_axis, y_axis]).tolist(),
         'left_position': (pos - baseline / 2.0 * x_axis).tolist(),
         'right_position': (pos + baseline / 2.0 * x_axis).tolist(),
+    }
+
+
+def _stereo_calibration(camera):
+    """由场景相机参数生成 OpenCV 风格的双目标定 JSON（理想无畸变、平行光轴）。"""
+    width = int(camera['image_width'])
+    height = int(camera['image_height'])
+    fovy = float(camera['fovy_deg'])
+    baseline = float(camera['baseline'])
+    focal = (height / 2.0) / math.tan(math.radians(fovy) / 2.0)
+    cx, cy = width / 2.0, height / 2.0
+    k = [[focal, 0.0, cx], [0.0, focal, cy], [0.0, 0.0, 1.0]]
+    identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    zeros = [0.0, 0.0, 0.0, 0.0, 0.0]
+    return {
+        'image_size': [width, height],
+        'left': {'K': k, 'D': zeros},
+        'right': {'K': k, 'D': zeros},
+        'stereo': {
+            'R': identity,
+            'T': [-baseline, 0.0, 0.0],
+            'R1': identity,
+            'R2': identity,
+            'P1': [k[0] + [0.0], k[1] + [0.0], k[2] + [0.0]],
+            'P2': [k[0] + [-focal * baseline], k[1] + [0.0], k[2] + [0.0]],
+        },
     }
 
 
@@ -152,7 +182,11 @@ def build_scene(name, blocks, zone, camera, title=None):
     block_xml = '\n\n'.join(_block_xml(block, zone) for block in blocks)
     zone_str = ' '.join('%.6f' % value for value in zone) + ' -0.001'
     return """<mujoco model="%s">
-  <!-- 由 view/scripts/generate_stereo_scenes.py 生成；机械臂 base_link 保持在原点。 -->
+  <!--
+    场景身份：6dof 双目场景矩阵，%s；机械臂 base_link 保持在原点
+    用途：usb_stereo 双目识别与 5D IK 离线验收（check_stereo_scenes.py）
+    状态：在用；由 view/scripts/generate_stereo_scenes.py 生成，改注释请同步脚本模板
+  -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>
 
@@ -185,7 +219,8 @@ def build_scene(name, blocks, zone, camera, title=None):
 %s
   </worldbody>
 </mujoco>
-""" % (title or name, zone[0], zone_str, _camera_xml(camera), block_xml)
+""" % (title or name, SCENARIO_LABELS.get(name, '未登记 case'),
+       zone[0], zone_str, _camera_xml(camera), block_xml)
 
 
 def main(argv=None):
@@ -193,14 +228,19 @@ def main(argv=None):
     parser.add_argument('--out-dir', default=str(ROOT / 'src' / 'arm_model' / 'model'))
     parser.add_argument('--zone', nargs=2, type=float, default=[0.75, 0.0],
                         help='交接区中心 x y（机械臂 base 在原点）')
-    parser.add_argument('--camera-pos', nargs=3, type=float, default=[0.0, 0.0, 0.20])
-    parser.add_argument('--camera-lift', type=float, default=0.20,
+    parser.add_argument('--camera-pos', nargs=3, type=float, default=[-0.06, 0.30, 0.15])
+    parser.add_argument('--camera-lift', type=float, default=0.41,
                         help='相机注视点相对交接区中心的 z 抬升')
     parser.add_argument('--baseline', type=float, default=0.06)
     parser.add_argument('--fovy', type=float, default=90.0)
     parser.add_argument('--width', type=int, default=800)
     parser.add_argument('--height', type=int, default=462)
     parser.add_argument('--cases', default='', help='逗号分隔只生成指定 case')
+    parser.add_argument(
+        '--calibration-out',
+        default=str(ROOT / 'src' / 'view' / 'config' / 'usb_stereo'
+                    / 'stereo_calibration_sim.json'),
+        help='仿真双目标定 JSON 输出路径（空字符串表示不写）')
     args = parser.parse_args(argv)
 
     out_dir = Path(args.out_dir)
@@ -215,6 +255,13 @@ def main(argv=None):
     camera = _camera_config(args.camera_pos,
                             [args.zone[0], args.zone[1], args.camera_lift],
                             args.baseline, args.fovy, args.width, args.height)
+    if args.calibration_out:
+        calibration_path = Path(args.calibration_out)
+        calibration_path.parent.mkdir(parents=True, exist_ok=True)
+        calibration_path.write_text(
+            json.dumps(_stereo_calibration(camera), ensure_ascii=False, indent=2),
+            encoding='utf-8')
+        print('calibration: %s' % calibration_path)
     wanted = set(args.cases.split(',')) if args.cases else None
     for case in CASES:
         if wanted and case[0] not in wanted:

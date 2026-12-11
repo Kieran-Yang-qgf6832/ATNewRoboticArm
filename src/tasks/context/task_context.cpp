@@ -164,6 +164,12 @@ TaskContext::TaskContext(const rclcpp::Node::SharedPtr& node, Options options)
     target_face_sub_ = node_->create_subscription<robot_msgs::msg::TargetFace>(
         options_.target_face_topic, rclcpp::QoS(10),
         [this](const robot_msgs::msg::TargetFace::SharedPtr msg) { on_target_face(msg); });
+    big_target_face_sub_ = node_->create_subscription<robot_msgs::msg::TargetFace>(
+        options_.big_target_face_topic, rclcpp::QoS(10),
+        [this](const robot_msgs::msg::TargetFace::SharedPtr msg) { on_target_face(msg); });
+    sky_target_face_sub_ = node_->create_subscription<robot_msgs::msg::TargetFace>(
+        options_.sky_target_face_topic, rclcpp::QoS(10),
+        [this](const robot_msgs::msg::TargetFace::SharedPtr msg) { on_target_face(msg); });
 
     cart_traj_pub_  = node_->create_publisher<robot_msgs::msg::CartTrajCmd>(options_.cart_traj_topic, 10);
     joint_traj_pub_ = node_->create_publisher<robot_msgs::msg::JointTrajCmd>(options_.joint_traj_topic, 10);
@@ -399,11 +405,15 @@ bool TaskContext::lookup_frame_pose_in(const std::string& parent, const std::str
     }
 }
 
-bool TaskContext::latest_target_face(robot_msgs::msg::TargetFace* msg) const {
-    if (msg == nullptr || !have_target_face_) {
+bool TaskContext::latest_target_face(const std::string& frame, robot_msgs::msg::TargetFace* msg) const {
+    if (msg == nullptr || frame.empty()) {
         return false;
     }
-    *msg = latest_target_face_;
+    const auto it = latest_target_faces_.find(frame);
+    if (it == latest_target_faces_.end()) {
+        return false;
+    }
+    *msg = it->second;
     return true;
 }
 
@@ -536,11 +546,10 @@ void TaskContext::on_joint_state(const sensor_msgs::msg::JointState::SharedPtr m
 }
 
 void TaskContext::on_target_face(const robot_msgs::msg::TargetFace::SharedPtr msg) {
-    if (msg == nullptr) {
+    if (msg == nullptr || msg->child_frame_id.empty()) {
         return;
     }
-    latest_target_face_ = *msg;
-    have_target_face_   = true;
+    latest_target_faces_[msg->child_frame_id] = *msg;
 }
 
 void TaskContext::on_waypoint_duration(const std_msgs::msg::Float64::SharedPtr msg) {

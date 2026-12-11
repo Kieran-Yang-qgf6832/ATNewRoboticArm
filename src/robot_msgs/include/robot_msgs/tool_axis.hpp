@@ -64,11 +64,6 @@ inline std::array<double, 3> unit(ToolAxis axis) {
     return {{0.0, 0.0, 1.0}};
 }
 
-/// box_move 只验证了 plus_z 透传面姿态与 minus_x 的避奇异对齐。
-inline bool supports_box_move(ToolAxis axis) {
-    return axis == ToolAxis::PlusZ || axis == ToolAxis::MinusX;
-}
-
 }  // namespace robot_msgs::tool_axis
 
 #endif  // ROBOT_MSGS__TOOL_AXIS_HPP_

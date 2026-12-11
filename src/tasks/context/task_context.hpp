@@ -20,6 +20,7 @@
 #pragma once
 
 #include <chrono>
+#include <map>
 #include <memory>
 #include <cstdint>
 #include <string>
@@ -61,7 +62,9 @@ public:
         std::string base_frame{robot_msgs::contracts::kBaseFrame};                 ///< 末端位姿参考系
         std::string world_frame{"world"};                 ///< world 参考系（位姿补偿开启时的验收参考）
         std::string ee_frame{"link6"};                  ///< 末端执行器坐标系；由臂型 profile 覆盖
-        std::string target_face_topic{robot_msgs::contracts::kTargetFaceTopic};    ///< 视觉目标面消息（TargetFace）
+        std::string target_face_topic{robot_msgs::contracts::kTargetFaceTopic};       ///< 单目标链路（red_quad/r1_block）
+        std::string big_target_face_topic{robot_msgs::contracts::kTargetFaceBigTopic}; ///< 大地块目标面消息
+        std::string sky_target_face_topic{robot_msgs::contracts::kTargetFaceSkyTopic}; ///< 天空块目标面消息
         double controller_idle_timeout{0.5};              ///< 切入新任务前等待控制器进入 idel 的最长时间（秒）
     };
 
@@ -204,12 +207,13 @@ public:
                               std::vector<double>* quaternion, rclcpp::Time* stamp) const;
 
     /**
-     * @brief 读取最近一帧视觉目标面消息
+     * @brief 读取指定 frame 的最近一帧视觉目标面消息
+     * @param frame 目标帧名（与 TargetFace.child_frame_id 一致）
      * @param msg 输出：消息副本
-     * @return true 已收到过至少一帧；false 尚未收到
+     * @return true 已收到该 frame 的至少一帧；false 尚未收到
      * @note @c box_move 用它检查 valid、child_frame_id 与时间戳新鲜度。
      */
-    bool latest_target_face(robot_msgs::msg::TargetFace* msg) const;
+    bool latest_target_face(const std::string& frame, robot_msgs::msg::TargetFace* msg) const;
 
     /**
      * @brief 发布笛卡尔轨迹指令
@@ -298,7 +302,7 @@ private:
     void on_joint_state(const sensor_msgs::msg::JointState::SharedPtr msg);
 
     /**
-     * @brief /target_face 回调，缓存最近一帧视觉目标面
+     * @brief 目标面回调，按 child_frame_id 缓存最近一帧视觉目标面
      * @param msg 目标面消息
      */
     void on_target_face(const robot_msgs::msg::TargetFace::SharedPtr msg);
@@ -325,8 +329,7 @@ private:
     std::vector<std::string> last_joint_names_;
     /// 缺失关节的 ERROR 只打一次，避免 /joint_states 高频回调刷屏。
     bool joint_mismatch_reported_{false};
-    robot_msgs::msg::TargetFace latest_target_face_; ///< 最近一帧视觉目标面
-    bool have_target_face_{false};                   ///< 是否已收到视觉目标面
+    std::map<std::string, robot_msgs::msg::TargetFace> latest_target_faces_; ///< 按 child_frame_id 缓存的目标面
     double waypoint_duration_{0.0};                  ///< 最近一次路点轨迹的规划总时长（秒）
     bool have_waypoint_duration_{false};             ///< 是否已收到规划时长响应
     std::chrono::steady_clock::time_point waypoint_duration_time_{}; ///< 收到规划时长的墙钟时刻
@@ -338,7 +341,9 @@ private:
     std::chrono::steady_clock::time_point cart_status_time_{}; ///< 收到 status 的墙钟时刻
 
     rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_state_sub_; ///< /joint_states 订阅
-    rclcpp::Subscription<robot_msgs::msg::TargetFace>::SharedPtr target_face_sub_;  ///< /target_face 订阅
+    rclcpp::Subscription<robot_msgs::msg::TargetFace>::SharedPtr target_face_sub_;      ///< 单目标链路订阅
+    rclcpp::Subscription<robot_msgs::msg::TargetFace>::SharedPtr big_target_face_sub_;  ///< 大地块目标面订阅
+    rclcpp::Subscription<robot_msgs::msg::TargetFace>::SharedPtr sky_target_face_sub_;  ///< 天空块目标面订阅
     rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr waypoint_duration_sub_; ///< /arm_waypoints_duration 订阅
     /// /<controller>/cart_traj_status 订阅（world 位姿补偿的生效标志与锚点）
     rclcpp::Subscription<robot_msgs::msg::CartTrajStatus>::SharedPtr cart_traj_status_sub_;

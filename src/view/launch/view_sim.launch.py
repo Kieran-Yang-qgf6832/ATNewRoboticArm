@@ -231,8 +231,8 @@ def _launch_setup(context):
             'image_qos': 'reliable',
             # 仿真图像是仿真时间，节点关闭 use_sim_time，直接信任图像时间戳。
             'stamp_from_image': True,
-            'calibration_file': '',
-            'target_kind': 'sky' if target_kind == 'sky_block' else 'big',
+            'calibration_file': LaunchConfiguration('usb_calibration_file'),
+            'display': LaunchConfiguration('display'),
         }],
     )
 
@@ -241,6 +241,7 @@ def _launch_setup(context):
 
 def generate_launch_description():
     arm_model_share = get_package_share_directory('arm_model')
+    view_share = get_package_share_directory('view')
 
     scene_path_arg = DeclareLaunchArgument(
         'scene_path',
@@ -277,6 +278,14 @@ def generate_launch_description():
             '需配套 scene_vision_stereo.xml 与两台 cam_left/cam_right 相机'
         ))
 
+    usb_calibration_file_arg = DeclareLaunchArgument(
+        'usb_calibration_file',
+        default_value=os.path.join(
+            view_share, 'config', 'usb_stereo', 'stereo_calibration_sim.json'),
+        description=(
+            'usb_stereo 的双目标定 JSON；仿真默认用场景相机生成的理想标定，'
+            '传空字符串则退回 CameraInfo + TF'))
+
     return LaunchDescription([
         scene_path_arg,
         camera_name_arg,
@@ -284,5 +293,6 @@ def generate_launch_description():
         target_face_mode_arg,
         target_kind_arg,
         detector_arg,
+        usb_calibration_file_arg,
         OpaqueFunction(function=_launch_setup),
     ])

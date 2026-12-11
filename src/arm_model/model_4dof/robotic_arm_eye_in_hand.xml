@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm">
   <!--
+    场景身份：4dof 眼在手上 MJCF 本体（link4 挂 vision_camera）
+    用途：r1_block RGB-D 分面识别；相机 TF 由 camera_tf_broadcaster 发布
+    状态：在用；仅 scene_vision_eye_in_hand_skyblock.xml include
+  -->
+  <!--
     ==========================================================================
     4 自由度机械臂的 MJCF 本体（scene.xml 负责物理步长/地面/取景）
     ==========================================================================

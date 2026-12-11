@@ -55,11 +55,19 @@ def _validate_profile(profile, path):
         raise RuntimeError(
             f'臂型配置 {path}: xz_axis2d 只支持 tool_axis=minus_x，收到 {tool_axis!r}'
         )
-    if profile.get('box_move_tool_axis', True) and tool_axis not in ('plus_z', 'minus_x'):
-        raise RuntimeError(
-            f'臂型配置 {path}: box_move_tool_axis=true 只支持 plus_z/minus_x，'
-            f'收到 {tool_axis!r}'
-        )
+    if profile.get('box_move_tool_axis', True):
+        # box_move 任意 tool_axis 都按「工具轴 -> 面 +Z」对齐，但只有能控姿态的
+        # 映射才会执行这条约束；xyz_q4 / xz_axis2d 会忽略姿态，必须在启动前拒绝。
+        mappings = [profile['task_mapping']]
+        real_mapping = profile.get('control', {}).get('real', {}).get('task_mapping')
+        if real_mapping is not None:
+            mappings.append(real_mapping)
+        unsupported = [m for m in mappings if m not in ('full_6dof', 'tool_axis_5d')]
+        if unsupported:
+            raise RuntimeError(
+                f'臂型配置 {path}: box_move_tool_axis=true 需要能控姿态的 task_mapping'
+                f'（full_6dof / tool_axis_5d），收到 {", ".join(unsupported)}'
+            )
 
 
 def load_arm_profile(arm_type):

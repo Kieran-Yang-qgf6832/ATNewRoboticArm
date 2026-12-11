@@ -1,4 +1,9 @@
 <mujoco model="robotic_arm">
+  <!--
+    场景身份：6dof 标准 MJCF 本体，供默认仿真与视觉场景 include
+    用途：关节限位以 robotic_arm.urdf 为准；各 6dof 场景变体共用此本体
+    状态：在用；6dof profile 默认 MuJoCo 本体
+  -->
     <!--
     关节限位必须与 robotic_arm.urdf 的 <limit> 完全一致。
     控制器用 URDF 建立模型：IKSolver 会把逆解种子按 URDF 限位截断，并把迭代步长

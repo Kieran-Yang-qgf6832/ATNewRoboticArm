@@ -3,8 +3,10 @@
 ## 用途
 
 `view/view/usb_stereo/` 下的双目检测器，由 `view/usb_view/` 整包复制件提供识别算法。
-订阅左右两路 RGB 图像，发布 `robot_msgs/TargetFace` 与同名 TF；天空块发顶面，
-大地块发最正对相机的可见面，两者 `pose.orientation` 的 +Z 都指向块内。
+订阅左右两路 RGB 图像，**同时**发布大地块与天空块两路 `robot_msgs/TargetFace`
+与同名 TF：`target_face_big`、`target_face_sky`。天空块发顶面，大地块发最正对
+相机的可见面，两者 `pose.orientation` 的 +Z 都指向块内。旧的单路 `target_face`
+不再由 usb_stereo 发布（red_quad / r1_block 仍用同名话题）。
 
 ## 六轴仿真（低 CPU 模式）
 
@@ -18,56 +20,172 @@ ros2 launch launch_pack arm_controller_test_sim.launch.py \
 ros2 launch view view_sim.launch.py detector:=usb_stereo \
   scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
 
-# 终端 3：大地块可见面验收
+# 终端 3：大地块可见面验收（baseline 选中的是排序标签 big_0，即上层 body big_1）
 ros2 run view check_sim_vision --ros-args \
-  -p target_kind:=face -p box_center:=[0.15,0.28,0.175] \
-  -p box_size:=0.35 -p box_yaw_deg:=180.0 \
+  -p target_topic:=/target_face_big \
+  -p target_kind:=face -p box_center:=[0.5,0.2,0.525] \
+  -p box_size:=0.35 -p box_yaw_deg:=0.0 \
   -p allow_single_mode:=true -p samples:=10
-```
 
-天空块顶面验收把终端 2 加 `target_kind:=sky_block`，终端 3 改为：
-
-```bash
+# 天空块顶面验收（baseline 选中的是 sky_0）
 ros2 run view check_sim_vision --ros-args \
-  -p target_kind:=top_face -p box_center:=[0.15,-0.30,0.10] \
+  -p target_topic:=/target_face_sky \
+  -p target_kind:=top_face -p box_center:=[0.5,-0.3,0.10] \
   -p box_size:=0.2 -p samples:=10
 ```
+
+两路是同时发布的，终端 2 不再需要 `target_kind` 切换。选择规则（`base_link`
+世界坐标，机械臂 base 在原点、面向 +x、+y 为左侧）：
+
+- 每类独立，先按 `zone_center.x`（默认 0.75）分近/远两组，近组整体排在远组前；
+  远组保留，近组某类别为空时才回退到远组；
+- 组内先按 z 降序：高差 ≤5cm 视为同一排；
+- 同一排内按 y 降序（+y 在左）：左右差 ≤5cm 视为同一列；
+- 同排同列按 x 升序：离 base 近的优先；
+- 不再使用相机距离或可见像素。
+
+当前相机下 baseline 4+2 选中上层大地块（排序标签 `big_0`，body `big_1`）和
+`sky_0`。换布局后先看 `/usb_stereo/detections` 的 `selected` 字段，再填真值。
+注意 tf 帧名与话题同名，`check_sim_vision` 的 `target_topic` 必须显式指定，
+不能再用默认的 `target_face`。
 
 进程管理：同一时刻只允许一个检测器；结束按顺序 Ctrl-C 终端 2、终端 1，确认
 `ps -eo pid,args | grep usb_stereo_detector` 无残留。低 CPU 默认 2 Hz / 48 视差 /
 7 窗口 / 单线程 BLAS+OMP，实测检测进程 CPU 峰值 41.9%（上限 60%）。
 
+### 仿真双目标定文件
+
+`view_sim.launch.py` 默认把 `usb_calibration_file` 指向
+`$(ros2 pkg prefix view)/share/view/config/usb_stereo/stereo_calibration_sim.json`。
+该文件由 `generate_stereo_scenes.py` 从场景相机参数直接生成：800×462、
+f=231、主点 `(400,231)`、基线 0.06m、零畸变、`R=I`、`T=[-0.06,0,0]`，
+与 CameraInfo+TF 路径等价，用来提前走通实机同款 `calibration_file` 分支。
+
+- 重新生成场景时标定文件一起更新：
+  `python3 src/view/scripts/generate_stereo_scenes.py --out-dir src/arm_model/model`
+- 想退回 CameraInfo+TF：launch 加 `usb_calibration_file:=`
+- 换真实标定：`usb_calibration_file:=/abs/stereo_calibration.json`，文件里的
+  `image_size` 必须与图像分辨率一致
+- 检测节点日志出现 `已加载双目标定: ...` 才表示走了文件分支
+
 ## 10 场景矩阵与批量验收
 
 场景文件：`src/arm_model/model/scene_vision_stereo*.xml`，真值：
 `src/arm_model/model/stereo_truth/*.json`。交接区中心 `(0.75,0,0)`，机械臂 base 在原点，
-双目相机固定在 `(0,0,0.20)` 水平朝 +x 看交接区。
+双目相机在 `(-0.06,0.30,0.15)`，朝 `(0.75,0,0.41)` 看（yaw≈-20.3°、pitch≈16.8°），
+基线 0.06m；近侧三块按可见面完整入镜，天空块顶面和大地块柱顶面不可见。
+
+布局为近/远两侧分组：4+2 每侧一个 2 层大地块柱 + 一个天空块；天空块独立成堆、
+每堆最多 2 层；其余 case 保持块数，按每柱最多 3 层自动分柱并均分两侧。
+`place_blocks_near_far` 只服务六轴场景，原 `place_blocks` 仍供 `usb_view`
+独立项目使用。
 
 ```bash
 # 重新生成场景（改数量/位姿后必须重跑）
 python3 src/view/scripts/generate_stereo_scenes.py --out-dir src/arm_model/model
 
-# 离线批量验收：识别 + 全目标面 IK + 碰撞
+# 离线批量验收：识别 + 5D tool_axis IK + MuJoCo 连杆碰撞
 python3 src/view/scripts/check_stereo_scenes.py \
-  --report src/view/out/stereo_scenes_report.json
+  --report src/view/out/stereo_scenes_report_5d.json
+
+# 生成 Markdown 摘要
+python3 src/view/scripts/summarize_stereo_report.py
 ```
 
 10 个 case：baseline 4+2、offset10、yaw15、yaw_offset、stack_offset、few 2+1、
-mid 6+3、many 10+5、sky_edge、three_layers。当前结果（第 3 轮）：
+mid 6+3、many 10+5、sky_edge、three_layers。
 
-| case | 结果 |
-| --- | --- |
-| baseline / offset10 / yaw15 / yaw_offset / stack_offset / few | PASS |
-| mid 6+3 | FAIL：召回 67% |
-| many 10+5 | FAIL：召回 27%，IK/碰撞 12/15 |
-| sky_edge | FAIL：召回 71% |
-| three_layers | FAIL：召回 50%，位置 56.2mm |
+> 下表与本节 ROS 复核是旧相机 `(0.10,-0.70,0.40)` 的结果；2026-12-10 21:20
+> 相机重定位后未重跑整张矩阵。新相机 baseline 的可见性与识别结果见
+> `docs/adr/2026-12-10/2120-六轴双目相机近侧低位重定位.md`。
 
-失败主因是固定侧视相机在密集堆叠下的互相遮挡；many 还有高层大块抓取点不可达。
-IK 判据为 position-only 残差 ≤5mm，面朝向由 `face_pose` 保证，不证明 5D 姿态收敛。
-另：ROS 相机插件图像中机械臂实体进入画面，离线 Renderer 默认不显示该 geom 组，
-因此 ROS 链路 `check_sim_vision` 尚未通过，作为残留问题。
-详见 `docs/adr/2026-12-09/1121-六轴双目场景矩阵与可达性验证.md`。
+旧相机矩阵最终结果：
+
+| case | 召回 | 位置均值 | yaw 均值 | 近侧 5D | 结论 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| baseline | 100% | 4.2mm | 5.1° | 0/3 | FAIL（抓取） |
+| offset10 | 100% | 6.3mm | 3.6° | 0/3 | 视觉 PASS / 抓取 FAIL |
+| yaw15 | 100% | 9.9mm | 3.3° | 0/3 | 视觉 PASS / 抓取 FAIL |
+| yaw_offset | 100% | 10.1mm | 4.5° | 0/3 | 视觉 PASS / 抓取 FAIL |
+| stack_offset | 100% | 8.3mm | 4.0° | 0/3 | 视觉 PASS / 抓取 FAIL |
+| few 2+1 | 100% | 3.1mm | 5.0° | 0/2 | 视觉 PASS / 抓取 FAIL |
+| three_layers 6+2 | 100% | 6.6mm | 4.3° | 0/4 | 视觉 PASS / 抓取 FAIL |
+| mid 6+3 | 78% | 8.1mm | 7.0° | 0/5 | FAIL（视觉+抓取） |
+| many 10+5 | 53% | 22.3mm | 7.7° | 0/8 | FAIL（视觉+抓取） |
+| sky_edge 4+3 | 71% | 25.6mm | 9.5° | 0/4 | FAIL（视觉+抓取） |
+
+修正后的 5D 检查把目标块自身也计入 link1~link5 碰撞（只允许 link6 工具接触），
+baseline 近侧目前 **0/3**：body `big_1` 顶面、body `big_0` 下层 `+x` 侧面、
+`sky_0` `+x` 侧面的 IK 解都出现 link3~link5 与目标块穿插。远侧块同样不通过。
+`mid`/`many`/`sky_edge` 的识别失败仍是密集、错位、贴边堆叠下的块间遮挡。
+
+旧相机 ROS baseline 复核：天空块顶面 5.02mm / 0° PASS；大块可见面 FAIL，原因是
+`check_sim_vision` 锁定的面标签与检测器“最正对相机面”不一致（观测箱心
+3.65mm、边长正确），属于检查工具的面选择残留问题。完整明细见
+`src/view/out/stereo_scenes_report_5d.md`，决策与取舍见
+`docs/adr/2026-12-10/1418-六轴近远侧场景与5D抓取验收.md`；
+相机重定位见
+`docs/adr/2026-12-10/2120-六轴双目相机近侧低位重定位.md`；
+更早的侧上方重定位见
+`docs/adr/2026-12-09/1930-六轴双目相机侧上方重定位.md`。
+
+## 交接区抓块演示（六轴）
+
+### 当前结论
+
+修正 5D 检查后，**交接区近侧抓块目前不能成功执行**：`big_1` 顶面等位姿的
+5D IK 位置可达，但机械臂 `link3`~`link5` 与目标块穿插。`handover_grasp_probe`
+已改为视觉驱动：粗定位后由 `box_move` 读取 `target_face_big`，按臂型
+`tool_axis` 自动对齐目标面 +Z；当前通常在 `box_move` 预检处被拒绝，是
+**预期失败**的诊断序列，不是成功抓块演示。
+
+### 运行方式
+
+```bash
+# 终端 1：六轴仿真
+ros2 launch launch_pack arm_controller_test_sim.launch.py \
+  arm_type:=6dof headless:=false show_rviz:=false record_bag:=false \
+  mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
+
+# 终端 2：相机 TF + usb_stereo 检测
+# display:=true 会打开 usb_stereo left/right 预览（左图叠加 big_N/sky_N 标签）；
+# 无图形环境或只跑检测时传 display:=false。
+ros2 launch view view_sim.launch.py detector:=usb_stereo display:=true \
+  scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
+
+# 终端 3：等控制器 active 后运行视觉抓块探针
+ros2 run tasks task_runner --ros-args \
+  -p use_sim_time:=true \
+  -p tool_axis:=plus_z \
+  -p task_sequence:=handover_grasp_probe \
+  -p exit_when_idle:=true
+```
+
+启动后至少等 20~25 s；终端 3 过早启动会报
+`service /arm_controller/set_parameters is unavailable`。手动 `ros2 run` 必须
+显式给 `tool_axis`，且要与 6dof profile 的 `plus_z` 一致。预期现象、判据和
+修复方向见 [handover_grasp_probe](../05-任务层与序列/sequences/handover_grasp_probe.md)。
+
+### 原 `box_move_demo` 为什么不能直接用
+
+- 六轴 `box_move_demo` 仍受
+  [O18](../../bugs/2026-11-14/1730-模型更新后目标点未重测.md) 影响，预检会拒绝；
+- `box_move_demo` 的 `box_move.frame` 默认是 `target_face`，而 `usb_stereo`
+  只发 `target_face_big`/`target_face_sky`；`handover_grasp_probe` 已改为
+  显式写 `frame: target_face_big`；
+- 检测器当前发的是最正对相机的侧面（如排序标签 `big_0`、即上层块的 `-x` 面），
+  该面 5D IK 不收敛；可抓侧面/顶面的 IK 解又与目标块穿插。这是当前探针失败的主因。
+
+### 先做离线可行性检查
+
+```bash
+python3 src/view/scripts/check_stereo_scenes.py \
+  --case 'scene_vision_stereo.json' \
+  --report /tmp/stereo_baseline.json
+```
+
+报告里 `stats.target_collision > 0` 即表示该块所有 5D IK 成功解都被目标块
+碰撞拒绝。只有 `graspable=true` 的块才值得进入任务层演示。
 
 ## 实机
 
@@ -94,14 +212,23 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 | `sgbm_num_disparities` | 48 | 必须 16 的倍数；本场景最低 48，32 会截断近面 |
 | `sgbm_block_size` | 7 | SGBM 匹配窗口，奇数 |
 | `stamp_from_image` | false | 仿真必须 true，直接信任图像时间戳 |
-| `target_kind` | big | 选 big / sky 类目标发布到 `TargetFace` |
-| `calibration_file` | 空 | 实机双目标定 JSON；仿真留空 |
-| `detection_topic` | `/usb_stereo/detections` | JSON 诊断，含类别与整批结果 |
+| `big_target_topic` | `target_face_big` | 大地块 TargetFace 话题 |
+| `sky_target_topic` | `target_face_sky` | 天空块 TargetFace 话题 |
+| `big_child_frame_id` | `target_face_big` | 大地块 TF 子帧 |
+| `sky_child_frame_id` | `target_face_sky` | 天空块 TF 子帧 |
+| `calibration_file` | 空 | 双目标定 JSON；`view_sim` 默认指向仿真标定 |
+| `detection_topic` | `/usb_stereo/detections` | JSON 诊断，含 `selected`、类别与整批结果 |
 
 ## 通过判据
 
-- 原版：`usb_view` pytest 38 项通过；`view/usb_stereo/test` 7 项通过。
+- 原版：`usb_view` pytest 46 项通过；`view/usb_stereo/test` 7 项通过。
 - ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°。
+- 离线矩阵视觉：召回 ≥90%、位置均值 ≤20mm、yaw 均值 ≤10°（大块与天空块
+  均按 90° 旋转对称比较）。
+- 离线 5D 抓取：顶面 + 四个侧面、每面 3×3 接触偏移；5D tool_axis 位置残差
+  ≤5mm、工具轴误差 ≤5°；抓取点与其它块 AABB 不碰撞；机械臂连杆与其它块
+  MuJoCo 几何距离 ≥5mm；沿被抓面法线抬升 5cm 后复验 IK 与碰撞。
+  baseline 近侧全部物块必须通过，其余 case 只作如实报告。
 - 低 CPU：检测进程 CPU 占用 <60%；同一时刻仅一个检测程序。
 
 ## 失败信号

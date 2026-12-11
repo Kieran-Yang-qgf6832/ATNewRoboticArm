@@ -23,12 +23,23 @@
 
 仅当前用户的进程：
 
-- 可执行文件或命令行位于本工作区 `install/` 下的节点（仿真控制器、任务层、视觉检测、
-  基座补偿、手眼标定等）；
+- 工作区内的进程：可执行文件位于工作区（`install/`、`build/`、`.venv/` 等），或
+  `python` / `uv` 启动的脚本位于工作区——包括在 `src/` 源码树里直接运行的视觉 UI
+  （如 `uv run ... python scripts/sim_vision_ui.py`、`start.sh` 拉起的
+  `sim_vision_ui` / `real_vision_ui`）；
 - 实机驱动 `ros2_control_node`（需 `--force`）；
 - 通用节点：`rviz2`、`robot_state_publisher`、`static_transform_publisher`、
-  `joint_state_publisher_gui`、`realsense2_camera_node`、`controller_manager spawner`；
+  `joint_state_publisher_gui`、`realsense2_camera_node`、`realsense-viewer`、
+  `rqt_calibrator` / `rqt_image_view`、`controller_manager spawner`；
 - `ros2 bag record` / `ros2 bag play`，以及本工作区包的 `ros2 launch` / `ros2 run` 父进程。
+
+以下进程不会被终止：
+
+- 脚本自身与整条父进程链（启动它的终端、`ros2 launch`、编辑器任务等）；
+- 编辑器语言服务（`pylsp`、`pyright`、`pylance`、Jupyter 内核等），即使其 cwd
+  在本工作区；
+- cmdline 里只是顺带出现工作区路径的其它 shell / 工具（只认
+  `bash /abs/path/*.sh` 这种直接运行工作区脚本的包装进程）。
 
 脚本按自身位置推导工作区，不要求先 source ROS 环境，也不依赖当前目录。
 

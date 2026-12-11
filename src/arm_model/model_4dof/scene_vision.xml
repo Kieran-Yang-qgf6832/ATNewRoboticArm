@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_scene">
   <!--
+    场景身份：4dof 默认视觉抓箱场景（35cm 红箱、箱心 z=0.175）
+    用途：4 轴视觉抓块一条龙；target_face_mode=top 抓上表面
+    状态：在用；arm_task_vision_sim.launch.py 的 4dof 默认场景
+  -->
+  <!--
     4 轴视觉抓块场景：scene.xml + 一台侧视相机 + 一个可搬动的红色目标箱。
 
     刻意与 scene.xml 分开：scene.xml 同时被参数辨识（arm_measure_sim.launch.py）使用，

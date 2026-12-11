@@ -10,6 +10,8 @@ topics:
   base_motion_state: base_motion_state
   base_motion_state_absolute: /base_motion_state
   target_face: target_face
+  target_face_big: target_face_big
+  target_face_sky: target_face_sky
   joint_states: /joint_states
   controller_state_local: ~/state
   controller_state_absolute: /arm_controller/state

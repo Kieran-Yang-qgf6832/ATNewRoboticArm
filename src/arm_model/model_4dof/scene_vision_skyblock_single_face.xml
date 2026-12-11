@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_skyblock_single_face_scene">
   <!--
+    场景身份：4dof 单面天块视觉场景（yaw -21.8°，square_size_mm=200）
+    用途：单面天块位姿反推验收；body 名仍为 red_box
+    状态：在用（按 scene_path 切换）；双面天块仍用 scene_vision_skyblock.xml
+  -->
+  <!--
     4 轴红蓝双拼天块的「只看到一个面」场景：scene_vision_skyblock.xml 的变体。
 
     与 scene_vision_skyblock.xml 的差别只有箱体绕 z 的转角：

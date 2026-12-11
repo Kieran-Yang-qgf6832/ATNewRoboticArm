@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_scene">
   <!--
+    场景身份：6dof 低处视觉抓箱场景（红箱 z≈0.175、光轴水平）
+    用途：box_move 视觉链路基准，target_face_mode=frontal
+    状态：在用；view_sim.launch.py / arm_controller_test_sim 使用
+  -->
+  <!--
     视觉验证专用场景：scene.xml + 一台固定相机 + 一个红色目标箱。
     刻意与 scene.xml 分开：scene.xml 同时被参数辨识（arm_measure_sim.launch.py）使用，
     往里面加一个可碰撞箱子会让激励轨迹在它不知道的情况下撞上去，按 docs/bugs.md O11

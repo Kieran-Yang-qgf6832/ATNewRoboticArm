@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_scene_raised">
   <!--
+    场景身份：6dof 抬高视觉场景（箱与相机 z=0.6）
+    用途：5D 目标可达性与 box_move 抬高验收；低处 scene_vision.xml 为回退
+    状态：在用；arm_task_vision_sim.launch.py 的 6dof 覆盖项
+  -->
+  <!--
     视觉验证的“抬高”变体：与 scene_vision.xml 完全相同，只是把红色箱体和相机
     同时抬到 z=0.6。用途：
       - 低处原场景里，工具水平对齐面法线在 z≈0.18 处超出关节限位；

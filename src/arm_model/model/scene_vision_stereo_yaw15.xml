@@ -1,5 +1,9 @@
 <mujoco model="robotic_arm_vision_stereo_yaw15">
-  <!-- 由 view/scripts/generate_stereo_scenes.py 生成；机械臂 base_link 保持在原点。 -->
+  <!--
+    场景身份：6dof 双目场景矩阵，天空块 yaw 15°；机械臂 base_link 保持在原点
+    用途：usb_stereo 双目识别与 5D IK 离线验收（check_stereo_scenes.py）
+    状态：在用；由 view/scripts/generate_stereo_scenes.py 生成，改注释请同步脚本模板
+  -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>
 
@@ -27,33 +31,33 @@
           material="handover_yellow" contype="0" conaffinity="0"/>
     <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
 
-    <camera name="cam_left" pos="0.000000 0.030000 0.200000" xyaxes="0.000000 -1.000000 0.000000 0.000000 0.000000 1.000000" fovy="90.0" resolution="800 462"/>
-    <camera name="cam_right" pos="0.000000 -0.030000 0.200000" xyaxes="0.000000 -1.000000 0.000000 0.000000 0.000000 1.000000" fovy="90.0" resolution="800 462"/>
+    <camera name="cam_left" pos="-0.049581 0.328132 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
+    <camera name="cam_right" pos="-0.070419 0.271868 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
 
-    <body name="big_3" pos="0.728484 0.261842 0.175000" quat="0.998045 0.000000 0.000000 0.062493">
-      <geom name="big_3_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
-    </body>
-
-    <body name="big_2" pos="0.728484 0.261842 0.525000" quat="0.998045 0.000000 0.000000 0.062493">
-      <geom name="big_2_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
-    </body>
-
-    <body name="big_1" pos="0.774349 -0.221463 0.175000" quat="0.998432 0.000000 0.000000 0.055979">
-      <geom name="big_1_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
-    </body>
-
-    <body name="big_0" pos="0.774349 -0.221463 0.525000" quat="0.998432 0.000000 0.000000 0.055979">
+    <body name="big_0" pos="0.500000 0.200000 0.175000" quat="1.000000 0.000000 0.000000 -0.000000">
       <geom name="big_0_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
     </body>
 
-    <body name="sky_0" pos="0.430000 0.180000 0.100000" quat="0.989666 0.000000 0.000000 0.143393">
-      <geom name="sky_0_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0"/>
-      <geom name="sky_0_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0"/>
+    <body name="big_1" pos="0.500000 0.200000 0.525000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <geom name="big_1_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
     </body>
 
-    <body name="sky_1" pos="0.430000 -0.180000 0.100000" quat="0.986464 0.000000 0.000000 0.163981">
-      <geom name="sky_1_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_blue" group="0"/>
-      <geom name="sky_1_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_red" group="0"/>
+    <body name="sky_0" pos="0.500000 -0.300000 0.100000" quat="0.991445 0.000000 0.000000 -0.130526">
+      <geom name="sky_0_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_blue" group="0"/>
+      <geom name="sky_0_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_red" group="0"/>
+    </body>
+
+    <body name="big_2" pos="1.000000 0.200000 0.175000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <geom name="big_2_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+    </body>
+
+    <body name="big_3" pos="1.000000 0.200000 0.525000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <geom name="big_3_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+    </body>
+
+    <body name="sky_1" pos="1.000000 -0.300000 0.100000" quat="0.991445 0.000000 0.000000 -0.130526">
+      <geom name="sky_1_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0"/>
+      <geom name="sky_1_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0"/>
     </body>
   </worldbody>
 </mujoco>

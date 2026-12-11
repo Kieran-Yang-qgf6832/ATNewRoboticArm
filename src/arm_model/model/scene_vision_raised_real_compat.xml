@@ -1,5 +1,10 @@
 <mujoco model="robotic_arm_vision_scene_raised_real_compat">
   <!--
+    场景身份：6dof 实机兼容抬高视觉场景（joint6 锁 0，箱/相机 z=0.6）
+    用途：5 自由度下位置 + 工具轴 + 视觉的 box_move 验收
+    状态：在用；real_compat_box 序列与实机 phase-3 文档指定此文件
+  -->
+  <!--
     抬高视觉场景的实机兼容变体：箱体/相机 z=0.6（同 scene_vision_raised.xml），
     并把 joint6 锁死在 0（同 scene_real_compat.xml）。
 

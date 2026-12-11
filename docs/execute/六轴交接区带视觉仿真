@@ -1,0 +1,24 @@
+# 终端 1：六轴仿真 + 近/远侧交接区场景
+ros2 launch launch_pack arm_controller_test_sim.launch.py \
+  arm_type:=6dof headless:=false show_rviz:=false record_bag:=false \
+  mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
+  
+  
+# 终端 2：相机 TF + usb_stereo 双目检测
+ros2 launch view view_sim.launch.py detector:=usb_stereo display:=true \
+  scene_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo.xml
+  
+  
+# 终端 3：等 20~25 s，确认 arm_controller / sim_pid_controller /
+# joint_state_broadcaster 都是 active 后再运行
+ros2 run tasks task_runner --ros-args \
+  -p use_sim_time:=true \
+  -p tool_axis:=plus_z \
+  -p task_sequence:=handover_grasp_probe \
+  -p exit_when_idle:=true
+  
+  
+  
+  
+  
+  

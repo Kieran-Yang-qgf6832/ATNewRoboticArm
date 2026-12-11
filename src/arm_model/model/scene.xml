@@ -1,4 +1,9 @@
 <mujoco model="robotic_arm_scene">
+  <!--
+    场景身份：6dof 默认仿真场景（无箱子，辨识数据干净）
+    用途：常规仿真与参数辨识/测量；timestep=0.002 与 control.sim 一致
+    状态：在用；6dof.yaml 的 mujoco_model 默认值
+  -->
   <!-- timestep=0.002 -> 500Hz，与臂型总配置 control.sim 的 update_rate 一致 -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>

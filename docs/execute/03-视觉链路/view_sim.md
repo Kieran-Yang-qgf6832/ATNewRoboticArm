@@ -29,9 +29,10 @@ ros2 launch view view_sim.launch.py \
 | --- | --- |
 | `scene_path` | 与仿真同一个 MJCF |
 | `camera_name` | vision_camera（必须与 MJCF 一致） |
-| `target_kind` | red_cube / sky_block |
+| `target_kind` | red_cube / sky_block（仅 red_quad / r1_block；usb_stereo 同时发 big/sky 两路） |
 | `target_face_mode` | frontal / top |
 | `detector` | red_quad（默认）/ r1_block / usb_stereo（双目，详见 [usb_stereo.md](usb_stereo.md)） |
+| `usb_calibration_file` | 默认 `share/view/config/usb_stereo/stereo_calibration_sim.json`；空字符串 = CameraInfo+TF |
 | `single_face_max_reprojection_px` | 5.0（0 = 不限制） |
 | `display` | true |
 

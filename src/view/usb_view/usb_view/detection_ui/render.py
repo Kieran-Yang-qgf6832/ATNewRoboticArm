@@ -78,6 +78,15 @@ def fill_polygon_alpha(canvas, polygon, color, alpha):
     cv2.copyTo(blended, mask, region)
 
 
+def detection_label(det):
+    """标签文本：优先用统一编号（big_0/sky_1），缺省回退到类别名。"""
+    name = getattr(det, "label", "") or det.category
+    return (
+        f"{name} ({det.position[0]:.2f},"
+        f"{det.position[1]:.2f},{det.position[2]:.2f})"
+    )
+
+
 def render_cube_view(detections, rig, camera_position):
     """白色背景上以半透明立方体框绘制检测结果。"""
     canvas = np.full((rig.height, rig.width, 3), BACKGROUND_COLOR, dtype=np.uint8)
@@ -100,12 +109,8 @@ def render_cube_view(detections, rig, camera_position):
     for points, det in labels:
         x = max(0, int(np.min(points[:, 0])))
         y = max(14, int(np.min(points[:, 1])) - 6)
-        label = (
-            f"{det.category} ({det.position[0]:.2f},"
-            f"{det.position[1]:.2f},{det.position[2]:.2f})"
-        )
         cv2.putText(
-            canvas, label, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1,
+            canvas, detection_label(det), (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1,
             cv2.LINE_AA,
         )
     return canvas
@@ -140,11 +145,10 @@ def draw_detection(canvas, det, box):
     x, y, w, h = box
     color = (0, 255, 0) if det.category == "big" else (255, 255, 0)
     cv2.rectangle(canvas, (x, y), (x + w, y + h), color, 2)
-    label = (
-        f"{det.category} ({det.position[0]:.2f},"
-        f"{det.position[1]:.2f},{det.position[2]:.2f})"
+    cv2.putText(
+        canvas, detection_label(det), (x, max(14, y - 6)),
+        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1,
     )
-    cv2.putText(canvas, label, (x, max(14, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
 
 
 def render_view(image, detections, rig, camera_position, use_mask):

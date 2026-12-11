@@ -1,0 +1,2258 @@
+[
+  {
+    "case": "baseline",
+    "scene": "scene_vision_stereo.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 6,
+      "matched": 6,
+      "recall": 1.0,
+      "position_mean_m": 0.00422742931058308,
+      "position_max_m": 0.007579164212151806,
+      "yaw_mean_deg": 5.099163437548469,
+      "yaw_max_deg": 9.077910446976787
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.49719771551158237,
+          0.1973980832210656,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6932264227245368,
+          0.0,
+          0.0,
+          -0.7207198671027057
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.49739543489635835,
+          0.19626569499522767,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6932623497905601,
+          0.0,
+          0.0,
+          -0.7206853088296382
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.4989816276063247,
+          -0.29837145673748194,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          3.1055761323797192e-18,
+          0.05071790714746394,
+          -0.9987130187869693,
+          -6.115353508621262e-17
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9947929764449684,
+          0.1980927700126112,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6489309005962487,
+          0.0,
+          0.0,
+          -0.7608473475351949
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9927221902323645,
+          0.19788405691454797,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6917965309595198,
+          0.0,
+          0.0,
+          -0.7220924869795933
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.9987584708557837,
+          -0.29850605753871184,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.07669846948890803,
+          0.0,
+          0.0,
+          -0.9970543339146865
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          1.0274701368544048,
+          0.1272965812473447,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6310118847651548,
+          0.0,
+          0.0,
+          -0.7757731635504846
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.5817245630510743,
+          0.12814382376122577,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.5911564045672748,
+          0.0,
+          0.0,
+          -0.8065569448830582
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 39,
+          "ik_ok": 6,
+          "target_collision": 6,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_2",
+        "category": "big",
+        "near": false,
+        "position": [
+          1.0,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "top"
+        ],
+        "ignored_above": [
+          "big_3"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 42,
+          "ik_ok": 3,
+          "target_collision": 3,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_3",
+        "category": "big",
+        "near": false,
+        "position": [
+          1.0,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 45,
+          "ik_ok": 0,
+          "target_collision": 0,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_1",
+        "category": "sky",
+        "near": false,
+        "position": [
+          1.0,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 44,
+          "ik_ok": 1,
+          "target_collision": 1,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": true,
+    "passed": false
+  },
+  {
+    "case": "few",
+    "scene": "scene_vision_stereo_few.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 3,
+      "matched": 3,
+      "recall": 1.0,
+      "position_mean_m": 0.003117789583760907,
+      "position_max_m": 0.0035010169167446863,
+      "yaw_mean_deg": 5.0441831901922045,
+      "yaw_max_deg": 8.676933300087256
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.4974506454753902,
+          0.19760043525630502,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6979454013677291,
+          0.0,
+          0.0,
+          -0.716150973405496
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.49720960145055526,
+          -0.3015619836721809,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6515892684876867,
+          0.0,
+          0.0,
+          -0.7585719644118687
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          1.0003198446398383,
+          0.2026351822114473,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6757162653435256,
+          0.0,
+          0.0,
+          -0.7371618063561066
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 39,
+          "ik_ok": 6,
+          "target_collision": 6,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": true
+  },
+  {
+    "case": "many",
+    "scene": "scene_vision_stereo_many.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 15,
+      "matched": 8,
+      "recall": 0.5333333333333333,
+      "position_mean_m": 0.02225498091917944,
+      "position_max_m": 0.06370148537504644,
+      "yaw_mean_deg": 7.697166831494631,
+      "yaw_max_deg": 42.726705633883654
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.4892815614710487,
+          -0.17766260922132557,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6862588099708538,
+          0.0,
+          0.0,
+          -0.7273574401471312
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.4892815614710487,
+          -0.17766260922132557,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.03590427349428138,
+          0.0,
+          0.0,
+          -0.99935523371064
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9841443982906518,
+          -0.17717318457066314,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6823211729011268,
+          0.0,
+          0.0,
+          -0.7310525405268972
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9776651732588602,
+          -0.17539331812844638,
+          0.875
+        ],
+        "quaternion_wxyz": [
+          0.6909836794281451,
+          0.0,
+          0.0,
+          -0.7228703581998244
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.4892815614710487,
+          -0.17766260922132557,
+          0.875
+        ],
+        "quaternion_wxyz": [
+          0.7017997947893343,
+          0.0,
+          0.0,
+          -0.7123742331342763
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.4989954592420731,
+          0.16228426147985645,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.025275638840830044,
+          0.0,
+          0.0,
+          -0.9996805200068609
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.49291151591204596,
+          0.1457380567687992,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.009755453572687131,
+          0.0,
+          0.0,
+          0.9999524144306023
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.943106379536578,
+          -0.4213469863792419,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          2.2305789874431906e-17,
+          0.3642811934014291,
+          -0.9312890056980329,
+          -5.702500499546086e-17
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          -0.175,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 33,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1",
+          "big_2"
+        ],
+        "stats": {
+          "point_blocked": 12,
+          "ik_fail": 24,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          -0.175,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 36,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [
+          "big_2"
+        ],
+        "stats": {
+          "point_blocked": 9,
+          "ik_fail": 21,
+          "ik_ok": 15,
+          "target_collision": 15,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_2",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          -0.175,
+          0.875
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "-x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 28,
+          "ik_ok": 17,
+          "target_collision": 17,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_3",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.175,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 33,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_4"
+        ],
+        "stats": {
+          "point_blocked": 12,
+          "ik_fail": 24,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_4",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.175,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 36,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 9,
+          "ik_fail": 18,
+          "ik_ok": 18,
+          "target_collision": 18,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.45,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 36,
+        "reachable_faces": [],
+        "ignored_above": [
+          "sky_1"
+        ],
+        "stats": {
+          "point_blocked": 9,
+          "ik_fail": 36,
+          "ik_ok": 0,
+          "target_collision": 0,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_1",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.45,
+          0.30000000000000004
+        ],
+        "graspable": false,
+        "attempts": 36,
+        "reachable_faces": [],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 9,
+          "ik_fail": 36,
+          "ik_ok": 0,
+          "target_collision": 0,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_2",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          0.45,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 36,
+        "reachable_faces": [],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 9,
+          "ik_fail": 36,
+          "ik_ok": 0,
+          "target_collision": 0,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": false
+  },
+  {
+    "case": "mid",
+    "scene": "scene_vision_stereo_mid.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 9,
+      "matched": 7,
+      "recall": 0.7777777777777778,
+      "position_mean_m": 0.00809525855090922,
+      "position_max_m": 0.02909626029280317,
+      "yaw_mean_deg": 7.036515284565334,
+      "yaw_max_deg": 14.927604385413673
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.5000097428863842,
+          0.1965107746164993,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6913489894999425,
+          0.0,
+          0.0,
+          -0.7225209856588307
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.49740766528614916,
+          -0.3044194611343685,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.06159380476941501,
+          0.0,
+          0.0,
+          -0.9981012990744111
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.5000097428863842,
+          0.1965107746164993,
+          0.875
+        ],
+        "quaternion_wxyz": [
+          0.7077100093133906,
+          0.0,
+          0.0,
+          -0.706503038010199
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.5000097428863842,
+          0.1965107746164993,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6278352394641814,
+          0.0,
+          0.0,
+          -0.7783462674715887
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9909323321204936,
+          0.1973834858630251,
+          0.875
+        ],
+        "quaternion_wxyz": [
+          0.6964341629196704,
+          0.0,
+          0.0,
+          -0.7176206913950977
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.970912319075155,
+          0.20070652773545022,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6092625250556402,
+          0.0,
+          0.0,
+          -0.7929685842218628
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.9974745739836937,
+          -0.29971413224743104,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.09329147764753382,
+          0.0,
+          0.0,
+          -0.9956388402419523
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1",
+          "big_2"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [
+          "big_2"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_2",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.875
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "-x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 24,
+          "ik_ok": 21,
+          "target_collision": 21,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "sky_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 39,
+          "ik_ok": 6,
+          "target_collision": 6,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_1",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.30000000000000004
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 39,
+          "ik_ok": 6,
+          "target_collision": 6,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": false
+  },
+  {
+    "case": "offset10",
+    "scene": "scene_vision_stereo_offset10.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 6,
+      "matched": 6,
+      "recall": 1.0,
+      "position_mean_m": 0.006259914774918617,
+      "position_max_m": 0.011412175849220527,
+      "yaw_mean_deg": 3.5656386810474743,
+      "yaw_max_deg": 7.325148096101685
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.4974563071736946,
+          0.19746343388631282,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.694205335380826,
+          0.0,
+          0.0,
+          -0.7197770156991642
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.49252752750097983,
+          0.19789437235875432,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.7035361509588799,
+          0.0,
+          0.0,
+          -0.710659471402418
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.5030950726851003,
+          -0.19904137839948108,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          4.184727109882524e-17,
+          0.68341780059297,
+          -0.7300274719712044,
+          -4.470129034195848e-17
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9901289016433237,
+          0.1993727525950598,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6657292165291122,
+          0.0,
+          0.0,
+          -0.7461934134388579
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9888939693474399,
+          0.19737438754612804,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.7001710944396949,
+          0.0,
+          0.0,
+          -0.7139750965622819
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          1.0015094321251847,
+          -0.19930819500360977,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.06388044997567552,
+          0.0,
+          0.0,
+          -0.9979575582713451
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.9161799719800229,
+          0.12008036234256252,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6016129280132061,
+          0.0,
+          0.0,
+          -0.7987877595753311
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.49899170407528903,
+          0.0830667934743729,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          1.8383570940960428e-17,
+          0.30022649720327177,
+          -0.9538679417912387,
+          -5.840756608619571e-17
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.19999999999999998,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": true
+  },
+  {
+    "case": "sky_edge",
+    "scene": "scene_vision_stereo_sky_edge.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 7,
+      "matched": 5,
+      "recall": 0.7142857142857143,
+      "position_mean_m": 0.02557388570113911,
+      "position_max_m": 0.054905390200952454,
+      "yaw_mean_deg": 9.460525040992625,
+      "yaw_max_deg": 33.71200922484624
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.5016159462048219,
+          0.19840219922925606,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.7100698604420257,
+          0.0,
+          0.0,
+          -0.7041312330040773
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.4451241273590462,
+          0.19819986805687295,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6665244525753921,
+          0.0,
+          0.0,
+          -0.7454831682332432
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.49815714806119876,
+          -0.4109529151919522,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.006328069670256574,
+          0.0,
+          0.0,
+          -0.9999799775666752
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9879209201125246,
+          0.19966590868108758,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6692406131042787,
+          0.0,
+          0.0,
+          -0.7430457602138707
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.965534125316469,
+          -0.36731290559317,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          1.7755382714022173e-17,
+          0.2899674049102837,
+          -0.9570365218159627,
+          -5.860158565545174e-17
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.4,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [],
+        "ignored_above": [
+          "sky_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 45,
+          "ik_ok": 0,
+          "target_collision": 0,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_1",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.4,
+          0.30000000000000004
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 45,
+          "ik_ok": 0,
+          "target_collision": 0,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": false
+  },
+  {
+    "case": "stack_offset",
+    "scene": "scene_vision_stereo_stack_offset.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 6,
+      "matched": 6,
+      "recall": 1.0,
+      "position_mean_m": 0.008265185174898158,
+      "position_max_m": 0.019035892028999343,
+      "yaw_mean_deg": 3.9703249499668893,
+      "yaw_max_deg": 10.639403757126246
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.4648167845200333,
+          0.1138015231862384,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6271934574122298,
+          0.0,
+          0.0,
+          -0.7788635098522035
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.4901146085054747,
+          0.19658040977088653,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.7037377136884869,
+          0.0,
+          0.0,
+          -0.7104598724294717
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.497899685644063,
+          -0.3068490566906303,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.030671698808637047,
+          0.0,
+          0.0,
+          -0.9995295127669779
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9170090061759938,
+          0.18395202685115394,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.7276974682598614,
+          0.0,
+          0.0,
+          -0.6858982393097303
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9968759906775521,
+          0.19715571989927982,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6803758652009047,
+          0.0,
+          0.0,
+          -0.7328633447322362
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.9979276111623502,
+          -0.29971324282156087,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.09271297451193854,
+          0.0,
+          0.0,
+          -0.995692876522248
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.46052639418812724,
+          0.11883546957752991,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 34,
+          "ik_ok": 11,
+          "target_collision": 11,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 39,
+          "ik_ok": 6,
+          "target_collision": 6,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": true
+  },
+  {
+    "case": "three_layers",
+    "scene": "scene_vision_stereo_three_layers.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 8,
+      "matched": 8,
+      "recall": 1.0,
+      "position_mean_m": 0.006593504723520433,
+      "position_max_m": 0.009437624012537369,
+      "yaw_mean_deg": 4.323912516647727,
+      "yaw_max_deg": 11.854548948871326
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.49465396136447076,
+          0.1971455389403068,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6946376471348418,
+          0.0,
+          0.0,
+          -0.7193598120432994
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.49465396136447076,
+          0.1971455389403068,
+          0.875
+        ],
+        "quaternion_wxyz": [
+          0.7077100093133906,
+          0.0,
+          0.0,
+          -0.706503038010199
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.49465396136447076,
+          0.1971455389403068,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.7039610844222204,
+          0.0,
+          0.0,
+          -0.7102385455740146
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9909323321204936,
+          0.1973834858630251,
+          0.875
+        ],
+        "quaternion_wxyz": [
+          0.6964341629196704,
+          0.0,
+          0.0,
+          -0.7176206913950977
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9909323321204936,
+          0.1973834858630251,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6735730876873262,
+          0.0,
+          0.0,
+          -0.7391206231349262
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.49693069536388895,
+          -0.3015629320396376,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6515892684876867,
+          0.0,
+          0.0,
+          -0.7585719644118687
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9909323321204936,
+          0.1973834858630251,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6793121653794687,
+          0.0,
+          0.0,
+          -0.7338494273128905
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.997884615903416,
+          -0.2981507469061315,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.10326603288873194,
+          0.0,
+          0.0,
+          -0.9946537721495975
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1",
+          "big_2"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [
+          "big_2"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_2",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.875
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "-x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 24,
+          "ik_ok": 21,
+          "target_collision": 21,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 39,
+          "ik_ok": 6,
+          "target_collision": 6,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": true
+  },
+  {
+    "case": "yaw15",
+    "scene": "scene_vision_stereo_yaw15.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 6,
+      "matched": 6,
+      "recall": 1.0,
+      "position_mean_m": 0.009883952237484697,
+      "position_max_m": 0.019281355381192737,
+      "yaw_mean_deg": 3.3413316665055035,
+      "yaw_max_deg": 7.828503053083438
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.4960844190638849,
+          0.1975586801742343,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6951190025674242,
+          0.0,
+          0.0,
+          -0.7188946878852767
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.4808373745682126,
+          0.1978635422080308,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.7195995475325029,
+          0.0,
+          0.0,
+          -0.6943892936897984
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.5045097988644787,
+          -0.30142847352360597,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          3.6014973384146345e-17,
+          0.5881691506354546,
+          -0.8087379366894866,
+          -4.9520916275790726e-17
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9816908213770992,
+          0.19886853870637924,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6853145106894244,
+          0.0,
+          0.0,
+          -0.7282472254931802
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9908742692124204,
+          0.19716151576093077,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6957554100740432,
+          0.0,
+          0.0,
+          -0.7182787824742564
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          1.0024867361927599,
+          -0.30123457813281296,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.5531843545773883,
+          0.0,
+          0.0,
+          -0.8330588633768915
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.5619710894296042,
+          0.11531004715978402,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6834853595358551,
+          0.0,
+          0.0,
+          -0.7299642205616266
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          1.0062364144861498,
+          0.12546413226258765,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.7113965164934327,
+          0.0,
+          0.0,
+          -0.7027908624342017
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.8431138504256752,
+          0.12203921804865653,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6839377217098207,
+          0.0,
+          0.0,
+          -0.7295403983484259
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.5,
+          -0.3,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": true
+  },
+  {
+    "case": "yaw_offset",
+    "scene": "scene_vision_stereo_yaw_offset.xml",
+    "grasp_mode": "5d",
+    "detection": {
+      "total": 6,
+      "matched": 6,
+      "recall": 1.0,
+      "position_mean_m": 0.010133211269904673,
+      "position_max_m": 0.021246565072505864,
+      "yaw_mean_deg": 4.545626865329247,
+      "yaw_max_deg": 11.39488348782831
+    },
+    "detected": [
+      {
+        "category": "big",
+        "position": [
+          0.4960844190638849,
+          0.1975586801742343,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6951190025674242,
+          0.0,
+          0.0,
+          -0.7188946878852767
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.49259385721029003,
+          0.1979542771610244,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.7034046254681786,
+          0.0,
+          0.0,
+          -0.7107896544477638
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.4565744058639441,
+          -0.2504488016915233,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          3.906592176545365e-17,
+          0.6379949189048282,
+          -0.7700405726009649,
+          -4.7151386122468336e-17
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9808768761224007,
+          0.19889371736503247,
+          0.5249999999999999
+        ],
+        "quaternion_wxyz": [
+          0.6853145106894244,
+          0.0,
+          0.0,
+          -0.7282472254931802
+        ]
+      },
+      {
+        "category": "big",
+        "position": [
+          0.9787787059867676,
+          0.19896404257608025,
+          0.175
+        ],
+        "quaternion_wxyz": [
+          0.6483889584880389,
+          0.0,
+          0.0,
+          -0.7613092397382264
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          1.0494077547997842,
+          -0.24861087260223755,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.012172354163521004,
+          0.0,
+          0.0,
+          -0.9999259141527025
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.49172230087972174,
+          0.11342894445775946,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.723662183140703,
+          0.0,
+          0.0,
+          -0.6901543629450093
+        ]
+      },
+      {
+        "category": "sky",
+        "position": [
+          0.9094530593945527,
+          0.1310654795821461,
+          0.1
+        ],
+        "quaternion_wxyz": [
+          0.6277044713677189,
+          0.0,
+          0.0,
+          -0.7784517304399629
+        ]
+      }
+    ],
+    "grasp": [
+      {
+        "name": "big_0",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.175
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [
+          "big_1"
+        ],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "big_1",
+        "category": "big",
+        "near": true,
+        "position": [
+          0.5,
+          0.2,
+          0.5249999999999999
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x",
+          "top"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 29,
+          "ik_ok": 16,
+          "target_collision": 16,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      },
+      {
+        "name": "sky_0",
+        "category": "sky",
+        "near": true,
+        "position": [
+          0.45,
+          -0.25,
+          0.1
+        ],
+        "graspable": false,
+        "attempts": 45,
+        "reachable_faces": [
+          "+x"
+        ],
+        "ignored_above": [],
+        "stats": {
+          "point_blocked": 0,
+          "ik_fail": 36,
+          "ik_ok": 9,
+          "target_collision": 9,
+          "robot_collision": 0,
+          "lift_fail": 0
+        },
+        "best": null
+      }
+    ],
+    "grasp_passed": false,
+    "grasp_hard": false,
+    "passed": true
+  }
+]

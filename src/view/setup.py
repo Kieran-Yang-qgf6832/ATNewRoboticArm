@@ -19,7 +19,7 @@ setup(
         (os.path.join('share', package_name, 'config', 'r1_block'),
          glob('config/r1_block/*.yaml')),
         (os.path.join('share', package_name, 'config', 'usb_stereo'),
-         glob('config/usb_stereo/*.yaml')),
+         glob('config/usb_stereo/*.yaml') + glob('config/usb_stereo/*.json')),
         (os.path.join('share', package_name, 'usb_view'),
          ['usb_view/README.md', 'usb_view/pyproject.toml', 'usb_view/start.sh']),
         (os.path.join('share', package_name, 'usb_view', 'usb_view'),
