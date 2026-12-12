@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# box_pregrasp 步骤默认参数；搜索距离由 tasks.yaml 的 pregrasp 段提供，
+# 序列步骤可用 pregrasp_distance / pregrasp_search_radius / pregrasp_search_step 覆写。
+type: box_pregrasp
+duration: 4.0
+tolerance: 0.02

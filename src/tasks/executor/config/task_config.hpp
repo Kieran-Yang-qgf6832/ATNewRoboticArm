@@ -42,6 +42,18 @@ struct JointLimitConfig {
     std::vector<double> max;
 };
 
+/// box_pregrasp 的搜索与 IK 预算（pregrasp 段）
+struct PregraspConfig {
+    double distance{0.10};                 ///< 沿箱外法线退出的首选距离（米）
+    double search_radius{0.10};            ///< 球面搜索半径（米）
+    double search_step{0.01};              ///< 搜索步长（米）
+    double snapshot_drift_tolerance{0.01}; ///< box_move 重读目标与快照的允许位置差（米）
+    double service_wait_s{5.0};            ///< SolveIK 服务可用等待（秒）
+    double request_timeout_s{1.0};         ///< 单次 SolveIK 超时（秒）
+    double search_budget_s{15.0};          ///< 全部搜索总预算（秒）
+    int direction_count{8};                ///< 当前位置方向之外的球面方向数
+};
+
 /**
  * @brief tasks.yaml 的跨步骤共享配置与任务序列
  */
@@ -49,6 +61,7 @@ struct TaskConfig {
     ToolConfig tool;
     BoxMoveConfig box_move;
     JointLimitConfig joint_limits;
+    PregraspConfig pregrasp;
     std::size_t joint_count{5};      ///< 关节数（由 TaskContext 的 joints 顺序决定）
     double max_drift_deg{10.0};      ///< pos_move 默认姿态漂移告警阈值（度）
     double axis_tolerance_deg{5.0};  ///< pos_move / box_move 工具轴通过容差（度）

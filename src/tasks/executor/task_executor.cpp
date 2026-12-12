@@ -15,17 +15,21 @@
 #include <yaml-cpp/yaml.h>
 
 #include "box_motion.hpp"
+#include "box_target.hpp"
 #include "cart_motion.hpp"
 #include "clock.hpp"
 #include "config/task_config_loader.hpp"
 #include "io/console_input_factory.hpp"
-#include "io/stdin_console_input.hpp"
+#include "io/ik_client.hpp"
+
 #include "io/tool_command_publisher.hpp"
 #include "joint_console_motion.hpp"
+#include "pregrasp_planner.hpp"
 #include "joint_motion.hpp"
 #include "motion_common.hpp"
 #include "position_motion.hpp"
 #include "steps/box_move/box_move_handler.hpp"
+#include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
 #include "steps/idel/idel_handler.hpp"
@@ -91,6 +95,7 @@ TaskExecutor::TaskExecutor(const rclcpp::Node::SharedPtr& node, TaskContext* ctx
         // 末端执行器开关量出口。话题名与缺陷文档中约定的 /tool_cmd 一致；
         // 用 transient_local 让晚启动的订阅者（例如实机侧硬件接口）也能拿到最近一次状态。
         tool_cmd_topic_ = node_->declare_parameter<std::string>("tool_cmd_topic", "tool_cmd");
+        solve_ik_service_ = node_->declare_parameter<std::string>("solve_ik_service", solve_ik_service_);
     }
 }
 
@@ -177,19 +182,29 @@ bool TaskExecutor::build_components(std::string* error) {
         status_sink_);
 
     BoxMotionConfig box_config;
-    box_config.frame            = config_.box_move.frame;
-    box_config.tool_offset      = config_.box_move.tool_offset;
-    box_config.target_timeout   = config_.box_move.target_timeout;
-    box_config.max_age          = config_.box_move.max_age;
-    box_config.box_move_tool_axis = box_move_tool_axis_;
-    box_config.tool_axis          = tool_axis_;
-    box_motion_                   = std::make_unique<BoxMotion>(
-        *ctx_, *ctx_, *position_motion_, *clock_, node_->get_clock(), node_->get_logger(), box_config);
+    box_config.frame                    = config_.box_move.frame;
+    box_config.tool_offset              = config_.box_move.tool_offset;
+    box_config.target_timeout           = config_.box_move.target_timeout;
+    box_config.max_age                  = config_.box_move.max_age;
+    box_config.snapshot_drift_tolerance = config_.pregrasp.snapshot_drift_tolerance;
+    box_config.box_move_tool_axis       = box_move_tool_axis_;
+    box_config.tool_axis                = tool_axis_;
+    box_target_store_                   = std::make_unique<BoxTargetStore>();
+    box_motion_                         = std::make_unique<BoxMotion>(
+        *ctx_, *ctx_, *position_motion_, *clock_, node_->get_clock(), node_->get_logger(), box_config,
+        box_target_store_.get());
+
+    pregrasp_target_resolver_ = std::make_unique<BoxTargetResolver>(
+        *ctx_, *ctx_, *clock_, node_->get_clock(), node_->get_logger(),
+        BoxTargetConfig{config_.box_move.max_age, config_.box_move.target_timeout});
+    ik_client_ = std::make_unique<RosIkClient>(
+        node_, solve_ik_service_, config_.pregrasp.service_wait_s, config_.pregrasp.request_timeout_s);
+    pregrasp_planner_ = std::make_unique<PregraspPlanner>(*ik_client_, *clock_, node_->get_logger());
 
     timed_state_motion_ = std::make_unique<TimedStateMotion>(*state_waiter_, *clock_, node_->get_logger());
     tool_publisher_     = std::make_unique<ToolCommandPublisher>(*node_, tool_cmd_topic_);
 
-    stdin_console_ = std::make_unique<StdinConsoleInput>();
+
     JointConsoleConfig console_config;
     console_config.joint_names      = ctx_->options().joints;
     console_config.joint_min        = config_.joint_limits.min;
@@ -224,7 +239,7 @@ bool TaskExecutor::build_components(std::string* error) {
         return false;
     }
     if (!add(std::make_unique<JointConsoleHandler>(
-            *joint_console_motion_, *stdin_console_, std::move(ui_factory), [this] { used_ui_ = true; }))) {
+            *joint_console_motion_, nullptr, std::move(ui_factory), [this] { used_ui_ = true; }))) {
         return false;
     }
     if (!add(std::make_unique<TaskSpaceMoveHandler>("cart_move", "cart_traj", *cart_motion_))) {
@@ -240,6 +255,11 @@ bool TaskExecutor::build_components(std::string* error) {
         return false;
     }
     if (!add(std::make_unique<BoxMoveHandler>(*box_motion_, config_))) {
+        return false;
+    }
+    if (!add(std::make_unique<BoxPregraspHandler>(
+            *pregrasp_target_resolver_, *box_target_store_, *pregrasp_planner_, *joint_motion_, *ctx_, *ctx_,
+            config_, box_move_tool_axis_, tool_axis_, node_->get_logger()))) {
         return false;
     }
     if (!add(std::make_unique<ToolHandler>(*tool_publisher_, config_.tool, node_->get_logger()))) {

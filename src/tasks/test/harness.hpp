@@ -13,12 +13,15 @@
 #include <robot_msgs/tool_axis.hpp>
 
 #include "box_motion.hpp"
+#include "box_target.hpp"
 #include "cart_motion.hpp"
 #include "config/task_config.hpp"
 #include "joint_motion.hpp"
 #include "motion_common.hpp"
 #include "position_motion.hpp"
+#include "pregrasp_planner.hpp"
 #include "steps/box_move/box_move_handler.hpp"
+#include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
 #include "steps/idel/idel_handler.hpp"
@@ -82,9 +85,16 @@ struct Harness {
                                   {}};
     BoxMotion box_motion{targets, frames, position_motion, clock, ros_clock, logger,
                          BoxMotionConfig{config.box_move.frame, config.box_move.tool_offset,
-                                         config.box_move.target_timeout, config.box_move.max_age, false,
+                                         config.box_move.target_timeout, config.box_move.max_age,
+                                         config.pregrasp.snapshot_drift_tolerance, false,
                                          robot_msgs::tool_axis::ToolAxis::PlusZ}};
     TimedStateMotion timed_state{states, clock, logger};
+
+    FakeIkClient ik_client;
+    BoxTargetStore target_store;
+    BoxTargetResolver target_resolver{targets, frames, clock, ros_clock, logger,
+                                      BoxTargetConfig{config.box_move.max_age, config.box_move.target_timeout}};
+    PregraspPlanner pregrasp_planner{ik_client, clock, logger};
 
     WaitHandler wait{clock};
     IdelHandler idel{controller, clock, IdelHandlerConfig{0.1, 0.1, 1.0}};
@@ -96,6 +106,8 @@ struct Harness {
     CartWaypointsHandler cart_waypoints{cart_motion};
     PosMoveHandler pos_move{position_motion, config};
     BoxMoveHandler box_move{box_motion, config};
+    BoxPregraspHandler box_pregrasp{target_resolver, target_store, pregrasp_planner, joint_motion, controller, frames,
+                                    config, true, robot_msgs::tool_axis::ToolAxis::PlusZ, logger};
     ToolHandler tool_handler{tool_sink, config.tool, logger};
     TeachHandler teach{timed_state};
     MeasureHandler measure{timed_state};

@@ -13,6 +13,8 @@
 namespace step_defaults {
 
 constexpr double kJointTolerance = 0.01;
+/// box_pregrasp 的关节到位容差：交接区 pregrasp 的已知静态残差约 0.019 rad
+constexpr double kPregraspTolerance = 0.02;
 constexpr double kCartTolerance  = 0.005;
 constexpr double kBoxTolerance   = 10.0;
 constexpr std::size_t kMaxWaypoints = 8;

@@ -41,13 +41,17 @@
  */
 class CartesianReference;
 class BoxMotion;
+class BoxTargetResolver;
+class BoxTargetStore;
 class CartMotion;
 class JointConsoleMotion;
 class JointMotion;
 class PositionMotion;
+class PregraspPlanner;
+class RosIkClient;
 class RosTaskClock;
 class StateWaiter;
-class StdinConsoleInput;
+
 class TaskConfigLoader;
 class TimedStateMotion;
 class ToolCommandPublisher;
@@ -141,6 +145,7 @@ private:
 
     TaskConfig config_;                ///< 当前任务的共享配置与序列
     std::string tool_cmd_topic_{"tool_cmd"}; ///< /tool_cmd 话题名
+    std::string solve_ik_service_{"/arm_controller/solve_ik"}; ///< 控制器 IK 服务名
     std::unique_ptr<TaskConfigLoader> loader_; ///< 配置加载器
     std::unique_ptr<RosTaskClock> clock_;      ///< 任务层时钟
     std::unique_ptr<StateWaiter> state_waiter_;
@@ -148,10 +153,14 @@ private:
     std::unique_ptr<JointMotion> joint_motion_;
     std::unique_ptr<CartMotion> cart_motion_;
     std::unique_ptr<PositionMotion> position_motion_;
+    std::unique_ptr<BoxTargetStore> box_target_store_;
     std::unique_ptr<BoxMotion> box_motion_;
+    std::unique_ptr<BoxTargetResolver> pregrasp_target_resolver_;
+    std::unique_ptr<RosIkClient> ik_client_;
+    std::unique_ptr<PregraspPlanner> pregrasp_planner_;
     std::unique_ptr<TimedStateMotion> timed_state_motion_;
     std::unique_ptr<ToolCommandPublisher> tool_publisher_;
-    std::unique_ptr<StdinConsoleInput> stdin_console_;
+
     std::unique_ptr<JointConsoleMotion> joint_console_motion_;
     /// 注册表放在最后：handler 持有组件引用，必须比组件先析构
     StepRegistry registry_;

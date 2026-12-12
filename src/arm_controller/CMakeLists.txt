@@ -67,6 +67,7 @@ pluginlib_export_plugin_description_file(hardware_interface arm_real_plugin.xml)
 
 add_library(arm_controller SHARED
   controller/src/controller.cpp
+  controller/src/solve_ik_service.cpp
   controller/src/sim_pid_controller.cpp
   controller/src/arm_real_interfaces.cpp
   arm/arm_fsm.cpp
@@ -84,6 +85,7 @@ add_library(arm_controller SHARED
   arm/default6dof_task.cpp
   arm/default4dof_task.cpp
   arm/xz_axis2d_task.cpp
+  arm/task_mapping_factory.cpp
   arm/model_from_urdf.cpp
   lib/calculate/arm.cpp
   lib/calculate/base_compensator.cpp

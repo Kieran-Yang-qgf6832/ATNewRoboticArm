@@ -37,6 +37,7 @@
  */
 
 #include "../inc/controller.hpp"
+#include "solve_ik_service.hpp"
 #include "log_throttle.hpp"
 
 #include <controller_interface/controller_interface.hpp>
@@ -394,6 +395,21 @@ controller_interface::CallbackReturn ArmController::on_init() {
         node->get_logger(), "task_mapping=%s, task_dim=%d（%s），real_mode=%s，allow_constrained_traj=%s",
         task_mapping.c_str(), fsm_factory->task_map_->task_dim(), mapping_desc, real_mode_ ? "true" : "false",
         allow_constrained_traj ? "true" : "false (position-constrained trajectories disabled)");
+
+    // 对外逆解服务：独立 ModelFromURDF + TaskMapping + ArmSolve 实例，运行在节点
+    // 服务线程。构造失败只告警——控制器实时路径本身不依赖该服务；失败时任务层
+    // box_pregrasp 会收到 NOT_AVAILABLE。
+    try {
+        solve_ik_service_ = std::make_shared<SolveIkService>(
+            node, urdf_path, node->get_parameter("end_effector_frame").as_string(), task_mapping,
+            node->get_parameter("tool_axis").as_string());
+        RCLCPP_INFO(
+            node->get_logger(), "SolveIK service available at %s", solve_ik_service_->service_name().c_str());
+    } catch (const std::exception& error) {
+        RCLCPP_ERROR(
+            node->get_logger(), "failed to start SolveIK service: %s (box_pregrasp will be unavailable)",
+            error.what());
+    }
 
     // O19：力矩前馈斜率限制（0 = 关闭）。这里打出生效值——默认为 300 N·m/s 时，
     // 21 N·m 的阶跃在 100 Hz 实机上走 7 帧（约 70 ms），固件看不到阶跃。

@@ -20,8 +20,8 @@ public:
     /// 创建 Qt 输入源；参数为步骤的默认执行时间
     using UiFactory = std::function<std::unique_ptr<IConsoleInput>(double default_duration)>;
 
-    JointConsoleHandler(JointConsoleMotion& motion, IConsoleInput& terminal_input, UiFactory ui_factory,
-                        std::function<void()> mark_ui_used);
+    JointConsoleHandler(JointConsoleMotion& motion, std::unique_ptr<IConsoleInput> terminal_input,
+                        UiFactory ui_factory, std::function<void()> mark_ui_used);
 
     const StepDescriptor& descriptor() const override;
 
@@ -31,7 +31,7 @@ public:
 
 private:
     JointConsoleMotion& motion_;
-    IConsoleInput& terminal_input_;
+    std::unique_ptr<IConsoleInput> terminal_input_;
     UiFactory ui_factory_;
     std::function<void()> mark_ui_used_;
     std::unique_ptr<IConsoleInput> ui_input_;

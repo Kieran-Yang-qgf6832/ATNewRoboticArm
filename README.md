@@ -92,6 +92,9 @@ ros2 launch launch_pack arm_task_vision_sim.launch.py \
 # 六轴交接区 wide 限位无碰撞到位测试（joint5 ±0.8，物块不参与碰撞）
 ros2 launch launch_pack handover_collision_sim.launch.py
 
+# 自动 box_pregrasp 验收（仿真专用 joint5 ±1.2；实机 10cm 限制见 docs/bugs O45）
+ros2 launch launch_pack handover_pregrasp_sim.launch.py
+
 # 基座运动补偿 / 末端惯性空间保持（mocap 基座 + 动态 TF）
 ros2 launch arm_base_motion inertial_hold_sim.launch.py
 ros2 run arm_base_motion evaluate_inertial_hold.py --duration 30

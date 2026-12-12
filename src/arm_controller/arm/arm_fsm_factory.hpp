@@ -32,6 +32,7 @@
 #include "model_from_urdf.hpp"
 #include "modelbase.hpp"
 #include "task.hpp"
+#include "task_mapping_factory.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -91,41 +92,13 @@ public:
         model_ = std::make_shared<ModelFromURDF>(node->get_parameter("urdf_path").as_string(), end_effector_frame);
 
         // 任务空间映射由臂型配置的 task_mapping 决定；必须在 ArmSolve 构造前选好，
-        // 否则 IKSolver 会持有错误的映射对象。
+        // 否则 IKSolver 会持有错误的映射对象。选择规则与 SolveIK 服务共用
+        // make_task_mapping()，避免两份实现漂移。
         const std::string task_mapping =
             node->has_parameter("task_mapping") ? node->get_parameter("task_mapping").as_string() : "full_6dof";
         const std::string tool_axis_name =
             node->has_parameter("tool_axis") ? node->get_parameter("tool_axis").as_string() : "";
-        robot_msgs::tool_axis::ToolAxis tool_axis;
-        if (!robot_msgs::tool_axis::parse(tool_axis_name, &tool_axis)) {
-            throw std::runtime_error(
-                "tool_axis='" + tool_axis_name + "' 非法或缺失：臂型配置必须提供 "
-                "plus_x/minus_x/plus_y/minus_y/plus_z/minus_z");
-        }
-        const auto local_components = robot_msgs::tool_axis::unit(tool_axis);
-        const Eigen::Vector3d local_tool_axis(
-            local_components[0], local_components[1], local_components[2]);
-
-        if (task_mapping == "full_6dof") {
-            auto mapping = std::make_shared<Default6DofTaskSpaceMapping>();
-            mapping->set_tool_axis(local_tool_axis);
-            task_map_ = mapping;
-        } else if (task_mapping == "tool_axis_5d") {
-            auto mapping = std::make_shared<Default6DofTaskSpaceMapping>();
-            mapping->set_roll_free(true);
-            mapping->set_tool_axis(local_tool_axis);
-            task_map_ = mapping;
-        } else if (task_mapping == "xyz_q4") {
-            task_map_ = std::make_shared<Default4DofTaskSpaceMapping>();
-        } else if (task_mapping == "xz_axis2d") {
-            if (tool_axis != robot_msgs::tool_axis::ToolAxis::MinusX) {
-                throw std::runtime_error("xz_axis2d 只支持 tool_axis=minus_x，收到 '" + tool_axis_name + "'");
-            }
-            // 让出 y 位置、改控工具 -x 指向（yaw/pitch），2026-12-02 新增。
-            task_map_ = std::make_shared<XZAxis2DTaskMapping>();
-        } else {
-            throw std::runtime_error("task_mapping must be full_6dof, tool_axis_5d, xyz_q4 or xz_axis2d");
-        }
+        task_map_  = make_task_mapping(task_mapping, tool_axis_name);
         task_dof_  = static_cast<std::size_t>(task_map_->task_dim());
         arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_); // 加载机器人模型
 

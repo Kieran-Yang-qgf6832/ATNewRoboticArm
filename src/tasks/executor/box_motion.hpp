@@ -5,12 +5,14 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include <rclcpp/clock.hpp>
 #include <rclcpp/logger.hpp>
 #include <robot_msgs/tool_axis.hpp>
 
+#include "box_target.hpp"
 #include "clock.hpp"
 #include "position_motion.hpp"
 #include "step_handler.hpp"
@@ -21,6 +23,7 @@ struct BoxMotionConfig {
     double tool_offset{0.039};
     double target_timeout{5.0};
     double max_age{0.5};
+    double snapshot_drift_tolerance{0.01};
     bool box_move_tool_axis{true};
     robot_msgs::tool_axis::ToolAxis tool_axis{robot_msgs::tool_axis::ToolAxis::PlusZ};
 };
@@ -28,7 +31,8 @@ struct BoxMotionConfig {
 class BoxMotion {
 public:
     BoxMotion(ITargetFaceProvider& targets, IFrameProvider& frames, PositionMotion& position, ITaskClock& clock,
-              rclcpp::Clock::SharedPtr ros_clock, rclcpp::Logger logger, BoxMotionConfig config);
+              rclcpp::Clock::SharedPtr ros_clock, rclcpp::Logger logger, BoxMotionConfig config,
+              BoxTargetStore* target_store = nullptr);
 
     StepResult run_box_move(const Step& step);
 
@@ -40,4 +44,6 @@ private:
     rclcpp::Clock::SharedPtr ros_clock_;
     rclcpp::Logger logger_;
     BoxMotionConfig config_;
+    std::unique_ptr<BoxTargetResolver> resolver_;
+    BoxTargetStore* target_store_{nullptr};
 };

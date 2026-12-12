@@ -157,6 +157,37 @@ TEST(HandlerRun, JointConsoleAcceptsScriptedInput) {
     EXPECT_TRUE(input.ended);
 }
 
+TEST(HandlerRun, BoxPregraspAcquiresTargetAndMoves) {
+    Harness harness;
+    harness.targets.target.valid          = true;
+    harness.targets.target.child_frame_id = "target_face";
+    harness.targets.target.header.stamp   = harness.ros_clock->now();
+    harness.frames.lookup_pose            = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    harness.frames.lookup_quaternion      = {0.0, 0.0, 0.0, 1.0};
+    harness.frames.pose                   = {0.1, 0.2, 0.3, 0.0, 0.0, 0.0};
+    harness.frames.quaternion             = {0.0, 0.0, 0.0, 1.0};
+    harness.ik_client.predicate           = [](const IkRequest&) { return true; };
+
+    Step step = make_step("box_pregrasp");
+    step.frame       = "target_face";
+    step.tool_offset = 0.039;
+    step.duration    = 0.1;
+    step.tolerance   = 0.01;
+
+    std::string error;
+    ASSERT_TRUE(harness.box_pregrasp.validate(&step, &error)) << error;
+    const StepResult result = harness.box_pregrasp.run(step);
+    EXPECT_TRUE(result.ok) << result.message;
+    EXPECT_EQ(harness.ik_client.requests.size(), 1U);
+    EXPECT_EQ(harness.ik_client.requests.front().mode,
+              robot_msgs::srv::SolveIK::Request::MODE_POSITION_TOOL_AXIS);
+    EXPECT_TRUE(harness.trajectory.joint_published);
+
+    BoxTargetSnapshot stored;
+    ASSERT_TRUE(harness.target_store.peek(&stored));
+    EXPECT_TRUE(stored.valid);
+}
+
 TEST(HandlerRun, BoxMoveTimesOutWithoutTarget) {
     Harness harness;
     harness.targets.have = false;

@@ -22,6 +22,7 @@ StepRegistry make_registry() {
     add(StepDescriptor{true, "wait", false, true, nullptr});
     add(StepDescriptor{true, "idel", false, false, "idel"});
     add(StepDescriptor{true, "joint_move", false, true, "joint_traj"});
+    add(StepDescriptor{true, "box_pregrasp", false, false, "joint_traj"});
     return registry;
 }
 
@@ -50,6 +51,10 @@ TEST(ParseStep, TableDrivenSyntaxAndWhitelist) {
         {"non sequence target", "{type: joint_move, duration: 1.0, target: 1.0}", false, "'target' must be a list"},
         {"bad waypoints", "{type: joint_move, duration: 1.0, waypoints: [1.0]}", false, "waypoints[0]"},
         {"non bool ui", "{type: joint_move, duration: 1.0, ui: 3}", false, "malformed step"},
+        {"box_pregrasp overrides", "{type: box_pregrasp, pregrasp_distance: 0.12}", true, ""},
+        {"pregrasp field on other type", "{type: joint_move, pregrasp_distance: 0.12}", false,
+         "only valid for box_pregrasp"},
+        {"negative pregrasp distance", "{type: box_pregrasp, pregrasp_distance: -0.1}", false, "non-negative"},
         {"malformed yaml", "{type: wait, duration: 1.0", false, "malformed"},
     };
 

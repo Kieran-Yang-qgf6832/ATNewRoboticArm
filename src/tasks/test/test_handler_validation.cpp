@@ -252,6 +252,33 @@ TEST(HandlerValidation, WaitAndIdelRejectExtraFields) {
     EXPECT_NE(error.find("idel accepts no fields"), std::string::npos);
 }
 
+TEST(HandlerValidation, BoxPregraspDefaultsAndFieldRules) {
+    Harness harness;
+    Step step = make_step("box_pregrasp");
+
+    std::string error;
+    ASSERT_TRUE(harness.box_pregrasp.validate(&step, &error)) << error;
+    EXPECT_EQ(step.frame, harness.config.box_move.frame);
+    EXPECT_DOUBLE_EQ(step.tool_offset, harness.config.box_move.tool_offset);
+    EXPECT_DOUBLE_EQ(step.duration, 4.0);
+    EXPECT_DOUBLE_EQ(step.tolerance, 0.02);
+
+    Step bad_offset = make_step("box_pregrasp");
+    bad_offset.offset = {0.0, 0.0};
+    EXPECT_FALSE(harness.box_pregrasp.validate(&bad_offset, &error));
+    EXPECT_NE(error.find("3-element 'offset'"), std::string::npos);
+
+    Step non_box_field = make_step("box_pregrasp");
+    non_box_field.orientation = {0.0, 0.0, 0.0, 1.0};
+    EXPECT_FALSE(harness.box_pregrasp.validate(&non_box_field, &error));
+    EXPECT_NE(error.find("accepts only"), std::string::npos);
+
+    Step negative = make_step("box_pregrasp");
+    negative.pregrasp_distance = -0.1;
+    EXPECT_FALSE(harness.box_pregrasp.validate(&negative, &error));
+    EXPECT_NE(error.find("non-negative"), std::string::npos);
+}
+
 TEST(HandlerValidation, JointConsoleDurationAndFields) {
 
     JointConsoleConfig console_config;
@@ -267,8 +294,7 @@ TEST(HandlerValidation, JointConsoleDurationAndFields) {
     StateWaiter states(controller, clock, StateWaiterConfig{1.0, 0.1});
     JointConsoleMotion motion(controller, controller, trajectory, states, clock, console_config,
                               rclcpp::get_logger("tasks_test"));
-    FakeConsoleInput terminal;
-    JointConsoleHandler handler(motion, terminal, [](double) { return std::unique_ptr<IConsoleInput>(); },
+    JointConsoleHandler handler(motion, nullptr, [](double) { return std::unique_ptr<IConsoleInput>(); },
                                 [] {});
 
     std::string error;

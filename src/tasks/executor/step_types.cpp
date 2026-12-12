@@ -58,7 +58,8 @@ const Entry* find_entry(const std::string& type) {
 bool is_allowed_field(const std::string& key) {
     static const char* kAllowed[] = {
         "type", "duration", "tolerance", "to", "target", "waypoints", "offset", "position", "orientation",
-        "frame", "tool_offset", "max_drift_deg", "action", "ui"};
+        "frame", "tool_offset", "max_drift_deg", "action", "ui", "pregrasp_distance",
+        "pregrasp_search_radius", "pregrasp_search_step"};
     for (const char* allowed : kAllowed) {
         if (key == allowed) {
             return true;
@@ -123,6 +124,9 @@ static bool parse_step_impl(const YAML::Node& node, const std::function<StepDesc
             const std::string key = field.first.as<std::string>();
             if (!is_allowed_field(key)) {
                 return fail("unknown field '" + key + "' in step of type '" + step->type + "'");
+            }
+            if (key.rfind("pregrasp_", 0) == 0 && step->type != "box_pregrasp") {
+                return fail("field '" + key + "' is only valid for box_pregrasp");
             }
         }
 
@@ -241,6 +245,33 @@ static bool parse_step_impl(const YAML::Node& node, const std::function<StepDesc
             step->max_drift_deg = node["max_drift_deg"].as<double>();
             if (step->max_drift_deg < 0.0) {
                 return fail("'max_drift_deg' must be non-negative");
+            }
+        }
+        if (node["pregrasp_distance"]) {
+            if (!node["pregrasp_distance"].IsScalar()) {
+                return fail("'pregrasp_distance' must be a number");
+            }
+            step->pregrasp_distance = node["pregrasp_distance"].as<double>();
+            if (step->pregrasp_distance < 0.0) {
+                return fail("'pregrasp_distance' must be non-negative");
+            }
+        }
+        if (node["pregrasp_search_radius"]) {
+            if (!node["pregrasp_search_radius"].IsScalar()) {
+                return fail("'pregrasp_search_radius' must be a number");
+            }
+            step->pregrasp_search_radius = node["pregrasp_search_radius"].as<double>();
+            if (step->pregrasp_search_radius < 0.0) {
+                return fail("'pregrasp_search_radius' must be non-negative");
+            }
+        }
+        if (node["pregrasp_search_step"]) {
+            if (!node["pregrasp_search_step"].IsScalar()) {
+                return fail("'pregrasp_search_step' must be a number");
+            }
+            step->pregrasp_search_step = node["pregrasp_search_step"].as<double>();
+            if (step->pregrasp_search_step < 0.0) {
+                return fail("'pregrasp_search_step' must be non-negative");
             }
         }
     } catch (const std::exception& exception) {

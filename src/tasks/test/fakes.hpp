@@ -6,6 +6,7 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -17,6 +18,7 @@
 
 #include "clock.hpp"
 #include "io/console_input.hpp"
+#include "io/ik_client.hpp"
 #include "motion_common.hpp"
 #include "step_handler.hpp"
 #include "step_interfaces.hpp"
@@ -35,6 +37,30 @@ public:
     double now_{0.0};
     double total_sleep_{0.0};
     bool ros_ok_{true};
+};
+
+class FakeIkClient : public IIkClient {
+public:
+    std::function<bool(const IkRequest&)> predicate;
+    std::vector<IkRequest> requests;
+    FakeClock* clock{nullptr};
+    double seconds_per_call{0.0};
+
+    IkResponse solve(const IkRequest& request) override {
+        requests.push_back(request);
+        if (clock != nullptr) {
+            clock->now_ += seconds_per_call;
+        }
+        IkResponse response;
+        response.success = predicate ? predicate(request) : false;
+        if (response.success) {
+            response.joints = request.seed;
+        } else {
+            response.error_code = robot_msgs::srv::SolveIK::Request::UNREACHABLE;
+            response.message    = "unreachable";
+        }
+        return response;
+    }
 };
 
 class FakeController : public IControllerStateClient, public IJointStateProvider {

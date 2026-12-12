@@ -172,6 +172,76 @@ bool parse_box_move_section(const YAML::Node& root, BoxMoveConfig* box, std::str
     return true;
 }
 
+bool parse_pregrasp_section(const YAML::Node& root, PregraspConfig* pregrasp, std::string* error) {
+    if (!root["pregrasp"]) {
+        return true;
+    }
+    const YAML::Node& node = root["pregrasp"];
+    if (!node.IsMap()) {
+        return fail_message(error, "'pregrasp' must be a mapping");
+    }
+
+    const auto read_double = [&](const char* key, double* target, bool allow_zero) {
+        if (!node[key]) {
+            return true;
+        }
+        if (!node[key].IsScalar()) {
+            return fail_message(error, std::string("'pregrasp.") + key + "' must be a number");
+        }
+        const double value = node[key].as<double>();
+        if (!std::isfinite(value) || (allow_zero ? value < 0.0 : !(value > 0.0))) {
+            return fail_message(
+                error, std::string("'pregrasp.") + key + "' must be a finite "
+                           + (allow_zero ? "non-negative" : "positive") + " number");
+        }
+        *target = value;
+        return true;
+    };
+
+    if (!read_double("distance", &pregrasp->distance, false)) {
+        return false;
+    }
+    if (!read_double("search_radius", &pregrasp->search_radius, true)) {
+        return false;
+    }
+    if (!read_double("search_step", &pregrasp->search_step, false)) {
+        return false;
+    }
+    if (!read_double("snapshot_drift_tolerance", &pregrasp->snapshot_drift_tolerance, true)) {
+        return false;
+    }
+    if (!read_double("service_wait_s", &pregrasp->service_wait_s, false)) {
+        return false;
+    }
+    if (!read_double("request_timeout_s", &pregrasp->request_timeout_s, false)) {
+        return false;
+    }
+    if (!read_double("search_budget_s", &pregrasp->search_budget_s, false)) {
+        return false;
+    }
+
+    if (node["direction_count"]) {
+        if (!node["direction_count"].IsScalar()) {
+            return fail_message(error, "'pregrasp.direction_count' must be an integer");
+        }
+        const int value = node["direction_count"].as<int>();
+        if (value < 0 || value > 64) {
+            return fail_message(error, "'pregrasp.direction_count' must be within 0..64");
+        }
+        pregrasp->direction_count = value;
+    }
+
+    for (const auto& entry : node) {
+        const std::string key = entry.first.as<std::string>();
+        if (key != "distance" && key != "search_radius" && key != "search_step"
+            && key != "snapshot_drift_tolerance" && key != "service_wait_s" && key != "request_timeout_s"
+            && key != "search_budget_s" && key != "direction_count") {
+            return fail_message(error, "unknown field 'pregrasp." + key + "'");
+        }
+    }
+    return true;
+}
+
 bool parse_joint_limits_section(const YAML::Node& root, const std::vector<std::string>& joints,
                                 JointLimitConfig* limits, std::string* error) {
     const std::size_t joint_count = joints.size();
@@ -316,6 +386,9 @@ bool TaskConfigLoader::load_globals(const YAML::Node& root, TaskConfig* config, 
             return false;
         }
         if (!parse_box_move_section(root, &config->box_move, error)) {
+            return false;
+        }
+        if (!parse_pregrasp_section(root, &config->pregrasp, error)) {
             return false;
         }
         if (!parse_joint_limits_section(root, options_.joints, &config->joint_limits, error)) {

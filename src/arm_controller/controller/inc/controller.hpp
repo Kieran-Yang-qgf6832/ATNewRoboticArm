@@ -48,6 +48,8 @@
  */
 namespace arm_controller {
 
+class SolveIkService;
+
 /**
  * @class ArmController
  * @brief 机械臂 ros2_control 控制器插件
@@ -283,6 +285,13 @@ private:
 
     /// 状态机工厂共享指针，持有机器人模型、求解器并承载各控制状态
     std::shared_ptr<FSMArmControlFactory> fsm_factory;
+    /**
+     * @brief 对外 SolveIK 服务
+     *
+     * 使用独立的模型/映射/求解器实例，运行在节点服务线程，不进入 500 Hz 实时回路；
+     * 构造失败只告警，不影响控制器本身。
+     */
+    std::shared_ptr<SolveIkService> solve_ik_service_;
     /**
      * @brief 是否在实机模式下运行
      *

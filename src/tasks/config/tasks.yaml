@@ -115,6 +115,21 @@ box_move:
   target_timeout: 5.0
   max_age: 0.5
 
+# box_pregrasp 的自动预抓取参数。
+# 首选点 = box_move 的 link6 目标沿箱外法线退 distance；不可解时以首选点为球心，
+# 先试当前位置方向，再试箱外半球均匀方向，每个方向按 search_step 由近到远搜索。
+# service_wait_s / request_timeout_s / search_budget_s 决定 SolveIK 的等待与总预算。
+# snapshot_drift_tolerance：box_move 重读目标与 pregrasp 快照的允许位置差。
+pregrasp:
+  distance: 0.10
+  search_radius: 0.10
+  search_step: 0.01
+  snapshot_drift_tolerance: 0.01
+  service_wait_s: 5.0
+  request_timeout_s: 1.0
+  search_budget_s: 15.0
+  direction_count: 8
+
 # 交互输入的门禁（joint_console 专用）：超限只提示重输，一个运动指令都不下发。
 # 单位是**弧度**。这是有意收紧的安全门禁，不等同于 URDF <limit>：
 #   换模型时这里必须同步，否则拦的是旧限位。整段可省略 = 不检查。
@@ -543,6 +558,18 @@ sequences:
       - {type: joint_move, to: ready, duration: 5.0}
       - {type: wait, duration: 1.0}
       - {type: box_move, frame: target_face_big, duration: 4.0}
+      - {type: idel}
+
+  # 自动 pregrasp 验收：六轴 wide 场景 + target_face_big。
+  # box_pregrasp 读取视觉目标，沿箱外法线退 10 cm 作为首选点并调 SolveIK；
+  # 不可解时在箱外半球搜索。随后 box_move 复用快照；过期重读时漂移 >1 cm 判失败。
+  handover_box_pregrasp:
+    steps:
+      - {type: reset}
+      - {type: joint_move, to: ready, duration: 5.0}
+      - {type: wait, duration: 1.0}
+      - {type: box_pregrasp, frame: target_face_big, duration: 4.0}
+      - {type: box_move, frame: target_face_big, duration: 2.0}
       - {type: idel}
 
   # 无碰撞到位测试：宽限位模型 + 物块 geom 关闭碰撞。

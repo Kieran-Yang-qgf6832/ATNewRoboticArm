@@ -1,0 +1,21 @@
+# SolveIK：把 base 系 6 维位姿解成关节角
+# pose: [x, y, z, rx, ry, rz]（旋转向量）
+# seed: 迭代初值，长度必须等于控制器模型 dof
+uint8 MODE_POSITION_TOOL_AXIS=0
+uint8 MODE_FULL_6DOF=1
+
+uint8 OK=0
+uint8 UNREACHABLE=1
+uint8 NUMERICAL_FAILURE=2
+uint8 INVALID_REQUEST=3
+uint8 NOT_AVAILABLE=4
+uint8 LIMIT_VIOLATION=5
+
+uint8 mode
+float64[] pose
+float64[] seed
+---
+bool success
+uint8 error_code
+float64[] joints
+string message

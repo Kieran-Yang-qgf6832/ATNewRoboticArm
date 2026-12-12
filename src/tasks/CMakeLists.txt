@@ -44,9 +44,11 @@ add_library(tasks_core STATIC
   context/task_context.cpp
   executor/box_motion.cpp
   executor/box_orientation.cpp
+  executor/box_target.cpp
   executor/cart_motion.cpp
   executor/clock.cpp
   executor/config/task_config_loader.cpp
+  executor/io/ik_client.cpp
   executor/io/stdin_console_input.cpp
   executor/io/tool_command_publisher.cpp
   executor/joint_console_motion.cpp
@@ -54,9 +56,11 @@ add_library(tasks_core STATIC
   executor/motion_common.cpp
   executor/motion_math.cpp
   executor/position_motion.cpp
+  executor/pregrasp_planner.cpp
   executor/step_registry.cpp
   executor/step_types.cpp
   executor/steps/box_move/box_move_handler.cpp
+  executor/steps/box_pregrasp/box_pregrasp_handler.cpp
   executor/steps/cart_move/task_space_move_handler.cpp
   executor/steps/cart_waypoints/cart_waypoints_handler.cpp
   executor/steps/idel/idel_handler.cpp
@@ -160,6 +164,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_handler_validation tasks_core)
   ament_add_gtest(test_handler_run test/test_handler_run.cpp)
   target_link_libraries(test_handler_run tasks_core)
+  ament_add_gtest(test_box_target test/test_box_target.cpp)
+  target_link_libraries(test_box_target tasks_core)
+  ament_add_gtest(test_pregrasp_planner test/test_pregrasp_planner.cpp)
+  target_link_libraries(test_pregrasp_planner tasks_core)
 endif()
 
 ament_package()

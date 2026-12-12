@@ -2,10 +2,12 @@
 
 #include <utility>
 
-JointConsoleHandler::JointConsoleHandler(JointConsoleMotion& motion, IConsoleInput& terminal_input,
+#include "io/stdin_console_input.hpp"
+
+JointConsoleHandler::JointConsoleHandler(JointConsoleMotion& motion, std::unique_ptr<IConsoleInput> terminal_input,
                                          UiFactory ui_factory, std::function<void()> mark_ui_used)
     : motion_(motion)
-    , terminal_input_(terminal_input)
+    , terminal_input_(std::move(terminal_input))
     , ui_factory_(std::move(ui_factory))
     , mark_ui_used_(std::move(mark_ui_used)) {}
 
@@ -40,7 +42,12 @@ bool JointConsoleHandler::validate(Step* step, std::string* error) const {
 
 StepResult JointConsoleHandler::run(const Step& step) {
     if (!step.ui) {
-        return motion_.run(step, terminal_input_);
+        // 延迟创建 stdin 读线程：没有 joint_console 步骤的序列不应因为 getline 线程
+        // 持有 iostream 锁而在进程退出阶段卡住。
+        if (!terminal_input_) {
+            terminal_input_ = std::make_unique<StdinConsoleInput>();
+        }
+        return motion_.run(step, *terminal_input_);
     }
 
     if (mark_ui_used_) {

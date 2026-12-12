@@ -45,6 +45,10 @@ struct Step {
     bool has_tool_offset{false};     ///< 步骤是否显式给出 tool_offset（区分 0 与“未写”）
     bool ui{false};                  ///< joint_console：true = 打开 Qt 输入窗口
     double max_drift_deg{0.0};       ///< pos_move：姿态漂移告警阈值（度）；0 = 用配置默认值
+    /// box_pregrasp：覆盖全局 pregrasp 段的搜索参数；0 = 用全局默认
+    double pregrasp_distance{0.0};
+    double pregrasp_search_radius{0.0};
+    double pregrasp_search_step{0.0};
     int yaml_line{0};                ///< 在 YAML 中的行号（1 起），用于报错定位
 };
 

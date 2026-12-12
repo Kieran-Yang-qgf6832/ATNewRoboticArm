@@ -15,92 +15,60 @@
 
 BoxMotion::BoxMotion(ITargetFaceProvider& targets, IFrameProvider& frames, PositionMotion& position,
                      ITaskClock& clock, rclcpp::Clock::SharedPtr ros_clock, rclcpp::Logger logger,
-                     BoxMotionConfig config)
+                     BoxMotionConfig config, BoxTargetStore* target_store)
     : targets_(targets)
     , frames_(frames)
     , position_(position)
     , clock_(clock)
     , ros_clock_(std::move(ros_clock))
     , logger_(logger)
-    , config_(std::move(config)) {}
+    , config_(std::move(config))
+    , resolver_(std::make_unique<BoxTargetResolver>(
+          targets_, frames_, clock_, ros_clock_, logger_,
+          BoxTargetConfig{config_.max_age, config_.target_timeout}))
+    , target_store_(target_store) {}
 
 StepResult BoxMotion::run_box_move(const Step& step) {
     const std::string frame  = step.frame;
     const double tool_offset = step.tool_offset;
-    const double deadline    = clock_.monotonic_seconds() + config_.target_timeout;
-    robot_msgs::msg::TargetFace target;
-    std::vector<double> face_pose;
-    std::vector<double> face_quaternion;
-    rclcpp::Time tf_stamp;
-    double target_age = 0.0;
-    bool have_target  = false;
-    std::string last_reason = "no TargetFace message received yet";
 
-    while (clock_.ros_ok()) {
-        if (targets_.latest_target_face(frame, &target)) {
-            if (!target.valid) {
-                last_reason = "TargetFace.valid=false";
-            } else if (target.child_frame_id != frame) {
-                last_reason = "TargetFace.child_frame_id='" + target.child_frame_id + "' != '" + frame + "'";
-            } else {
-                const rclcpp::Time stamp(target.header.stamp, ros_clock_->get_clock_type());
-                const double age = (ros_clock_->now() - stamp).seconds();
-                if (std::abs(age) > config_.max_age) {
-                    last_reason = "TargetFace stamp age " + format_number(age, 3) + " s exceeds max_age "
-                                  + format_number(config_.max_age, 3) + " s (check use_sim_time)";
-                } else if (frames_.lookup_frame_pose(frame, &face_pose, &face_quaternion, &tf_stamp)) {
-                    const double tf_age = (ros_clock_->now() - tf_stamp).seconds();
-                    if (std::abs(tf_age) <= config_.max_age) {
-                        target_age  = age;
-                        have_target = true;
-                        break;
-                    }
-                    last_reason = "TF stamp age " + format_number(tf_age, 3) + " s exceeds max_age "
-                                  + format_number(config_.max_age, 3) + " s";
-                } else {
-                    last_reason = "TF base_link -> " + frame + " is not available yet";
-                }
+    BoxTargetSnapshot snapshot;
+    BoxTargetSnapshot previous;
+    const bool had_previous = target_store_ != nullptr && target_store_->peek(&previous);
+    if (target_store_ == nullptr || !target_store_->load_fresh(config_.max_age, ros_clock_, &snapshot)) {
+        std::string acquire_error;
+        if (!resolver_->acquire(frame, &snapshot, &acquire_error)) {
+            return StepResult::failure("box_move: " + acquire_error);
+        }
+        if (had_previous) {
+            const double drift = BoxTargetStore::position_distance(previous, snapshot);
+            if (drift > config_.snapshot_drift_tolerance) {
+                return StepResult::failure(
+                    "box_move: target moved " + format_number(drift, 4) + " m since box_pregrasp (tolerance "
+                    + format_number(config_.snapshot_drift_tolerance, 4)
+                    + " m); refusing to approach a stale target");
             }
         }
-        if (clock_.monotonic_seconds() >= deadline) {
-            break;
-        }
-        clock_.sleep_with_spin(0.02);
     }
 
-    if (!have_target) {
-        return StepResult::failure(
-            "box_move: no valid target in frame '" + frame + "' within " + format_number(config_.target_timeout, 2)
-            + " s (last state: " + last_reason + "); check the detector, the frame name and use_sim_time");
+    BoxGoal goal;
+    std::string goal_error;
+    if (!resolver_->resolve_goal(
+            snapshot, tool_offset, step.offset, config_.box_move_tool_axis, config_.tool_axis, &goal, &goal_error)) {
+        return StepResult::failure("box_move: " + goal_error);
     }
 
-    tf2::Quaternion q_face(face_quaternion[0], face_quaternion[1], face_quaternion[2], face_quaternion[3]);
-    q_face.normalize();
-    tf2::Vector3 face_z = tf2::Matrix3x3(q_face) * tf2::Vector3(0.0, 0.0, 1.0);
-    if (face_z.length() < 1e-9) {
-        return StepResult::failure("box_move: target_face orientation is degenerate; cannot compute standoff");
-    }
-    face_z.normalize();
-    const tf2::Vector3 normal_base = -face_z;
+    const double target_age              = snapshot.age;
+    const std::vector<double>& face_pose = snapshot.face_position;
+    const tf2::Vector3 normal_base(goal.normal[0], goal.normal[1], goal.normal[2]);
+    const tf2::Vector3 face_z = -normal_base;
 
-    Step resolved = step;
-    resolved.type = "box_move";
-    resolved.position = {
-        face_pose[0] + tool_offset * normal_base.x(),
-        face_pose[1] + tool_offset * normal_base.y(),
-        face_pose[2] + tool_offset * normal_base.z(),
-    };
-    if (!step.offset.empty()) {
-        resolved.position[0] += step.offset[0];
-        resolved.position[1] += step.offset[1];
-        resolved.position[2] += step.offset[2];
-    }
-    if (config_.box_move_tool_axis) {
-        if (!make_box_tool_orientation(face_quaternion, config_.tool_axis, &resolved.orientation)) {
-            return StepResult::failure(
-                "box_move: cannot derive a tool orientation for tool_axis="
-                + std::string(robot_msgs::tool_axis::name(config_.tool_axis)));
-        }
+    Step resolved     = step;
+    resolved.type     = "box_move";
+    resolved.position = goal.position;
+    resolved.orientation.clear();
+    if (!goal.orientation.empty()) {
+        resolved.orientation = goal.orientation;
     }
     resolved.max_drift_deg = 0.0;
 
