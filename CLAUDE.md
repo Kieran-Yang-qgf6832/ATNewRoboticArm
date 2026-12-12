@@ -29,6 +29,17 @@ AI 助手的工作规则。项目概况与快速开始见 [README.md](README.md)
 
 完整约束与理由见 [设计约束 C1–C10](docs/adr/2026-11-13/1928-设计约束C1-C10.md)。
 
+## 构建规则
+
+- **统一用 `./build.sh` 构建，不要直接跑 `colcon build`**：脚本固定 `/usr/bin/python3`、
+  从 `PATH` 摘掉 pixi，并校验 `catkin_pkg` / `empy`；直接用 `colcon build` 会选中 pixi 的
+  Python，rosidl 接口包报 `No module named 'em'` / `'catkin_pkg'`。
+- colcon 参数原样透传（如 `./build.sh --packages-select arm_controller`）；`--cmake-args`
+  已被脚本占用，不要再传。
+- 不要混用普通 `colcon build` 与 `./build.sh`（`--symlink-install`）构建同一包，否则会报
+  `existing path cannot be removed: Is a directory`；混用后需清理该包的 `build/`、`install/` 再重建。
+- 细节见 [01-环境依赖与构建](docs/execute/01-环境依赖与构建.md)。
+
 ## 引用与文档维护
 
 - 引用缺陷**直指条目文件**（如 `docs/bugs/2026-10-13/1202-辨识加速度由速度二次求导.md`），
