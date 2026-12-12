@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# idel 步骤的默认参数（层：step 默认 < tasks.yaml 全局配置 < 序列步骤字段）。
+# idel 没有可省略的参数，步骤只允许 duration / tolerance。
+type: idel

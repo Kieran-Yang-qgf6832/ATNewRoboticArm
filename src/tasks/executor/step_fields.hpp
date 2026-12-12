@@ -1,0 +1,41 @@
+/**
+ * @file step_fields.hpp
+ * @brief 步骤字段使用情况（语法层字段是否被显式给出）
+ */
+
+#pragma once
+
+#include "step_types.hpp"
+
+struct StepFieldUsage {
+    bool target{false};
+    bool waypoints{false};
+    bool to{false};
+    bool offset{false};
+    bool action{false};
+    bool orientation{false};
+    bool frame{false};
+    bool tool_offset{false};
+    bool ui{false};
+    bool position{false};
+    bool max_drift{false};
+
+    explicit StepFieldUsage(const Step& step)
+        : target(!step.target.empty())
+        , waypoints(!step.waypoints.empty())
+        , to(!step.to.empty())
+        , offset(!step.offset.empty())
+        , action(!step.action.empty())
+        , orientation(!step.orientation.empty())
+        , frame(!step.frame.empty())
+        , tool_offset(step.has_tool_offset)
+        , ui(step.ui)
+        , position(!step.position.empty())
+        , max_drift(step.max_drift_deg > 0.0) {}
+
+    /// @return 是否使用了任何可选字段
+    bool any() const {
+        return target || waypoints || to || offset || action || orientation || frame || tool_offset || ui || position
+               || max_drift;
+    }
+};

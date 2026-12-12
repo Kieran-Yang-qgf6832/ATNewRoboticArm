@@ -41,13 +41,19 @@
 #include <robot_msgs/msg/target_face.hpp>
 #include <robot_msgs/msg/waypoint_traj_cmd.hpp>
 
+#include "step_interfaces.hpp"
+
 /**
  * @brief 任务层共享上下文
  *
  * @note 本类持有话题订阅、服务客户端与 TF 监听，生命周期应与 runner 节点一致。
  * @warning 不提供任何实时保证，仅可在普通 ROS 回调/主线程中使用。
  */
-class TaskContext {
+class TaskContext : public IControllerStateClient,
+                    public IJointStateProvider,
+                    public ITrajectorySink,
+                    public IFrameProvider,
+                    public ITargetFaceProvider {
 public:
     /**
      * @brief 上下文配置

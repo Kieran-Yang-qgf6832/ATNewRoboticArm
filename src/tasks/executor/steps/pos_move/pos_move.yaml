@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# pos_move 步骤默认参数；max_drift_deg 由 tasks.yaml 的 position_move 段提供
+type: pos_move
+tolerance: 0.005

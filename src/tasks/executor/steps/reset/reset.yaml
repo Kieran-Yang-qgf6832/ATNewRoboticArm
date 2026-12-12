@@ -1,0 +1,3 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# reset 步骤默认参数；只允许 duration / tolerance，没有可省略的默认值。
+type: reset

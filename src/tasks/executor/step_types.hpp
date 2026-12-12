@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,20 @@ struct StepSpec {
 };
 
 /**
+ * @brief 步骤类型的静态属性（由 handler 自描述）
+ *
+ * 与 StepSpec 字段一致，但由每个 StepHandler 声明、StepRegistry 聚合，
+ * 是注册表模式的元数据载体。
+ */
+struct StepDescriptor {
+    bool known{false};              ///< 是否已注册；仅 registry 查询结果会置 true
+    std::string type;               ///< 步骤类型名
+    bool requires_idel{false};      ///< 执行前是否要求控制器处于 idel
+    bool needs_duration{false};     ///< 是否必须提供正的 duration
+    const char* exp_state{nullptr}; ///< 对应的控制器状态名；nullptr 表示不切换状态
+};
+
+/**
  * @brief 查询步骤类型的静态属性
  * @param type 步骤类型名
  * @return 属性；类型未知时 @c known 为 false
@@ -75,9 +90,25 @@ std::vector<std::string> known_step_types();
  * 校验内容：必须是映射、必须含 @c type、类型必须已知、不得出现未知字段、
  * @c needs_duration 的类型必须给出正的 @c duration、数值字段类型正确。
  *
- * @param node  YAML 节点（序列中的一个元素）
- * @param step  输出：解析结果
- * @param error 输出：失败原因
+ * @param node     YAML 节点（序列中的一个元素）
+ * @param registry 步骤注册表，提供已知类型与 needs_duration 属性
+ * @param step     输出：解析结果
+ * @param error    输出：失败原因
  * @return true 解析成功
+ */
+bool parse_step(const YAML::Node& node, const class StepRegistry& registry, Step* step, std::string* error);
+
+/**
+ * @brief 解析步骤默认配置文件（不做 needs_duration 检查）
+ *
+ * 默认文件只提供可省略的字段（如 tolerance），不应因为缺少 duration
+ * 被拒绝；其余语法与字段白名单规则与 parse_step 相同。
+ */
+bool parse_step_defaults(const YAML::Node& node, const class StepRegistry& registry, Step* step,
+                         std::string* error);
+
+/**
+ * @brief 过渡期兼容入口：使用旧静态表解析（注册表接入完成后删除）
+ * @deprecated 新代码应使用带 StepRegistry 的重载
  */
 bool parse_step(const YAML::Node& node, Step* step, std::string* error);

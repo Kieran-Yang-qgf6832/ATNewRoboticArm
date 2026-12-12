@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# cart_waypoints 步骤默认参数
+type: cart_waypoints
+tolerance: 0.005

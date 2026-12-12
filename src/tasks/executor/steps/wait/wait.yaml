@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# wait 步骤的默认参数（层：step 默认 < tasks.yaml 全局配置 < 序列步骤字段）。
+# wait 没有全局配置，也没有可省略的默认值：duration 必须由序列步骤给出。
+type: wait

@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# joint_waypoints 步骤默认参数
+type: joint_waypoints
+tolerance: 0.01

@@ -42,10 +42,36 @@ find_package(Qt5 REQUIRED COMPONENTS Widgets)
 # 任务定义在 config/tasks.yaml，新增任务不需要改本文件。
 add_library(tasks_core STATIC
   context/task_context.cpp
+  executor/box_motion.cpp
   executor/box_orientation.cpp
+  executor/cart_motion.cpp
+  executor/clock.cpp
+  executor/config/task_config_loader.cpp
+  executor/io/stdin_console_input.cpp
+  executor/io/tool_command_publisher.cpp
+  executor/joint_console_motion.cpp
+  executor/joint_motion.cpp
+  executor/motion_common.cpp
+  executor/motion_math.cpp
+  executor/position_motion.cpp
+  executor/step_registry.cpp
   executor/step_types.cpp
+  executor/steps/box_move/box_move_handler.cpp
+  executor/steps/cart_move/task_space_move_handler.cpp
+  executor/steps/cart_waypoints/cart_waypoints_handler.cpp
+  executor/steps/idel/idel_handler.cpp
+  executor/steps/joint_console/joint_console_handler.cpp
+  executor/steps/joint_move/joint_move_handler.cpp
+  executor/steps/joint_waypoints/joint_waypoints_handler.cpp
+  executor/steps/measure/measure_handler.cpp
+  executor/steps/pos_move/pos_move_handler.cpp
+  executor/steps/reset/reset_handler.cpp
+  executor/steps/teach/teach_handler.cpp
+  executor/steps/tool/tool_handler.cpp
+  executor/steps/wait/wait_handler.cpp
   executor/task_executor.cpp
-  executor/joint_console_ui.cpp
+  executor/timed_state_motion.cpp
+  executor/verify/motion_verifier.cpp
 )
 
 target_include_directories(tasks_core PUBLIC
@@ -68,11 +94,22 @@ ament_target_dependencies(tasks_core
 
 # 注意：ament_target_dependencies 内部使用 plain 签名调用 target_link_libraries，
 # 因此这里必须同样使用 plain 签名，不能写 PUBLIC/PRIVATE。
-target_link_libraries(tasks_core yaml-cpp::yaml-cpp Qt5::Widgets)
+target_link_libraries(tasks_core yaml-cpp::yaml-cpp)
+
+# Qt5 交互输入组件：与 tasks_core 分离，核心库在无 GUI 环境也能构建/测试。
+add_library(tasks_console_ui STATIC
+  executor/io/console_input_factory_qt.cpp
+  executor/io/qt_console_input.cpp
+  executor/joint_console_ui.cpp
+)
+target_include_directories(tasks_console_ui PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/executor
+)
+target_link_libraries(tasks_console_ui Qt5::Widgets)
 
 # 任务层入口
 add_executable(task_runner src/task_runner.cpp)
-target_link_libraries(task_runner tasks_core yaml-cpp::yaml-cpp Qt5::Widgets)
+target_link_libraries(task_runner tasks_core tasks_console_ui yaml-cpp::yaml-cpp Qt5::Widgets)
 ament_target_dependencies(task_runner
   rclcpp
   rcl_interfaces
@@ -91,7 +128,13 @@ install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )
 
-install(TARGETS tasks_core
+# 各步骤组件的默认配置（step 默认 < tasks.yaml 全局配置 < 序列步骤字段）
+install(DIRECTORY executor/steps/
+  DESTINATION share/${PROJECT_NAME}/config/steps
+  FILES_MATCHING PATTERN "*.yaml"
+)
+
+install(TARGETS tasks_core tasks_console_ui
   ARCHIVE DESTINATION lib
 )
 
@@ -109,6 +152,14 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_box_orientation test/test_box_orientation.cpp)
   target_link_libraries(test_box_orientation tasks_core)
+  ament_add_gtest(test_step_registry test/test_step_registry.cpp)
+  target_link_libraries(test_step_registry tasks_core)
+  ament_add_gtest(test_parse_step test/test_parse_step.cpp)
+  target_link_libraries(test_parse_step tasks_core)
+  ament_add_gtest(test_handler_validation test/test_handler_validation.cpp)
+  target_link_libraries(test_handler_validation tasks_core)
+  ament_add_gtest(test_handler_run test/test_handler_run.cpp)
+  target_link_libraries(test_handler_run tasks_core)
 endif()
 
 ament_package()

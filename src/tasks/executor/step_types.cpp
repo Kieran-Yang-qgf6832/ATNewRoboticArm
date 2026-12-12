@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "step_registry.hpp"
 
 namespace {
 
@@ -87,7 +90,9 @@ std::vector<std::string> known_step_types() {
     return names;
 }
 
-bool parse_step(const YAML::Node& node, Step* step, std::string* error) {
+static bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(const std::string&)>& lookup,
+                            const std::vector<std::string>& known_names, bool enforce_duration, Step* step,
+                            std::string* error) {
     const auto fail = [error](const std::string& message) {
         if (error != nullptr) {
             *error = message;
@@ -121,10 +126,10 @@ bool parse_step(const YAML::Node& node, Step* step, std::string* error) {
             }
         }
 
-        const StepSpec spec = step_spec(step->type);
+        const StepDescriptor spec = lookup(step->type);
         if (!spec.known) {
             std::string known;
-            for (const auto& name : known_step_types()) {
+            for (const auto& name : known_names) {
                 known += (known.empty() ? "" : ", ") + name;
             }
             return fail("unknown step type '" + step->type + "'; known types: " + known);
@@ -136,7 +141,7 @@ bool parse_step(const YAML::Node& node, Step* step, std::string* error) {
             }
             step->duration = node["duration"].as<double>();
         }
-        if (spec.needs_duration && !(step->duration > 0.0)) {
+        if (enforce_duration && spec.needs_duration && !(step->duration > 0.0)) {
             return fail("step type '" + step->type + "' requires a positive 'duration'");
         }
 
@@ -243,4 +248,25 @@ bool parse_step(const YAML::Node& node, Step* step, std::string* error) {
     }
 
     return true;
+}
+bool parse_step(const YAML::Node& node, const StepRegistry& registry, Step* step, std::string* error) {
+    return parse_step_impl(
+        node, [&registry](const std::string& type) { return registry.descriptor(type); }, registry.known_types(), true,
+        step, error);
+}
+
+bool parse_step_defaults(const YAML::Node& node, const StepRegistry& registry, Step* step, std::string* error) {
+    return parse_step_impl(
+        node, [&registry](const std::string& type) { return registry.descriptor(type); }, registry.known_types(),
+        false, step, error);
+}
+
+bool parse_step(const YAML::Node& node, Step* step, std::string* error) {
+    return parse_step_impl(
+        node,
+        [](const std::string& type) {
+            const StepSpec spec = step_spec(type);
+            return StepDescriptor{spec.known, type, spec.requires_idel, spec.needs_duration, spec.exp_state};
+        },
+        known_step_types(), true, step, error);
 }

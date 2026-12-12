@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# admittance_move 步骤默认参数
+type: admittance_move
+tolerance: 0.005

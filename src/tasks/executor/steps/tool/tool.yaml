@@ -1,0 +1,3 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# tool 步骤默认参数；action 必须由序列步骤给出，语义名由 tasks.yaml 的 tool 段定义
+type: tool

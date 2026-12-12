@@ -1,0 +1,3 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# teach 步骤默认参数；duration 必须由序列步骤给出
+type: teach

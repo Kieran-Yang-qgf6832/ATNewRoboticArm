@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../schemas/step.schema.json
+# joint_move 步骤默认参数
+type: joint_move
+tolerance: 0.01
