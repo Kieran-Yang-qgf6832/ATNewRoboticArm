@@ -149,7 +149,7 @@ is_generic_proc() {
     if [[ "$cmd" == *"ros2 bag record"* || "$cmd" == *"ros2 bag play"* ]]; then
         return 0
     fi
-    if [[ "$cmd" =~ ros2[[:space:]]+(launch|run)[[:space:]]+(launch_pack|tasks|view|arm_base_motion|arm_servo_demo|r1_block_pick|parameter_identify|easy_handeye2|mujoco_ros2_control)([[:space:]]|$) ]]; then
+    if [[ "$cmd" =~ ros2[[:space:]]+(launch|run)[[:space:]]+(launch_pack|tasks|view|arm_base_motion|r1_block_pick|parameter_identify|easy_handeye2|mujoco_ros2_control)([[:space:]]|$) ]]; then
         return 0
     fi
     return 1
