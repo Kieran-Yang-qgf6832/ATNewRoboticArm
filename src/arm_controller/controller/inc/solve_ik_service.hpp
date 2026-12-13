@@ -26,7 +26,8 @@ class SolveIkService {
 public:
     SolveIkService(rclcpp_lifecycle::LifecycleNode::SharedPtr node, const std::string& urdf_path,
                    const std::string& end_effector_frame, const std::string& task_mapping,
-                   const std::string& tool_axis_name);
+                   const std::string& tool_axis_name, double axis_tolerance_deg,
+                   double axis_converge_tolerance_deg);
 
     ~SolveIkService();
 
@@ -40,6 +41,8 @@ private:
     std::shared_ptr<ModelBase> model_;
     std::shared_ptr<TaskMapping> mapping_;
     std::shared_ptr<ArmSolve> solver_;
+    double axis_tolerance_deg_{5.0};
+    double axis_converge_tolerance_deg_{1.0};
     rclcpp::Service<robot_msgs::srv::SolveIK>::SharedPtr service_;
     std::string service_name_{"~/solve_ik"};
     std::mutex mutex_;

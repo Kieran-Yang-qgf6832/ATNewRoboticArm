@@ -39,6 +39,9 @@
 
 - 服务：`/arm_controller/solve_ik`（`robot_msgs/srv/SolveIK`）；
 - 模式：5D `position_tool_axis`；种子为当前实测关节角；
+- 工具轴两档容差：`solve_ik_axis_converge_tolerance_deg`（默认 1°）决定迭代停止，
+  `solve_ik_axis_tolerance_deg`（默认 5°，六轴 profile 为 30°）决定最终是否放行；
+  靠通过档放行时控制器打 WARN，日志含实际 `axis_error`；
 - 单次超时 `pregrasp.request_timeout_s`（默认 1 s），服务等待
   `pregrasp.service_wait_s`（默认 5 s），总搜索预算 `pregrasp.search_budget_s`（默认 15 s）；
 - 控制器侧使用独立求解器实例，不进入 500 Hz 实时回路。

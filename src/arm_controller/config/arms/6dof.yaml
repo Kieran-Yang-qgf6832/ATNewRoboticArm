@@ -81,6 +81,10 @@ control:
         pos_move_axis_converge_tolerance_deg: 1.0
         pos_move_nullspace_weight: 0.005
         pos_move_precheck_samples: 2
+        # SolveIK（box_pregrasp）的工具轴容差（度）：通过档 30° 只用于预抓取粗定位，
+        # 收敛档保持 1°；后续 box_move 的任务层验收仍是 position_move.axis_tolerance_deg=5°。
+        solve_ik_axis_tolerance_deg: 30.0
+        solve_ik_axis_converge_tolerance_deg: 1.0
         measure_trajectory_period: 10.0
         measure_move_to_start_duration: 3.0
         measure_trajectory_repeat_cnt: 1

@@ -7,7 +7,7 @@
  *   s* = 关节角初值
  *   --axis     = 5 维模式（位置 + 工具 z 轴方向，滚转自由），用于验证 pos_move orientation
  *   --position = 3 维模式（只约束位置），用于区分「位置不可达」与「姿态不可达」
- *   --accept-axis = 5 维模式的**通过**容差（度，默认 5，与控制器 yaml 一致）。
+ *   --accept-axis = 5 维模式的**通过**容差（度，默认 5，与 solve_ik_axis_tolerance_deg 默认值一致）。
  *                传 1 即回到「只有收敛判据」的严格行为，可与默认值做 A/B：
  *                同一目标、同一初值下，严格模式报 Unreachable、放宽模式报 Converged。
  *   --accept-position = 位置的**通过**容差（米，默认 0 = 与收敛判据 1 mm 相同）。
@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     bool axis_mode             = false;
     bool position_only         = false;
     bool once                  = false;
-    double accept_axis_deg     = 5.0; // 与控制器 pos_move_axis_tolerance_deg 默认值一致
+    double accept_axis_deg     = 5.0; // 与 solve_ik_axis_tolerance_deg 默认值一致
     double accept_position_m   = 0.0; // 0 = 与收敛判据（1 mm）相同
     std::string tool_axis_name  = "plus_z";
     while (argument_offset < argc) {

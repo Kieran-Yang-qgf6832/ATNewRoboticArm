@@ -289,6 +289,10 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<double>("pos_move_axis_converge_tolerance_deg", 1.0);
     auto_declare<double>("pos_move_nullspace_weight", 0.005);
     auto_declare<int>("pos_move_precheck_samples", 2);
+    // SolveIK 服务的工具轴两档容差（度）：通过档默认 5°（六轴 profile 覆盖为 30°），
+    // 收敛档默认 1°；与 pos_move_axis_* 语义相同，改 yaml 必须重启控制器（C6）。
+    auto_declare<double>("solve_ik_axis_tolerance_deg", 5.0);
+    auto_declare<double>("solve_ik_axis_converge_tolerance_deg", 1.0);
     // 多路点 C3 轨迹（WaypointTrajCmd）的每关节速度/加速度/jerk 上限。构造期读取一次，
     // 改 yaml 必须重启控制器（C6）。长度规则：1 = 全部关节广播，= 关节数 = 逐关节，
     // 其它长度退回内部默认值 1 / 2 / 10；速度还会与 URDF 的 upper_joint_vel 逐关节取 min。
@@ -402,7 +406,9 @@ controller_interface::CallbackReturn ArmController::on_init() {
     try {
         solve_ik_service_ = std::make_shared<SolveIkService>(
             node, urdf_path, node->get_parameter("end_effector_frame").as_string(), task_mapping,
-            node->get_parameter("tool_axis").as_string());
+            node->get_parameter("tool_axis").as_string(),
+            node->get_parameter("solve_ik_axis_tolerance_deg").as_double(),
+            node->get_parameter("solve_ik_axis_converge_tolerance_deg").as_double());
         RCLCPP_INFO(
             node->get_logger(), "SolveIK service available at %s", solve_ik_service_->service_name().c_str());
     } catch (const std::exception& error) {

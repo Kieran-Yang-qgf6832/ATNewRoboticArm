@@ -18,8 +18,6 @@ namespace {
 
 constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
 constexpr double kPositionConvergenceTolerance = 1e-3;
-constexpr double kAxisConvergenceToleranceDeg   = 1.0;
-constexpr double kAxisAcceptToleranceDeg        = 5.0;
 constexpr double kNullspaceWeight               = 0.005;
 constexpr int kMaxIterations                    = 100;
 /// 与 IKSolver::Tuning::joint_limit_slack 一致：解允许贴住限位，但不允许明显越界
@@ -33,19 +31,35 @@ bool all_finite(const std::vector<double>& values) {
 
 SolveIkService::SolveIkService(rclcpp_lifecycle::LifecycleNode::SharedPtr node, const std::string& urdf_path,
                                const std::string& end_effector_frame, const std::string& task_mapping,
-                               const std::string& tool_axis_name)
+                               const std::string& tool_axis_name, double axis_tolerance_deg,
+                               double axis_converge_tolerance_deg)
     : node_(std::move(node))
     , model_(std::make_shared<ModelFromURDF>(urdf_path, end_effector_frame))
     , mapping_(make_task_mapping(task_mapping, tool_axis_name))
-    , solver_(std::make_shared<ArmSolve>(model_, mapping_)) {
+    , solver_(std::make_shared<ArmSolve>(model_, mapping_))
+    , axis_tolerance_deg_(axis_tolerance_deg > 0.0 && std::isfinite(axis_tolerance_deg) ? axis_tolerance_deg : 5.0)
+    , axis_converge_tolerance_deg_(axis_converge_tolerance_deg > 0.0 && std::isfinite(axis_converge_tolerance_deg)
+                                       ? axis_converge_tolerance_deg
+                                       : 1.0)
+{
+    if (axis_converge_tolerance_deg_ > axis_tolerance_deg_) {
+        RCLCPP_WARN(
+            node_->get_logger(),
+            "solve_ik_axis_converge_tolerance_deg (%.3g deg) > solve_ik_axis_tolerance_deg (%.3g deg); "
+            "using the pass tolerance for both",
+            axis_converge_tolerance_deg_, axis_tolerance_deg_);
+        axis_converge_tolerance_deg_ = axis_tolerance_deg_;
+    }
     service_ = node_->create_service<robot_msgs::srv::SolveIK>(
         service_name_, [this](const std::shared_ptr<robot_msgs::srv::SolveIK::Request>& request,
                               std::shared_ptr<robot_msgs::srv::SolveIK::Response> response) {
             handle(request, response);
         });
     RCLCPP_INFO(
-        node_->get_logger(), "SolveIK service '~/solve_ik' ready (dof=%d, task_dim=%d, max_iterations=%d)",
-        model_->dof(), mapping_->task_dim(), kMaxIterations);
+        node_->get_logger(),
+        "SolveIK service '~/solve_ik' ready (dof=%d, task_dim=%d, max_iterations=%d, axis_converge=%.3g deg, "
+        "axis_pass=%.3g deg)",
+        model_->dof(), mapping_->task_dim(), kMaxIterations, axis_converge_tolerance_deg_, axis_tolerance_deg_);
 }
 
 SolveIkService::~SolveIkService() = default;
@@ -101,8 +115,8 @@ void SolveIkService::handle(const std::shared_ptr<robot_msgs::srv::SolveIK::Requ
     SolveOptions options;
     options.position_convergence_tolerance = kPositionConvergenceTolerance;
     options.position_accept_tolerance      = kPositionConvergenceTolerance;
-    options.axis_convergence_tolerance     = kAxisConvergenceToleranceDeg * kDegToRad;
-    options.axis_accept_tolerance          = kAxisAcceptToleranceDeg * kDegToRad;
+    options.axis_convergence_tolerance     = axis_converge_tolerance_deg_ * kDegToRad;
+    options.axis_accept_tolerance          = axis_tolerance_deg_ * kDegToRad;
     options.nullspace_weight               = kNullspaceWeight;
     solver_->set_solve_options(options);
 
@@ -134,6 +148,14 @@ void SolveIkService::handle(const std::shared_ptr<robot_msgs::srv::SolveIK::Requ
                     + ", limit=[" + std::to_string(lower(i)) + ", " + std::to_string(upper(i)) + "])");
             return;
         }
+    }
+
+    if (solver_->last_ik_used_relaxed_axis()) {
+        RCLCPP_WARN(
+            node_->get_logger(),
+            "SolveIK accepted with relaxed tool-axis tolerance: axis_error=%.3f deg exceeds converge %.3g deg "
+            "(pass %.3g deg); the tool will NOT be exactly aligned",
+            solver_->last_ik_axis_error_norm() / kDegToRad, axis_converge_tolerance_deg_, axis_tolerance_deg_);
     }
 
     response->success    = true;
