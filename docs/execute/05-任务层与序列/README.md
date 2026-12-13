@@ -1,6 +1,9 @@
 # 05 任务层与序列
 
 > 运行指南：步骤类型按 YAML 字段查，序列按启动命令查。设计原因见 ADR。
+> 任务定义现在是一任务一文件：六轴 `src/tasks/tasks/6dof/<task>.yaml`，四轴
+> `src/tasks/tasks/4dof/<task>.yaml`；`config/tasks.yaml` / `config/tasks_4dof.yaml`
+> 只是臂型入口（`global_config` + `task_dir`），`tasks_config` 参数仍然指向入口文件。
 > 代码结构与新增步骤流程见 [08-开发约定](../08-开发约定.md) 的「任务层组件」。
 
 ## 手动启动

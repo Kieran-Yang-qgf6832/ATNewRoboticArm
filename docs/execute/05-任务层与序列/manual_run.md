@@ -200,7 +200,8 @@ ros2 run tasks task_runner --ros-args \
 
 ## 常用序列清单
 
-四轴配置是 `tasks_4dof.yaml`，六轴是 `tasks.yaml`；两套序列不完全相同。
+四轴入口是 `config/tasks_4dof.yaml`（任务文件在 `tasks/4dof/`），六轴入口是
+`config/tasks.yaml`（任务文件在 `tasks/6dof/`）；两套序列不完全相同。
 
 ### 正例
 

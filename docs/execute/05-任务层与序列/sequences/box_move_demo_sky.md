@@ -19,7 +19,7 @@ ros2 launch launch_pack arm_task_vision_sim.launch.py headless:=true show_rviz:=
 
 ## 步骤
 
-以 `src/tasks/config/tasks_4dof.yaml` 的 `box_move_demo_sky` 为准（共 11 步）：
+以 `src/tasks/tasks/4dof/box_move_demo_sky.yaml` 为准（共 11 步）：
 
 | # | type | 关键参数 |
 | --- | --- | --- |
