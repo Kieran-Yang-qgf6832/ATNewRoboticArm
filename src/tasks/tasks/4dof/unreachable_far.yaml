@@ -1,0 +1,13 @@
+# **反例**：从 ready 位姿沿 +X 平移 2 m，远远超出工作空间（最大臂展约 0.82 m）。
+# ik_solve 实测残余 1.215 m。控制器在下发前拒绝，完全不运动（docs/bugs.md O2 的语义）。
+name: unreachable_far
+description: '**反例**：从 ready 位姿沿 +X 平移 2 m，远远超出工作空间（最大臂展约 0.82 m）。'
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_move
+  offset: [2.0, 0.0, 0.0]
+  duration: 2.0
+- {type: idel}

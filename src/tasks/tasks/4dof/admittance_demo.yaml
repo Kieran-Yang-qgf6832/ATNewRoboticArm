@@ -1,0 +1,21 @@
+# 导纳演示（docs/bugs.md O22）：不带 offset = **自由导纳**。
+#
+# 进入后控制器把「实测力矩 − 模型力矩」的残差当外力，按 M·ẍ + D·ẋ = F 积分成让开运动
+# （K = 0：撤力就停在原地）。速度受 admittance_velocity_limit（0.1 m/s）/ 自转上限
+# （0.5 rad/s）限制，力估计带死区（1.5 N / 0.2 N·m）与一阶低通（10 Hz）。
+#
+# **本序列自身不施力**，不给外力时它只是「进导纳、原地保持 20 s、回 idel」——真实手感
+# 要靠外力脚本，一条命令的验收入口是：
+#   python3 src/launch_pack/tools/admittance_demo_check.py --mode admittance
+# 先 joint_move 到 ready：零位形完全伸直、正好在工作空间边界（+X/-X 都推不动），
+# 在那里测不出「被推着走」。
+name: admittance_demo
+description: 导纳演示（docs/bugs.md O22）：不带 offset = **自由导纳**。
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: admittance_move
+  duration: 25.0
+  offset: [0.0, 0.0, 0.0]

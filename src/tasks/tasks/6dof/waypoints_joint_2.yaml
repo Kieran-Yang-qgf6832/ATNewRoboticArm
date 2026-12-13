@@ -1,0 +1,9 @@
+name: waypoints_joint_2
+description: waypoints_joint_2
+steps:
+- {type: reset}
+- type: joint_waypoints
+  waypoints:
+  - [0.03, 0.015, 0.06, -0.01, 0.075]
+  - [0.06, 0.03, 0.115, -0.02, 0.145]
+- {type: idel}

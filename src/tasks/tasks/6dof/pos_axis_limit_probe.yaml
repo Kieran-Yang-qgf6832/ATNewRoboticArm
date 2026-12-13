@@ -1,0 +1,23 @@
+# 5D 阈值的观测用例（**不覆盖放宽分支**）：joint5 压到上限后，目标工具轴比该
+# 位形能给出的方向再多 4°。仿真实测最终 tool-axis error 0.11°、位置残余 2.3 mm——
+# 6 自由度下这个位形其实可达（离线只有「joint5 恰好 = 0.400」这一个初值会停在
+# 3.5° 的局部极小）。因此它只用来观测两件事：
+#   1) 控制器启动日志里的两档阈值确实生效：
+#      cart constraint: ... axis_tolerance=10 deg (converge 1 deg)
+#   2) 5D 目标能正常下发、预检不报错、任务层验收通过。
+# 放宽分支本身的确定性证明用 ik_solve 的 A/B（同一目标、同一初值：
+# --accept-axis 1 → Unreachable，默认 5 → Converged），见 docs/execute/07。
+name: pos_axis_limit_probe
+description: 5D 阈值的观测用例（**不覆盖放宽分支**）：joint5 压到上限后，目标工具轴比该
+points:
+  axis_limit_ready: [0.0, 0.3, -0.3, 0.0, 0.4]
+positions:
+  axis_limit_pos: [-0.51935, -0.004953, 1.131781]
+steps:
+- {type: reset}
+- {type: joint_move, to: axis_limit_ready, duration: 3.0}
+- type: pos_move
+  to: axis_limit_pos
+  orientation: [-0.232252943, 0.93497957, 0.064630341, 0.260182048]
+  duration: 2.0
+- {type: idel}

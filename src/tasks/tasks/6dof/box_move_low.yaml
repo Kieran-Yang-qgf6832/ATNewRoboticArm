@@ -1,0 +1,12 @@
+# **预期失败**：原 scene_vision.xml（箱体/相机 z≈0.175）在当前模型下预检会拒绝
+# （O18：模型换代后目标点未重测），且不再有 position-only 回退，所以臂一步不动。
+# 用来确认「不可达 → 放弃」这条边界；若这条意外通过，说明容差或预检被改坏了。
+name: box_move_low
+description: '**预期失败**：原 scene_vision.xml（箱体/相机 z≈0.175）在当前模型下预检会拒绝'
+points:
+  box_low_pregrasp: [0.0, 0.872665, -2.268928, -0.698132, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: box_low_pregrasp, duration: 6.0}
+- {type: box_move, duration: 4.0}
+- {type: idel}

@@ -1,0 +1,12 @@
+# 眼在手上天块的视觉移动闭环：只验证目标能被任务层消费并移动到驻点，
+# 不吸附、不搬起。前置场景 scene_vision_eye_in_hand_skyblock.xml，
+# 检测器用 detector:=r1_block，相机随 link4 运动。
+name: box_move_eih_sky
+description: 眼在手上天块的视觉移动闭环：只验证目标能被任务层消费并移动到驻点，
+points:
+  eih_see_box: [0.632, 0.742, -0.002, 0.719]
+steps:
+- {type: reset}
+- {type: joint_move, to: eih_see_box, duration: 4.0}
+- {type: box_move, duration: 4.0, tolerance: 0.06}
+- {type: idel}

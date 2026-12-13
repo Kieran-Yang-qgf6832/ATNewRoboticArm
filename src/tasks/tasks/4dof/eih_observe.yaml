@@ -1,0 +1,10 @@
+# 眼在手上观察位姿保持：只摆到 eih_see_box 并保持，给 check_sim_vision
+# 采样用（不做 box_move）。
+name: eih_observe
+description: 眼在手上观察位姿保持：只摆到 eih_see_box 并保持，给 check_sim_vision
+points:
+  eih_see_box: [0.632, 0.742, -0.002, 0.719]
+steps:
+- {type: reset}
+- {type: joint_move, to: eih_see_box, duration: 4.0}
+- {type: idel}

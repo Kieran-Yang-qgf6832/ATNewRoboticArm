@@ -1,0 +1,9 @@
+# 复位后运动到 ready 点：纯关节空间，4 轴下稳定可用。
+name: reset_then_joint
+description: 复位后运动到 ready 点：纯关节空间，4 轴下稳定可用。
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- {type: idel}

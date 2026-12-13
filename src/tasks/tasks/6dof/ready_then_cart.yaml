@@ -1,0 +1,21 @@
+# 先关节运动到非奇异位姿，再做笛卡尔运动。
+#
+# 两个必须遵守的约束（均由实测确定，见 docs/bugs.md）：
+#   1) 不要从零位形直接做笛卡尔运动——零位形机械臂完全伸直、处于工作空间边界，
+#      目标会被判为不可达并在下发前拒绝（见上面 reset_then_cart 的实测数据）。
+#      先 joint_move 离开零位形。
+#   2) **不要选 +Z 方向**——ready 位姿已在最大高度（z ≈ 1.233 m），向上偏移
+#      5 cm 时「位置 + 姿态」的组合目标不可达（实测：位置单独可达、姿态单独可达、
+#      组合不可达；6 个不同初值全部收敛到同一残余，证明是全局不可达而非局部极小）。
+#      实测 ready 位姿处 ±X / ±Y / -Z 均可达，+Z 不可达。
+name: ready_then_cart
+description: 先关节运动到非奇异位姿，再做笛卡尔运动。
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_move
+  offset: [0.05, 0.0, 0.0]
+  duration: 2.0
+- {type: idel}

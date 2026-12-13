@@ -1,0 +1,16 @@
+# **反例，预期失败**：+Z 25 cm。原先用 +Z 5 cm 作反例（旧运动学下残余 31 mm），
+# 2026-12-02 按当前 URDF 复算：+Z 5 cm 现在**可达**（残余 1e-14 m），已换成
+# +Z 25 cm；pinocchio 多初值 IK 最近残余 0.046 m，远超 1 mm 判据，
+# 控制器在**下发前**就拒绝，退出码 1 是正确行为。
+# 结论：放松姿态不能突破连杆长度与关节限位决定的高度上限。
+name: pos_move_near
+description: '**反例，预期失败**：+Z 25 cm。原先用 +Z 5 cm 作反例（旧运动学下残余 31 mm），'
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+positions:
+  above_ready_25cm: [-0.317929, 0.014646, 0.854317]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- {type: pos_move, to: above_ready_25cm, duration: 2.0}
+- {type: idel}

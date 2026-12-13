@@ -1,0 +1,18 @@
+# **反例**：从 ready 位姿沿 +Z 抬升 5 cm。ready 已在最大高度（z ≈ 1.233 m），
+# 该目标不可达。用于验证 O2：不可达目标应被明确报告为「不可达」，且不得
+# 产生大幅意外运动。预期本序列**失败**，退出码非 0。
+#
+# 注意这是**临界**不可达：6 个差异极大的初值都收敛到同一残余 1.045997e-3，
+# 只比 1e-3 的判据高 4.6%——所以日志里的 ik_err 看上去像「差一点点没收敛」，
+# 实际含义是「目标落在可达集之外 1.046 mm」。这正是 O2 诊断困难的根源。
+name: unreachable_near
+description: '**反例**：从 ready 位姿沿 +Z 抬升 5 cm。ready 已在最大高度（z ≈ 1.233 m），'
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_move
+  offset: [0.0, 0.0, 0.05]
+  duration: 2.0
+- {type: idel}

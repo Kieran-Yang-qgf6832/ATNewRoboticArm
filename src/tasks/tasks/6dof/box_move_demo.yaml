@@ -1,0 +1,12 @@
+# box_move 演示：需要视觉场景（仿真相机 + 红色箱子）。
+# 抬高场景（scene_vision_raised.xml）里 5D 目标可达；先用 joint_move 到
+# box_pregrasp 做粗定位，再由 box_move 走最后约 10 cm 并读取 TF 修正。
+name: box_move_demo
+description: box_move 演示：需要视觉场景（仿真相机 + 红色箱子）。
+points:
+  box_pregrasp: [-0.035035025, 0.032012081, -1.580386931, 0.126714924, 0.560780707]
+steps:
+- {type: reset}
+- {type: joint_move, to: box_pregrasp, duration: 4.0}
+- {type: box_move, duration: 2.0}
+- {type: idel}

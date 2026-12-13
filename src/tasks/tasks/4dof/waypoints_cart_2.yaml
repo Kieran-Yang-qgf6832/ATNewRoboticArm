@@ -1,0 +1,16 @@
+# 笛卡尔 2 路点：ready 下方 5 cm -> ready（2026-12-02 按当前 URDF 重算坐标）。
+# 路点仍是任务层统一的 7 值位姿；四轴映射只取位置，姿态分量被忽略，
+# q4 由控制器按「保持当前自转角」投影。换模型 / 改关节标定后必须重测。
+name: waypoints_cart_2
+description: 笛卡尔 2 路点：ready 下方 5 cm -> ready（2026-12-02 按当前 URDF 重算坐标）。
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_waypoints
+  waypoints:
+  - [-0.317929, 0.014646, 0.554317, 0.0, 0.0, 0.0, 1.0]
+  - [-0.317929, 0.014646, 0.604317, 0.0, 0.0, 0.0, 1.0]
+  tolerance: 0.01
+- {type: idel}

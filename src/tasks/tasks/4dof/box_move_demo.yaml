@@ -1,0 +1,35 @@
+# box_move 抓块闭环（抓顶面，工具 -X 朝下）：
+# 需要视觉场景 model_4dof/scene_vision.xml（侧视相机 (0,-0.2,0.175) 与箱心等高、
+# 箱体中心 (-0.5,0,0.175) 且改成动态 body）以及 launch 参数 target_face_mode:=top
+# （顶面不可见，由两个可见侧面 + 箱体模型反算）。
+# joint_move 到 above_box＝顶面驻点上方 15 cm（工具 -X pitch=-88°/yaw=8°），
+# box_move 带 -X 指向下降 15 cm 到驻点，再按 offset 在基座系额外下降 5 cm；
+# suck 触发 SuctionPlugin 接合 weld，等 0.5 s 让物理线程锁定；
+# cart_move 把箱子搬到 (-0.2, 0.01, 0.425)（相对驻点偏移 [0.3, 0.01, 0.005]）；
+# joint4 跟踪偏差会让落点偏 x，release 后等 0.2 s 脱离，验收看箱子最终位置。
+# tool_cmd 是 fire-and-forget，任务层不检测吸附是否成功。
+# box_move 的 tolerance 保持 6cm（默认 5cm）：给控制器 PD 跟踪留余量。
+# joint_move 10s / box_move 4s：新 IK 分支 joint4 行程较大，4s/2s 时跟踪偏差明显。
+name: box_move_demo
+description: box_move 抓块闭环（抓顶面，工具 -X 朝下）：
+points:
+  above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
+  above_box: [0.0, 1.0472, 0.0, 1.5708]
+  above_box_end: [0.523599, 1.047198, 0.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: above_box_way, duration: 4.0}
+- {type: joint_move, to: above_box, duration: 4.0}
+- type: box_move
+  duration: 4.0
+  tolerance: 0.06
+  offset: [0.0, 0.0, -0.05]
+- type: cart_move
+  offset: [0.0, 0.0, -0.16]
+  duration: 2.0
+- {type: tool, action: suck}
+- {type: wait, duration: 0.5}
+- {type: joint_move, to: above_box_end, duration: 4.0}
+- {type: tool, action: release}
+- {type: wait, duration: 0.2}
+- {type: idel}

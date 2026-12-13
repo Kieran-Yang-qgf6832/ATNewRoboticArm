@@ -1,0 +1,50 @@
+# 六轴全局设备默认：tool / position_move / box_move / pregrasp / joint_limits
+# 由 config/tasks.yaml 入口引用；任务文件只写自己的 points / positions / steps。
+
+# 当前挂载的末端执行器：只影响 tool 步骤的语义名与日志。
+# 换夹爪时把 name 改成 gripper、on/off 改成 clamp/release 即可，任务序列不用动。
+tool:
+  name: suction
+  on: suck
+  off: release
+
+# pos_move 的默认参数。
+# max_drift_deg：纯位置模式（没写 orientation）的全姿态漂移告警阈值（度）。
+# axis_tolerance_deg：写了 orientation 时工具 z 轴角误差的通过判据（度）。
+# 硬上限：max_drift_deg <= 30，axis_tolerance_deg <= 10；超限在加载期拒绝。
+position_move:
+  max_drift_deg: 10.0
+  axis_tolerance_deg: 5.0
+
+# box_move 的全局默认。
+# frame：视觉目标帧名，必须与对应目标消息的 child_frame_id 一致。
+# tool_offset：link6 原点到工具尖端、沿臂型 tool_axis 的距离（米）。
+# target_timeout：等待 valid 目标的最长时间（秒）。
+# max_age：TargetFace 与 TF 时间戳允许的最大年龄（秒）。
+box_move:
+  frame: target_face
+  tool_offset: 0.039
+  target_timeout: 5.0
+  max_age: 0.5
+
+# box_pregrasp 的自动预抓取参数。
+pregrasp:
+  distance: 0.10
+  search_radius: 0.10
+  search_step: 0.01
+  snapshot_drift_tolerance: 0.01
+  service_wait_s: 5.0
+  request_timeout_s: 1.0
+  search_budget_s: 15.0
+  direction_count: 8
+
+# 交互输入的门禁（joint_console 专用）：超限只提示重输，一个运动指令都不下发。
+# 单位是弧度；换模型时这里必须同步，否则拦的是旧限位。整段可省略 = 不检查。
+joint_limits:
+  max_step_rad: 1.5708
+  joints:
+    joint1: {min: -1.7995, max: 1.7995}
+    joint2: {min: -1.5708, max: 1.5708}
+    joint3: {min: -2.8, max: 2.8}
+    joint4: {min: -1.82, max: 1.8}
+    joint5: {min: -0.4, max: 0.4}

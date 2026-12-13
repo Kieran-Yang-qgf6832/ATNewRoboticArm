@@ -1,0 +1,16 @@
+# **反例，预期失败**：+Z 5 cm。这条最初想用来做「6 维不可达 → position-only 可达」
+# 的 A/B 正向对照，仿真实测把它证伪了：6 维下残余 1.045997e-3（临界不可达），
+# position-only 下残余 0.031 m 仍然不可达（最近可达位置约在起点上方 1.9 cm）。
+# 结论：放松姿态能放宽「位置+姿态组合」约束，但**不能突破连杆长度与关节限位
+# 决定的高度上限**。别拿它当可达集扩大的证据；退出码 1 是正确行为。
+name: pos_move_near
+description: '**反例，预期失败**：+Z 5 cm。这条最初想用来做「6 维不可达 → position-only 可达」'
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+positions:
+  above_ready_5cm: [-0.147874, -0.015725, 1.282796]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- {type: pos_move, to: above_ready_5cm, duration: 2.0}
+- {type: idel}

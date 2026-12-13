@@ -1,0 +1,14 @@
+# 自动 pregrasp 验收：六轴 wide 场景 + target_face_big。
+# box_pregrasp 读取视觉目标，沿箱外法线退 10 cm 作为首选点并调 SolveIK；
+# 不可解时在箱外半球搜索。随后 box_move 复用快照；过期重读时漂移 >1 cm 判失败。
+name: handover_box_pregrasp
+description: 自动 pregrasp 验收：六轴 wide 场景 + target_face_big。
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 5.0}
+- {type: wait, duration: 1.0}
+- {type: box_pregrasp, frame: target_face_big, duration: 4.0}
+- {type: box_move, frame: target_face_big, duration: 2.0}
+- {type: idel}

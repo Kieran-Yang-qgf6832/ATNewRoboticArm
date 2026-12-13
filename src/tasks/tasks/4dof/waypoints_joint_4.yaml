@@ -1,0 +1,12 @@
+# 4 路点：零位到 ready 均分，验证内部节点的速度非零且 C3 连续（节点处不减速）。
+name: waypoints_joint_4
+description: 4 路点：零位到 ready 均分，验证内部节点的速度非零且 C3 连续（节点处不减速）。
+steps:
+- {type: reset}
+- type: joint_waypoints
+  waypoints:
+  - [0.2, 0.3, -0.3, 0.2]
+  - [0.4, 0.6, -0.6, 0.4]
+  - [0.6, 0.9, -0.9, 0.6]
+  - [0.8, 1.2, -1.2, 0.8]
+- {type: idel}

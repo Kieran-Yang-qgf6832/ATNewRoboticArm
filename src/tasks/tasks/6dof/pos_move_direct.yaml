@@ -1,0 +1,14 @@
+# 也可以不引用命名点，直接给基座系坐标（这里同样是向下 5 cm，已仿真验证通过）；
+# max_drift_deg 覆盖默认告警阈值。
+name: pos_move_direct
+description: 也可以不引用命名点，直接给基座系坐标（这里同样是向下 5 cm，已仿真验证通过）；
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: pos_move
+  position: [-0.147874, -0.015725, 1.182796]
+  duration: 2.0
+  max_drift_deg: 15.0
+- {type: idel}

@@ -1,0 +1,24 @@
+# pos_move 带 orientation 字段的工具 -x 指向演示（2026-12-02 按 xz_axis2d 重标）：
+#   ready 位形的工具 -x yaw≈0.733 rad。向**下**运动时 PD 跟踪良好：
+#   1) ready -> below_ready_5cm，orientation 指定 yaw=0.68（转约 3.5°），
+#      实测轴误差 0.06°——证明 xz_axis2d + minus_x 判据下朝向可控。
+#   2) 回 ready_pos 用纯位置（不带 orientation）：向**上**运动PD 跟踪差，
+#      带姿态时实测位置残差 2.23 cm、轴误差 16.76°，与姿态控制无关。
+# 四元数为绕世界 z 轴 -yaw：q=[0,0,sin(-yaw/2),cos(-yaw/2)]，其 -x 列
+# 的世界 yaw 正好等于目标 yaw。六轴语义见 tasks.yaml。
+name: pos_axis_demo
+description: pos_move 带 orientation 字段的工具 -x 指向演示（2026-12-02 按 xz_axis2d 重标）：
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+positions:
+  below_ready_5cm: [-0.317929, 0.014646, 0.554317]
+  ready_pos: [-0.317929, 0.014646, 0.604317]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: pos_move
+  to: below_ready_5cm
+  orientation: [0.0, 0.0, -0.333487092, 0.942754666]
+  duration: 2.0
+- {type: pos_move, to: ready_pos, duration: 2.0}
+- {type: idel}

@@ -1,0 +1,18 @@
+# ── 多路点 C3 轨迹（WaypointTrajCmd）────────────────────────────────────────
+# 消息统一是 7 值 [x, y, z, qx, qy, qz, qw]；四轴 xz_axis2d 映射只取 x/z 位置，
+# 姿态分量不参与控制（保持当前工具 -x 指向）。关节路点是 4 个关节角（弧度）。
+# duration 可省略：省略 = 控制器按 multi_traj_max_vel/acc/jerk 自动分配总时长；
+#   写了就必须 ≥ 自动最短时长，否则整条轨迹在下发任何指令之前被拒绝。
+# 安全边界：real_mode=true 且 allow_constrained_traj=false 时 cart_waypoints 被拒绝；
+#   四轴实机由臂型总配置 real 段放行，六轴保持关闭。
+
+# 关节空间 2 路点：reset 后从零位一次跑到 ready，中途不停顿、不锁存。
+name: waypoints_joint_2
+description: ── 多路点 C3 轨迹（WaypointTrajCmd）────────────────────────────────────────
+steps:
+- {type: reset}
+- type: joint_waypoints
+  waypoints:
+  - [0.4, 0.6, -0.6, 0.4]
+  - [0.8, 1.2, -1.2, 0.8]
+- {type: idel}

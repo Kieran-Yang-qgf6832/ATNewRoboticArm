@@ -1,0 +1,13 @@
+# Qt UI 版：同一套 joint_console 校验/下发逻辑，只是把逐项终端输入换成窗口。
+# 需要图形会话（DISPLAY 或 WAYLAND_DISPLAY）；无显示时步骤会失败并提示改用终端版。
+# 推荐用一条龙 launch（默认序列就是它）：
+#   ros2 launch launch_pack arm_task_sim.launch.py
+# 也可以单独起 task_runner：
+#   ros2 run tasks task_runner --ros-args -p use_sim_time:=true -p task_sequence:="joint_console_ui"
+# 窗口里 5 个目标关节角（弧度）+ 执行时间；Execute 下发，Stop 切 idel 就地保持，
+# Exit 结束；输入框里按 Enter 等同 Execute。
+name: joint_console_ui
+description: Qt UI 版：同一套 joint_console 校验/下发逻辑，只是把逐项终端输入换成窗口。
+steps:
+- {type: joint_console, ui: true, duration: 3.0}
+- {type: idel}

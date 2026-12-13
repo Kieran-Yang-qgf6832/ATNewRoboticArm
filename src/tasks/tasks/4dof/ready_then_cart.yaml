@@ -1,0 +1,19 @@
+# 先关节运动到非奇异位形，再做笛卡尔运动。
+#
+# **正例（大幅）**：ready 位姿下 +X **15 cm**（原 5 cm 的 3 倍）。离线按「任务空间
+# 直线 + 每点用上一点做初值」逐点复算：最差残余 2.8e-5 m，相邻点关节跳变最大
+# 0.011 rad，全部点都在关节限位内。工具指向漂约 12.1°——吸盘可以接受，但已接近
+# "不要再加大"的量级（20 cm 时 15.3°）。仿真实测：退出码 0，位置残余 0.0003 m。
+#
+# 仍然要遵守：不要从零位形直接做笛卡尔运动（见上面 reset_then_cart）。
+name: ready_then_cart
+description: 先关节运动到非奇异位形，再做笛卡尔运动。
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_move
+  offset: [0.15, 0.0, 0.0]
+  duration: 3.0
+- {type: idel}

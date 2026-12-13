@@ -1,0 +1,12 @@
+# 只把四轴移动到 20cm 天块的抓取准备位姿：先经 above_box_way，再停在
+# above_box_sky（吸盘尖在顶面 z=0.2 上方 15cm，约 z=0.35）。不吸附、不做视觉对位。
+name: move_above_box_sky
+description: 只把四轴移动到 20cm 天块的抓取准备位姿：先经 above_box_way，再停在
+points:
+  above_box_way: [-0.261799, 0.523599, 0.0, 0.0]
+  above_box_sky: [1.183242, 1.289799, -0.004868, 1.642058]
+steps:
+- {type: reset}
+- {type: joint_move, to: above_box_way, duration: 4.0}
+- {type: joint_move, to: above_box_sky, duration: 4.0}
+- {type: idel}

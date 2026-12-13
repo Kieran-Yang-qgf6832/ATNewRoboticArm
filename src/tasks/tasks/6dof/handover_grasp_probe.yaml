@@ -1,0 +1,14 @@
+# 交接区抓块探针：视觉驱动。先 joint_move 到块上方附近的粗定位点，
+# 再由 box_move 读取 target_face_big 做最后一段位置 + 工具轴修正；
+# 工具轴由臂型 profile 的 tool_axis 自动对齐目标面 +Z（6dof 为 minus_z）。
+# 当前近侧 5D 仍受目标块碰撞阻塞，预期在 box_move 预检处拒绝并以退出码 1 结束。
+name: handover_grasp_probe
+description: 交接区抓块探针：视觉驱动。先 joint_move 到块上方附近的粗定位点，
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 5.0}
+- {type: wait, duration: 1.0}
+- {type: box_move, frame: target_face_big, duration: 4.0}
+- {type: idel}

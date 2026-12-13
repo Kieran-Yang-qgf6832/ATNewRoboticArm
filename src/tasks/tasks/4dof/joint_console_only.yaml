@@ -1,0 +1,19 @@
+# 交互式关节运动：起好之后在**终端**里逐轮输入目标位姿。
+#
+#   ros2 run tasks task_runner --ros-args -p use_sim_time:=true -p task_sequence:="joint_console_only"
+#
+# 注意：终端版必须用 ros2 run（需要把当前终端 stdin 接到 task_runner）；用 launch 启动时
+# 节点没有交互 stdin，会立即看到 EOF 并结束步骤。窗口版见下面的 joint_console_ui。
+#
+# **逐项输入**，一次只敲一个数：先各关节角（弧度），再 1 个执行时间（秒；
+# 直接回车用本步骤的 duration，本步骤没写则用参数 console_default_duration，默认 3 s）。
+# 输入途中直接回车 = 取消本组重来，exit 结束步骤；运动中输入 stop 立即切回 idel
+# 并在当前位置保持（下一轮输入会自动重新进入 joint_traj）。
+# 每个角度先过 joint_limits 与单步幅度校验，超限只提示重输，不会下发。
+#
+# 刻意不加前置 reset：复位会把机械臂甩回零位，而本任务的意义就是从当前位置自由试位姿。
+name: joint_console_only
+description: 交互式关节运动：起好之后在**终端**里逐轮输入目标位姿。
+steps:
+- {type: joint_console, duration: 3.0}
+- {type: idel}

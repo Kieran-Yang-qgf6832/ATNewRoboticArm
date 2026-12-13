@@ -1,0 +1,13 @@
+# 参数辨识（measure）专用任务
+# 步骤类型说明见 TaskLevel.md；measure 只能从 idel 进出，所以首尾各留一步。
+#
+# 关于 duration：它是任务层等待的上界，不是测量时长本身。控制器侧 measure
+# 状态的总耗时约为 measure_move_to_start_duration + measure_trajectory_period x repeat_cnt
+# （默认 3 + 10 x 1 = 13 s，另加激励轨迹的生成时间）。O12 之后激励轨迹生成实测约 50 s，
+# arm_measure_sim.launch.py 的 step_timeout 默认已提到 240 s。
+name: measure_only
+description: 参数辨识任务；控制器启动复位完成后从 idel 进入 measure
+steps:
+  - {type: idel}
+  - {type: measure, duration: 20.0}
+  - {type: idel}

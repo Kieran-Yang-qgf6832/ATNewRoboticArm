@@ -1,0 +1,30 @@
+# 四轴全局设备默认：tool / position_move / box_move / joint_limits
+# 由 config/tasks_4dof.yaml 入口引用；任务文件只写自己的 points / positions / steps。
+# pregrasp 段省略时使用代码默认值。
+
+tool:
+  name: suction
+  on: suck
+  off: release
+
+# pos_move 的默认参数；硬上限 max_drift_deg <= 30，axis_tolerance_deg <= 10。
+position_move:
+  max_drift_deg: 10.0
+  axis_tolerance_deg: 1.0
+
+# box_move 的全局默认。
+# tool_offset 0.1165 取 MJCF ee_site 到 link4 原点的距离；工具 -X 对准面 +Z 时吸盘尖贴面。
+box_move:
+  frame: target_face
+  max_age: 1.5
+  tool_offset: 0.1165
+  target_timeout: 5.0
+
+# 交互输入的门禁（joint_console 专用）：单位弧度，抄自 model_4dof/robotic_arm.urdf。
+joint_limits:
+  max_step_rad: 1.5708
+  joints:
+    joint1: {min: -0.5, max: 2.6}
+    joint2: {min: 0.0, max: 5.2}
+    joint3: {min: -4.5, max: 4.5}
+    joint4: {min: -4.5, max: 4.5}

@@ -1,0 +1,12 @@
+name: waypoints_cart_2
+description: waypoints_cart_2
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_waypoints
+  waypoints:
+  - [-0.164745, -0.017985, 1.229301, -0.010657, 0.156004, 0.98761, -0.013254]
+  - [-0.176958, -0.020392, 1.226209, -0.018404, 0.163267, 0.986097, -0.024837]
+- {type: idel}

@@ -1,0 +1,13 @@
+# 拖动示教演示（docs/bugs.md O22）：零力拖动（kp = 0、只留 kd 阻尼 + 重力前馈）。
+# 同样需要外力脚本配合，一条命令的验收入口：
+#   python3 src/launch_pack/tools/admittance_demo_check.py --mode teach
+# 12 s 是给验收入口留的施力/撤力窗口；撤力后靠阻尼停住，不会自己滑出去。
+name: teach_demo
+description: 拖动示教演示（docs/bugs.md O22）：零力拖动（kp = 0、只留 kd 阻尼 + 重力前馈）。
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- {type: idel}
+- {type: teach, duration: 12.0}

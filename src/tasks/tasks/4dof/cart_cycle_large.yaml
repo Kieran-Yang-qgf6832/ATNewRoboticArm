@@ -1,0 +1,31 @@
+# **正例（大幅、多段）**：一条 4 段的笛卡尔循环，每段 15 cm、总行程 60 cm，
+# 最后回到 ready。用于验证「连续 cart_move 步骤 + 大幅行程」：
+#   ready → +X 15 cm → -Z 15 cm → +Z 15 cm → -X 15 cm → ready
+#
+# 离线逐段复算（任务空间直线 + 每点用上一点做初值）：最差残余 5.2e-5 m，
+# 单段相邻点关节跳变最大 0.029 rad，终点与 ready 的位置偏差 < 1e-4 m、
+# 工具指向偏差 0.01°（因为整圈回到原点）。单段工具指向最多漂约 12°。
+# 仿真实测：退出码 0，最后一段位置残余 0.0002 m，全程无 IK 失败/安全保持。
+#
+# 注意每段都是独立的 cart_move 步骤：控制器保持在 cart_traj 的 STOP 阶段，
+# 下一段直接复用同一状态、不经过 idel；每段的起点取当前实测末端位姿。
+name: cart_cycle_large
+description: '**正例（大幅、多段）**：一条 4 段的笛卡尔循环，每段 15 cm、总行程 60 cm，'
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_move
+  offset: [0.15, 0.0, 0.0]
+  duration: 3.0
+- type: cart_move
+  offset: [0.0, 0.0, -0.15]
+  duration: 3.0
+- type: cart_move
+  offset: [0.0, 0.0, 0.15]
+  duration: 3.0
+- type: cart_move
+  offset: [-0.15, 0.0, 0.0]
+  duration: 3.0
+- {type: idel}

@@ -1,0 +1,14 @@
+# pos_move 的正向验收：从 ready 向下 5 cm。仿真实测位置残差 0.0009 m
+# （< 1 mm 判据），姿态漂移被量测并写进日志——说明姿态确实不参与收敛，
+# 位置仍按纯米数判据到位。
+name: pos_move_demo
+description: pos_move 的正向验收：从 ready 向下 5 cm。仿真实测位置残差 0.0009 m
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+positions:
+  below_ready_5cm: [-0.147874, -0.015725, 1.182796]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- {type: pos_move, to: below_ready_5cm, duration: 2.0}
+- {type: idel}

@@ -1,0 +1,19 @@
+# **反例（结构不可达）**：沿 +Y 平移 5 cm。
+#
+# 4 轴臂的 y 方向工作空间只有约 4 cm 厚（joint1/joint2 是绕 y 的平面 2R，
+# joint3 的力臂只有 0.047 m），沿 y 平移 5 cm 在物理上出不去。ik_solve 实测：
+# 最近可达位姿仍差 **3.7e-2 m**，远大于 1e-3 m 判据，控制器在下发前拒绝。
+#
+# 这条替换了 6 轴时期的「+Z 抬升 5 cm」：+Z 在 4 维任务空间里是**可达**的
+# （离线实测残余 3.2e-5 m），不再能当反例。
+name: unreachable_near
+description: '**反例（结构不可达）**：沿 +Y 平移 5 cm。'
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: cart_move
+  offset: [0.0, 0.05, 0.0]
+  duration: 2.0
+- {type: idel}

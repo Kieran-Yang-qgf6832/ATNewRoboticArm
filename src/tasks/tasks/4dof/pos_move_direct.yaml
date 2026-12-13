@@ -1,0 +1,14 @@
+# 也可以不引用命名点，直接给基座系坐标（这里同样是向下 5 cm，坐标已按当前 URDF 重算）；
+# max_drift_deg 覆盖默认告警阈值。
+name: pos_move_direct
+description: 也可以不引用命名点，直接给基座系坐标（这里同样是向下 5 cm，坐标已按当前 URDF 重算）；
+points:
+  ready: [0.8, 1.2, -1.2, 0.8]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- type: pos_move
+  position: [-0.317929, 0.014646, 0.554317]
+  duration: 2.0
+  max_drift_deg: 15.0
+- {type: idel}

@@ -1,0 +1,14 @@
+# 完整取放示例：吸住后必须等真空建立才能抬升，所以 tool 之后跟一个 wait。
+name: pick_demo
+description: 完整取放示例：吸住后必须等真空建立才能抬升，所以 tool 之后跟一个 wait。
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 3.0}
+- {type: tool, action: suck}
+- {type: wait, duration: 1.5}
+- type: cart_move
+  offset: [0.0, 0.0, -0.05]
+  duration: 2.0
+- {type: idel}

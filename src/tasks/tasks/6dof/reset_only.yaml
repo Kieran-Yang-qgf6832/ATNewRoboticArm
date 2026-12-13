@@ -1,0 +1,6 @@
+# 最小可用序列：仅复位后回到空闲，用于验证执行器骨架。
+name: reset_only
+description: 最小可用序列：仅复位后回到空闲，用于验证执行器骨架。
+steps:
+- {type: reset}
+- {type: idel}

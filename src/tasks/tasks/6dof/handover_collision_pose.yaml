@@ -1,0 +1,20 @@
+# 无碰撞到位测试：宽限位模型 + 物块 geom 关闭碰撞。
+# 启动用 handover_collision_sim.launch.py（固定 wide URDF/MJCF + minus_z）。
+# ready → minus_z pregrasp 走关节空间，避免 π 附近的旋转向量插值；
+# 最后 18 mm 由 box_move 读取 target_face_big 做短距离修正。
+# 第 5 步 cart_move 是追加测试段：+0.2 m x 指向箱内；退让应改成 -0.2。
+name: handover_collision_pose
+description: 无碰撞到位测试：宽限位模型 + 物块 geom 关闭碰撞。
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+steps:
+- {type: reset}
+- {type: joint_move, to: ready, duration: 5.0}
+- type: box_move
+  frame: target_face_big
+  duration: 2.0
+  offset: [-0.05, 0.0, 0.0]
+- type: cart_move
+  offset: [0.15, 0.0, 0.0]
+  duration: 2.0
+- {type: idel}
