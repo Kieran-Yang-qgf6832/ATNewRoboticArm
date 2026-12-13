@@ -173,7 +173,7 @@ ros2 run parameter_identify identify_arm \
 
 - [`libcmaes`](https://github.com/CMA-ES/libcmaes)：CMA-ES 优化库。
 - [`figaroh-plus`](https://github.com/thanhndv212/figaroh-plus)：FIGAROH 动力学参数辨识。
-- [`mujoco_ros2_control`](https://github.com/dfki-ric/mujoco_ros2_control)：MuJoCo 的 ros2_control 插件。
+- [`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control)：MuJoCo 的 ros2_control 插件。
 
 ## 开发约定
 
