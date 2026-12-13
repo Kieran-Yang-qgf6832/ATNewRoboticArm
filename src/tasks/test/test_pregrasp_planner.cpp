@@ -5,9 +5,9 @@
 #include <utility>
 #include <vector>
 
-#include "config/task_config.hpp"
-#include "io/ik_client.hpp"
-#include "pregrasp_planner.hpp"
+#include "task_manager/task_config.hpp"
+#include "adapters/controller/ik_client.hpp"
+#include "modules/pregrasp_planner.hpp"
 
 #include "fakes.hpp"
 

@@ -12,14 +12,14 @@
 #include <rclcpp/logging.hpp>
 #include <robot_msgs/tool_axis.hpp>
 
-#include "box_motion.hpp"
-#include "box_target.hpp"
-#include "cart_motion.hpp"
-#include "config/task_config.hpp"
-#include "joint_motion.hpp"
-#include "motion_common.hpp"
-#include "position_motion.hpp"
-#include "pregrasp_planner.hpp"
+#include "steps/common/box_motion.hpp"
+#include "modules/box_target.hpp"
+#include "steps/common/cart_motion.hpp"
+#include "task_manager/task_config.hpp"
+#include "steps/common/joint_motion.hpp"
+#include "modules/motion_common.hpp"
+#include "steps/common/position_motion.hpp"
+#include "modules/pregrasp_planner.hpp"
 #include "steps/box_move/box_move_handler.hpp"
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
@@ -33,7 +33,7 @@
 #include "steps/teach/teach_handler.hpp"
 #include "steps/tool/tool_handler.hpp"
 #include "steps/wait/wait_handler.hpp"
-#include "timed_state_motion.hpp"
+#include "steps/common/timed_state_motion.hpp"
 
 #include "fakes.hpp"
 
@@ -46,8 +46,7 @@ inline Step make_step(const std::string& type) {
 inline TaskConfig make_config() {
     TaskConfig config;
     config.joint_count = 5;
-    config.points["ready"]    = {0.0, 1.2, 2.0, -1.0, 0.0};
-    config.positions["pick"]  = {0.4, 0.0, 0.2};
+
     config.max_drift_deg      = 10.0;
     config.axis_tolerance_deg = 5.0;
     config.box_move.frame          = "target_face";

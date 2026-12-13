@@ -4,29 +4,22 @@
 #include <string>
 #include <vector>
 
-#include "joint_console_motion.hpp"
+#include "steps/common/joint_console_motion.hpp"
 #include "steps/joint_console/joint_console_handler.hpp"
 
 #include "harness.hpp"
 
 
 
-TEST(HandlerValidation, JointMoveResolvesPointAndDefaults) {
+TEST(HandlerValidation, JointMoveDefaultsAndShape) {
     Harness harness;
     Step step = make_step("joint_move");
     step.duration = 1.0;
-    step.to       = "ready";
+    step.target   = {0.0, 1.2, 2.0, -1.0, 0.0};
 
     std::string error;
     ASSERT_TRUE(harness.joint_move.validate(&step, &error)) << error;
-    EXPECT_EQ(step.target, harness.config.points.at("ready"));
     EXPECT_DOUBLE_EQ(step.tolerance, 0.01);
-
-    Step unknown = make_step("joint_move");
-    unknown.duration = 1.0;
-    unknown.to       = "missing";
-    EXPECT_FALSE(harness.joint_move.validate(&unknown, &error));
-    EXPECT_NE(error.find("unknown point"), std::string::npos);
 
     Step wrong_size = make_step("joint_move");
     wrong_size.duration = 1.0;
@@ -36,7 +29,7 @@ TEST(HandlerValidation, JointMoveResolvesPointAndDefaults) {
 
     Step extra = make_step("joint_move");
     extra.duration = 1.0;
-    extra.to       = "ready";
+    extra.target   = {0.0, 1.2, 2.0, -1.0, 0.0};
     extra.offset   = {0.0, 0.0, 0.0};
     EXPECT_FALSE(harness.joint_move.validate(&extra, &error));
     EXPECT_NE(error.find("accepts only"), std::string::npos);
@@ -72,15 +65,14 @@ TEST(HandlerValidation, JointWaypointsShapeAndCount) {
     EXPECT_NE(error.find("accepts only"), std::string::npos);
 }
 
-TEST(HandlerValidation, PosMoveResolvesPositionAndOrientationRules) {
+TEST(HandlerValidation, PosMoveDefaultsAndOrientationRules) {
     Harness harness;
     Step step = make_step("pos_move");
     step.duration = 1.0;
-    step.to       = "pick";
+    step.position = {0.4, 0.0, 0.2};
 
     std::string error;
     ASSERT_TRUE(harness.pos_move.validate(&step, &error)) << error;
-    EXPECT_EQ(step.position, harness.config.positions.at("pick"));
     EXPECT_DOUBLE_EQ(step.tolerance, 0.005);
     EXPECT_DOUBLE_EQ(step.max_drift_deg, harness.config.max_drift_deg);
 
@@ -116,7 +108,7 @@ TEST(HandlerValidation, BoxMoveFillsGlobalDefaults) {
     ASSERT_TRUE(harness.box_move.validate(&step, &error)) << error;
     EXPECT_EQ(step.frame, harness.config.box_move.frame);
     EXPECT_DOUBLE_EQ(step.tool_offset, harness.config.box_move.tool_offset);
-    EXPECT_DOUBLE_EQ(step.tolerance, 10.0);
+    EXPECT_DOUBLE_EQ(step.tolerance, 0.05);
 
     Step explicit_values = make_step("box_move");
     explicit_values.duration = 1.0;
@@ -294,8 +286,8 @@ TEST(HandlerValidation, JointConsoleDurationAndFields) {
     StateWaiter states(controller, clock, StateWaiterConfig{1.0, 0.1});
     JointConsoleMotion motion(controller, controller, trajectory, states, clock, console_config,
                               rclcpp::get_logger("tasks_test"));
-    JointConsoleHandler handler(motion, nullptr, [](double) { return std::unique_ptr<IConsoleInput>(); },
-                                [] {});
+    FakeConsoleInputFactory input_factory;
+    JointConsoleHandler handler(motion, input_factory, [] {});
 
     std::string error;
     Step step = make_step("joint_console");

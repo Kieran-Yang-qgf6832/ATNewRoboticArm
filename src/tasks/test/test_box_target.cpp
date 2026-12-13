@@ -6,9 +6,9 @@
 #include <rclcpp/clock.hpp>
 #include <robot_msgs/tool_axis.hpp>
 
-#include "box_motion.hpp"
-#include "box_target.hpp"
-#include "motion_math.hpp"
+#include "steps/common/box_motion.hpp"
+#include "modules/box_target.hpp"
+#include "modules/motion_math.hpp"
 
 #include "fakes.hpp"
 #include "harness.hpp"
@@ -137,7 +137,7 @@ TEST(BoxTarget, BoxMoveRejectsTargetDriftAfterPregrasp) {
     step.duration    = 1.0;
     step.frame       = "target_face";
     step.tool_offset = 0.039;
-    step.tolerance   = 10.0;
+    step.tolerance   = 0.05;
 
     const StepResult result = motion.run_box_move(step);
     EXPECT_FALSE(result.ok);

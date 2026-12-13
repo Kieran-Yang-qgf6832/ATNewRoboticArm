@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-#include "step_registry.hpp"
+#include "task_manager/step_registry.hpp"
 #include "steps/idel/idel_handler.hpp"
 #include "steps/wait/wait_handler.hpp"
 
@@ -27,6 +27,8 @@ public:
 
 class FakeControllerStateClient : public IControllerStateClient {
 public:
+    bool wait_for_service(double) const override { return true; }
+
     bool set_exp_state(const std::string& state_name, double) override {
         requested_ = state_name;
         return set_result_;
@@ -46,7 +48,7 @@ public:
 class FakeHandler : public StepHandler {
 public:
     explicit FakeHandler(std::string type)
-        : descriptor_{true, std::move(type), false, false, nullptr} {}
+        : descriptor_{true, std::move(type), false, false, nullptr, 0.0, {}} {}
 
     const StepDescriptor& descriptor() const override { return descriptor_; }
 

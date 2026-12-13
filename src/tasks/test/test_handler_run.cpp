@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "joint_console_motion.hpp"
+#include "steps/common/joint_console_motion.hpp"
 
 #include "harness.hpp"
 
@@ -196,7 +196,7 @@ TEST(HandlerRun, BoxMoveTimesOutWithoutTarget) {
     step.duration    = 1.0;
     step.frame       = harness.config.box_move.frame;
     step.tool_offset = harness.config.box_move.tool_offset;
-    step.tolerance   = 10.0;
+    step.tolerance   = 0.05;
 
     const StepResult result = harness.box_move.run(step);
     EXPECT_FALSE(result.ok);

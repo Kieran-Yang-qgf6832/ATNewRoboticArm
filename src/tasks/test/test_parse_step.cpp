@@ -6,7 +6,7 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include "step_registry.hpp"
+#include "task_manager/step_registry.hpp"
 
 #include "fakes.hpp"
 
@@ -19,10 +19,14 @@ StepRegistry make_registry() {
         const bool ok = registry.add(std::make_unique<FakeDescriptorHandler>(std::move(descriptor)), &error);
         EXPECT_TRUE(ok) << error;
     };
-    add(StepDescriptor{true, "wait", false, true, nullptr});
-    add(StepDescriptor{true, "idel", false, false, "idel"});
-    add(StepDescriptor{true, "joint_move", false, true, "joint_traj"});
-    add(StepDescriptor{true, "box_pregrasp", false, false, "joint_traj"});
+    add(StepDescriptor{true, "wait", false, true, nullptr, 0.0, {"duration", "tolerance"}});
+    add(StepDescriptor{true, "idel", false, false, "idel", 0.0, {"duration", "tolerance"}});
+    add(StepDescriptor{true, "joint_move", false, true, "joint_traj", 0.05,
+                       {"duration", "tolerance", "to", "target", "offset", "waypoints", "position", "orientation",
+                        "frame", "tool_offset", "action", "ui", "max_drift_deg"}});
+    add(StepDescriptor{true, "box_pregrasp", false, false, "joint_traj", 0.05,
+                       {"duration", "tolerance", "frame", "tool_offset", "offset", "pregrasp_distance",
+                        "pregrasp_search_radius", "pregrasp_search_step"}});
     return registry;
 }
 
@@ -53,7 +57,7 @@ TEST(ParseStep, TableDrivenSyntaxAndWhitelist) {
         {"non bool ui", "{type: joint_move, duration: 1.0, ui: 3}", false, "malformed step"},
         {"box_pregrasp overrides", "{type: box_pregrasp, pregrasp_distance: 0.12}", true, ""},
         {"pregrasp field on other type", "{type: joint_move, pregrasp_distance: 0.12}", false,
-         "only valid for box_pregrasp"},
+         "unknown field 'pregrasp_distance'"},
         {"negative pregrasp distance", "{type: box_pregrasp, pregrasp_distance: -0.1}", false, "non-negative"},
         {"malformed yaml", "{type: wait, duration: 1.0", false, "malformed"},
     };

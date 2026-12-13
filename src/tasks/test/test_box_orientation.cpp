@@ -10,7 +10,7 @@
 
 #include <robot_msgs/tool_axis.hpp>
 
-#include "box_orientation.hpp"
+#include "modules/box_orientation.hpp"
 
 namespace {
 

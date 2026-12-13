@@ -16,12 +16,13 @@
 #include <rclcpp/logging.hpp>
 #include <robot_msgs/tool_axis.hpp>
 
-#include "clock.hpp"
-#include "io/console_input.hpp"
-#include "io/ik_client.hpp"
-#include "motion_common.hpp"
-#include "step_handler.hpp"
-#include "step_interfaces.hpp"
+#include "steps/common/clock.hpp"
+#include "ui/joint_console/console_input.hpp"
+#include "ui/joint_console/console_input_factory.hpp"
+#include "adapters/controller/ik_client.hpp"
+#include "modules/motion_common.hpp"
+#include "task_manager/step_handler.hpp"
+#include "context/step_interfaces.hpp"
 
 class FakeClock : public ITaskClock {
 public:
@@ -65,6 +66,8 @@ public:
 
 class FakeController : public IControllerStateClient, public IJointStateProvider {
 public:
+    bool wait_for_service(double) const override { return true; }
+
     bool set_exp_state(const std::string& state_name, double) override {
         requested_states.push_back(state_name);
         state = state_name;
@@ -286,6 +289,21 @@ public:
     bool available_{true};
     std::string error_;
     bool ended{false};
+};
+
+class FakeConsoleInputFactory : public IConsoleInputFactory {
+public:
+    std::unique_ptr<IConsoleInput> create_terminal() override {
+        auto input = std::make_unique<FakeConsoleInput>();
+        input->lines = terminal_lines;
+        return input;
+    }
+
+    std::unique_ptr<IConsoleInput> create_ui(const ConsoleUiOptions&, double) override {
+        return std::make_unique<FakeConsoleInput>();
+    }
+
+    std::deque<std::string> terminal_lines;
 };
 
 class FakeDescriptorHandler : public StepHandler {
