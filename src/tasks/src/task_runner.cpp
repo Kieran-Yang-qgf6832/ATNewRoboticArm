@@ -1,8 +1,8 @@
 /**
  * @file task_runner.cpp
- * @brief 任务层入口：加载配置并驱动 TaskExecutor 执行序列
+ * @brief 任务层入口：加载配置并驱动 TaskManager 执行序列
  *
- * 本节点是**薄入口**：所有任务逻辑都在 @ref TaskExecutor 中，任务定义在
+ * 本节点是**薄入口**：所有任务逻辑都在 @ref TaskManager 中，任务定义在
  * @c tasks/config/tasks.yaml 中。本文件只负责参数、上下文构造与常驻调度。
  *
  * 用法：
@@ -46,8 +46,15 @@
 #include <robot_msgs/contracts.hpp>
 #include <std_msgs/msg/string.hpp>
 
-#include "task_context.hpp"
-#include "task_executor.hpp"
+#include "adapters/controller/controller_state_client.hpp"
+#include "adapters/controller/frame_provider.hpp"
+#include "adapters/controller/joint_state_provider.hpp"
+#include "adapters/controller/target_face_provider.hpp"
+#include "adapters/controller/trajectory_sink.hpp"
+#include "context/task_context.hpp"
+#include "ui/joint_console/console_input_factory.hpp"
+#include "ui/joint_console/stdin_console_input.hpp"
+#include "task_manager/task_manager.hpp"
 
 namespace {
 
@@ -82,6 +89,23 @@ std::string join(const std::vector<std::string>& values) {
 }
 
 }  // namespace
+
+/**
+ * @brief 默认输入源工厂：终端 stdin + Qt 窗口
+ *
+ * 该实现位于 task_runner（链接 tasks_console_ui），因此 tasks_core 与单测不依赖 Qt。
+ */
+class DefaultConsoleInputFactory : public IConsoleInputFactory {
+public:
+    std::unique_ptr<IConsoleInput> create_terminal() override {
+        return std::make_unique<StdinConsoleInput>();
+    }
+
+    std::unique_ptr<IConsoleInput> create_ui(const ConsoleUiOptions& options, double default_duration) override {
+        return create_qt_console_input(
+            options.joint_names, options.joint_min, options.joint_max, options.max_step_rad, default_duration);
+    }
+};
 
 /**
  * @brief 任务层 runner 节点
@@ -196,7 +220,7 @@ public:
             get_logger(), "joints: [%s], ee_frame: %s, base_frame: %s, tasks_config: %s",
             join(joints_).c_str(), ee_frame_.c_str(), base_frame_.c_str(), tasks_config_.c_str());
 
-        // 1. 构造共享上下文（整个进程复用，避免每条序列重建 TF 监听）。
+        // 1. 构造 Adapter 与共享上下文（整个进程复用，避免每条任务重建 TF 监听）。
         TaskContext::Options options;
         options.controller_node         = controller_node_;
         options.joints                  = joints_;
@@ -209,18 +233,32 @@ public:
         options.big_target_face_topic   = big_target_face_topic_;
         options.sky_target_face_topic   = sky_target_face_topic_;
         options.controller_idle_timeout = controller_idle_timeout_;
-        auto ctx                        = std::make_unique<TaskContext>(shared_from_this(), options);
+
+        auto controller_client = std::make_unique<ControllerStateClient>(
+            shared_from_this(), controller_node_, controller_idle_timeout_);
+        auto joint_state_provider = std::make_unique<JointStateProvider>(shared_from_this(), joints_);
+        auto trajectory_sink      = std::make_unique<TrajectorySink>(
+            shared_from_this(), cart_traj_topic_, joint_traj_topic_, admittance_topic_, joints_.size());
+        auto frame_provider = std::make_unique<FrameProvider>(
+            shared_from_this(), base_frame_, ee_frame_, controller_node_);
+        auto target_face_provider = std::make_unique<TargetFaceProvider>(
+            shared_from_this(), target_face_topic_, big_target_face_topic_, sky_target_face_topic_);
+        auto ctx = std::make_unique<TaskContext>(
+            options, *controller_client, *joint_state_provider, *trajectory_sink, *frame_provider,
+            *target_face_provider);
 
         // 2. 加载并校验任务配置。配置错误不会自愈，直接以非零码退出，便于 launch 暴露问题。
-        TaskExecutor executor(
-            shared_from_this(), ctx.get(), [this](const std::string& text) { publish_status(text); });
+        DefaultConsoleInputFactory console_input_factory;
+        TaskManager executor(
+            shared_from_this(), ctx.get(), [this](const std::string& text) { publish_status(text); },
+            &console_input_factory);
         std::string config_error;
         if (!executor.load_config(tasks_config_, &config_error)) {
             RCLCPP_ERROR(get_logger(), "failed to load task config: %s", config_error.c_str());
             publish_status("sequence:failed: " + config_error);
             return false;
         }
-        RCLCPP_INFO(get_logger(), "available sequences: %s", join(executor.sequence_names()).c_str());
+        RCLCPP_INFO(get_logger(), "available tasks: %s", join(executor.task_names()).c_str());
 
         // 3. 等待控制器、关节反馈与 idel 状态就绪；未就绪时持续重试，进程不退出。
         //    只等 service 存在还不够：controller_manager 会在控制器真正激活前就暴露
@@ -251,10 +289,10 @@ public:
         bool last_sequence_ok = true;
         while (rclcpp::ok()) {
             if (sequence.empty()) {
-                RCLCPP_INFO(get_logger(), "no task_sequence set; set it to one of: %s", join(executor.sequence_names()).c_str());
+                RCLCPP_INFO(get_logger(), "no task_sequence set; set it to one of: %s", join(executor.task_names()).c_str());
             } else {
                 publish_status("sequence:pending " + sequence);
-                const bool ok    = executor.run_sequence(sequence);
+                const bool ok    = executor.run_task(sequence);
                 ui_used_         = executor.used_ui();
                 last_sequence_ok = ok;
                 if (ok) {

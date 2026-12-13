@@ -1,0 +1,227 @@
+#include "task_manager/step_types.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "task_manager/step_registry.hpp"
+
+namespace {
+
+bool field_is_allowed(const StepDescriptor& descriptor, const std::string& key) {
+    if (key == "type") {
+        return true;
+    }
+    return std::find(descriptor.allowed_fields.begin(), descriptor.allowed_fields.end(), key)
+           != descriptor.allowed_fields.end();
+}
+
+std::string join_names(const std::vector<std::string>& names) {
+    std::string text;
+    for (const auto& name : names) {
+        text += (text.empty() ? "" : ", ") + name;
+    }
+    return text;
+}
+
+bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(const std::string&)>& lookup,
+                     const std::vector<std::string>& known_names, bool enforce_duration, Step* step,
+                     std::string* error) {
+    const auto fail = [error](const std::string& message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+
+    if (step == nullptr) {
+        return fail("internal error: null step");
+    }
+    if (!node.IsMap()) {
+        return fail("each step must be a mapping, e.g. {type: idel}");
+    }
+
+    try {
+        *step           = Step{};
+        step->yaml_line = node.Mark().line + 1; // yaml-cpp 行号从 0 起，转成 1 起便于对日志
+
+        if (!node["type"] || !node["type"].IsScalar()) {
+            return fail("step is missing the required scalar field 'type'");
+        }
+        step->type = node["type"].as<std::string>();
+
+        const StepDescriptor spec = lookup(step->type);
+        if (!spec.known) {
+            return fail("unknown step type '" + step->type + "'; known types: " + join_names(known_names));
+        }
+
+        for (const auto& field : node) {
+            if (!field.first.IsScalar()) {
+                return fail("step fields must be scalar keys");
+            }
+            const std::string key = field.first.as<std::string>();
+            if (!field_is_allowed(spec, key)) {
+                return fail("unknown field '" + key + "' in step of type '" + step->type + "'");
+            }
+        }
+
+        if (node["duration"]) {
+            if (!node["duration"].IsScalar()) {
+                return fail("'duration' must be a number");
+            }
+            step->duration = node["duration"].as<double>();
+        }
+        if (enforce_duration && spec.needs_duration && !(step->duration > 0.0)) {
+            return fail("step type '" + step->type + "' requires a positive 'duration'");
+        }
+
+        if (node["tolerance"]) {
+            if (!node["tolerance"].IsScalar()) {
+                return fail("'tolerance' must be a number");
+            }
+            step->tolerance     = node["tolerance"].as<double>();
+            step->has_tolerance = true;
+            if (step->tolerance < 0.0) {
+                return fail("'tolerance' must be non-negative");
+            }
+        }
+
+        if (node["to"]) {
+            if (!node["to"].IsScalar()) {
+                return fail("'to' must be a point name");
+            }
+            step->to = node["to"].as<std::string>();
+        }
+        if (node["target"]) {
+            if (!node["target"].IsSequence()) {
+                return fail("'target' must be a list of joint angles");
+            }
+            step->target = node["target"].as<std::vector<double>>();
+        }
+        if (node["offset"]) {
+            if (!node["offset"].IsSequence()) {
+                return fail("'offset' must be a list");
+            }
+            step->offset = node["offset"].as<std::vector<double>>();
+        }
+        if (node["waypoints"]) {
+            const YAML::Node& waypoints = node["waypoints"];
+            if (!waypoints.IsSequence()) {
+                return fail("'waypoints' must be a list of waypoints (each waypoint is a list of numbers)");
+            }
+            std::vector<std::vector<double>> parsed;
+            parsed.reserve(waypoints.size());
+            for (std::size_t i = 0; i < waypoints.size(); ++i) {
+                const YAML::Node& point = waypoints[i];
+                if (!point.IsSequence()) {
+                    return fail("'waypoints[" + std::to_string(i) + "]' must be a list of numbers");
+                }
+                std::vector<double> values;
+                values.reserve(point.size());
+                for (std::size_t j = 0; j < point.size(); ++j) {
+                    if (!point[j].IsScalar()) {
+                        return fail("'waypoints[" + std::to_string(i) + "][" + std::to_string(j) + "]' must be a number");
+                    }
+                    values.push_back(point[j].as<double>());
+                }
+                parsed.push_back(std::move(values));
+            }
+            step->waypoints = std::move(parsed);
+        }
+        if (node["action"]) {
+            if (!node["action"].IsScalar()) {
+                return fail("'action' must be a string");
+            }
+            step->action = node["action"].as<std::string>();
+        }
+        if (node["position"]) {
+            if (!node["position"].IsSequence()) {
+                return fail("'position' must be a list of 3 coordinates");
+            }
+            step->position = node["position"].as<std::vector<double>>();
+        }
+        if (node["orientation"]) {
+            if (!node["orientation"].IsSequence()) {
+                return fail("'orientation' must be a quaternion [x, y, z, w]");
+            }
+            step->orientation = node["orientation"].as<std::vector<double>>();
+        }
+        if (node["frame"]) {
+            if (!node["frame"].IsScalar()) {
+                return fail("'frame' must be a TF frame name");
+            }
+            step->frame = node["frame"].as<std::string>();
+        }
+        if (node["tool_offset"]) {
+            if (!node["tool_offset"].IsScalar()) {
+                return fail("'tool_offset' must be a number");
+            }
+            step->tool_offset     = node["tool_offset"].as<double>();
+            step->has_tool_offset = true;
+        }
+        if (node["ui"]) {
+            if (!node["ui"].IsScalar()) {
+                return fail("'ui' must be a boolean");
+            }
+            step->ui = node["ui"].as<bool>();
+        }
+        if (node["max_drift_deg"]) {
+            if (!node["max_drift_deg"].IsScalar()) {
+                return fail("'max_drift_deg' must be a number");
+            }
+            step->max_drift_deg = node["max_drift_deg"].as<double>();
+            if (step->max_drift_deg < 0.0) {
+                return fail("'max_drift_deg' must be non-negative");
+            }
+        }
+        if (node["pregrasp_distance"]) {
+            if (!node["pregrasp_distance"].IsScalar()) {
+                return fail("'pregrasp_distance' must be a number");
+            }
+            step->pregrasp_distance = node["pregrasp_distance"].as<double>();
+            if (step->pregrasp_distance < 0.0) {
+                return fail("'pregrasp_distance' must be non-negative");
+            }
+        }
+        if (node["pregrasp_search_radius"]) {
+            if (!node["pregrasp_search_radius"].IsScalar()) {
+                return fail("'pregrasp_search_radius' must be a number");
+            }
+            step->pregrasp_search_radius = node["pregrasp_search_radius"].as<double>();
+            if (step->pregrasp_search_radius < 0.0) {
+                return fail("'pregrasp_search_radius' must be non-negative");
+            }
+        }
+        if (node["pregrasp_search_step"]) {
+            if (!node["pregrasp_search_step"].IsScalar()) {
+                return fail("'pregrasp_search_step' must be a number");
+            }
+            step->pregrasp_search_step = node["pregrasp_search_step"].as<double>();
+            if (step->pregrasp_search_step < 0.0) {
+                return fail("'pregrasp_search_step' must be non-negative");
+            }
+        }
+    } catch (const std::exception& exception) {
+        return fail(std::string("malformed step: ") + exception.what());
+    }
+
+    return true;
+}
+
+} // namespace
+
+bool parse_step(const YAML::Node& node, const StepRegistry& registry, Step* step, std::string* error) {
+    return parse_step_impl(
+        node, [&registry](const std::string& type) { return registry.descriptor(type); }, registry.known_types(), true,
+        step, error);
+}
+
+bool parse_step_defaults(const YAML::Node& node, const StepRegistry& registry, Step* step, std::string* error) {
+    return parse_step_impl(
+        node, [&registry](const std::string& type) { return registry.descriptor(type); }, registry.known_types(),
+        false, step, error);
+}

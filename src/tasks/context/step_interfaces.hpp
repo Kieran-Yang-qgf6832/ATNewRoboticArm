@@ -26,6 +26,9 @@ class IControllerStateClient {
 public:
     virtual ~IControllerStateClient() = default;
 
+    /// 等待控制器参数服务可用
+    virtual bool wait_for_service(double timeout_sec) const = 0;
+
     virtual bool set_exp_state(const std::string& state_name, double timeout_sec = 5.0) = 0;
 
     virtual std::string controller_state(double timeout_sec = 2.0) const = 0;
