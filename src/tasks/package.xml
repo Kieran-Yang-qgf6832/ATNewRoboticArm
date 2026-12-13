@@ -2,7 +2,7 @@
 <package format="3">
   <name>tasks</name>
   <version>0.1.0</version>
-  <description>Configuration-driven task layer for the robotic arm: reads YAML step sequences (config/tasks.yaml, config/measure.yaml) and drives the controller through the exp_state parameter and trajectory topics. Entry point: task_runner.</description>
+  <description>Layer-based task system for the robotic arm: one YAML file per Task under tasks/&lt;arm_type&gt;/, per-arm global defaults under config/&lt;arm_type&gt;/, step handlers under steps/, pure modules under modules/, controller adapters under adapters/. Entry point: task_runner.</description>
   <maintainer email="cloud1202@qq.com">lyz</maintainer>
   <license>TODO</license>
 

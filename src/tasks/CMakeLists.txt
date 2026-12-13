@@ -37,50 +37,57 @@ find_package(yaml-cpp REQUIRED)
 find_package(Qt5 REQUIRED COMPONENTS Widgets)
 
 # 任务层核心库：
-#   context/  —— 与 arm_controller 的 ROS 接口封装（参数服务 / 话题 / TF）
-#   executor/ —— 配置驱动的任务执行器（步骤解析、校验、执行）
-# 任务定义在 config/tasks.yaml，新增任务不需要改本文件。
+#   task_manager/ —— Task 注册、加载、校验、调度
+#   steps/        —— 每类 Step 的 handler 与默认配置；common/ 为多 Step 复用的执行器
+#   modules/      —— 无 I/O 的领域能力（验收、几何、目标解析）
+#   adapters/     —— arm_controller 通信适配
+#   context/      —— 窄接口与 TaskContext
+#   ui/           —— joint_console 输入实现（Qt 部分单独在 tasks_console_ui）
 add_library(tasks_core STATIC
+  adapters/controller/controller_state_client.cpp
+  adapters/controller/frame_provider.cpp
+  adapters/controller/ik_client.cpp
+  adapters/controller/joint_state_provider.cpp
+  adapters/controller/target_face_provider.cpp
+  adapters/controller/tool_command_publisher.cpp
+  adapters/controller/trajectory_sink.cpp
   context/task_context.cpp
-  executor/box_motion.cpp
-  executor/box_orientation.cpp
-  executor/box_target.cpp
-  executor/cart_motion.cpp
-  executor/clock.cpp
-  executor/config/task_config_loader.cpp
-  executor/io/ik_client.cpp
-  executor/io/stdin_console_input.cpp
-  executor/io/tool_command_publisher.cpp
-  executor/joint_console_motion.cpp
-  executor/joint_motion.cpp
-  executor/motion_common.cpp
-  executor/motion_math.cpp
-  executor/position_motion.cpp
-  executor/pregrasp_planner.cpp
-  executor/step_registry.cpp
-  executor/step_types.cpp
-  executor/steps/box_move/box_move_handler.cpp
-  executor/steps/box_pregrasp/box_pregrasp_handler.cpp
-  executor/steps/cart_move/task_space_move_handler.cpp
-  executor/steps/cart_waypoints/cart_waypoints_handler.cpp
-  executor/steps/idel/idel_handler.cpp
-  executor/steps/joint_console/joint_console_handler.cpp
-  executor/steps/joint_move/joint_move_handler.cpp
-  executor/steps/joint_waypoints/joint_waypoints_handler.cpp
-  executor/steps/measure/measure_handler.cpp
-  executor/steps/pos_move/pos_move_handler.cpp
-  executor/steps/reset/reset_handler.cpp
-  executor/steps/teach/teach_handler.cpp
-  executor/steps/tool/tool_handler.cpp
-  executor/steps/wait/wait_handler.cpp
-  executor/task_executor.cpp
-  executor/timed_state_motion.cpp
-  executor/verify/motion_verifier.cpp
+  modules/box_orientation.cpp
+  modules/box_target.cpp
+  modules/motion_common.cpp
+  modules/motion_math.cpp
+  modules/pregrasp_planner.cpp
+  modules/verify/motion_verifier.cpp
+  steps/common/cart_motion.cpp
+  steps/common/clock.cpp
+  steps/common/joint_console_motion.cpp
+  steps/common/joint_motion.cpp
+  steps/common/box_motion.cpp
+  steps/common/position_motion.cpp
+  steps/common/timed_state_motion.cpp
+  steps/box_move/box_move_handler.cpp
+  steps/box_pregrasp/box_pregrasp_handler.cpp
+  steps/cart_move/task_space_move_handler.cpp
+  steps/cart_waypoints/cart_waypoints_handler.cpp
+  steps/idel/idel_handler.cpp
+  steps/joint_console/joint_console_handler.cpp
+  steps/joint_move/joint_move_handler.cpp
+  steps/joint_waypoints/joint_waypoints_handler.cpp
+  steps/measure/measure_handler.cpp
+  steps/pos_move/pos_move_handler.cpp
+  steps/reset/reset_handler.cpp
+  steps/teach/teach_handler.cpp
+  steps/tool/tool_handler.cpp
+  steps/wait/wait_handler.cpp
+  task_manager/step_registry.cpp
+  task_manager/step_types.cpp
+  task_manager/task_config_loader.cpp
+  task_manager/task_manager.cpp
+  ui/joint_console/stdin_console_input.cpp
 )
 
 target_include_directories(tasks_core PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/context>
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/executor>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
 )
 
 ament_target_dependencies(tasks_core
@@ -102,14 +109,14 @@ target_link_libraries(tasks_core yaml-cpp::yaml-cpp)
 
 # Qt5 交互输入组件：与 tasks_core 分离，核心库在无 GUI 环境也能构建/测试。
 add_library(tasks_console_ui STATIC
-  executor/io/console_input_factory_qt.cpp
-  executor/io/qt_console_input.cpp
-  executor/joint_console_ui.cpp
+  ui/joint_console/console_input_factory_qt.cpp
+  ui/joint_console/qt_console_input.cpp
+  ui/joint_console/console_input_ui.cpp
 )
 target_include_directories(tasks_console_ui PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/executor
+  ${CMAKE_CURRENT_SOURCE_DIR}
 )
-target_link_libraries(tasks_console_ui Qt5::Widgets)
+target_link_libraries(tasks_console_ui tasks_core Qt5::Widgets)
 
 # 任务层入口
 add_executable(task_runner src/task_runner.cpp)
@@ -127,13 +134,18 @@ ament_target_dependencies(task_runner
   yaml_cpp_vendor
 )
 
-# 任务配置：运行时由 task_runner 的 tasks_config 参数指向该文件
+# 任务入口与全局配置：运行时由 task_runner 的 tasks_config 参数指向入口文件
 install(DIRECTORY config
   DESTINATION share/${PROJECT_NAME}
 )
 
-# 各步骤组件的默认配置（step 默认 < tasks.yaml 全局配置 < 序列步骤字段）
-install(DIRECTORY executor/steps/
+# 每个 Task 一个 YAML 文件，按臂型分目录
+install(DIRECTORY tasks
+  DESTINATION share/${PROJECT_NAME}
+)
+
+# 各步骤组件的默认配置（step 默认 < 全局配置 < 任务步骤字段）
+install(DIRECTORY steps/
   DESTINATION share/${PROJECT_NAME}/config/steps
   FILES_MATCHING PATTERN "*.yaml"
 )
@@ -168,6 +180,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_box_target tasks_core)
   ament_add_gtest(test_pregrasp_planner test/test_pregrasp_planner.cpp)
   target_link_libraries(test_pregrasp_planner tasks_core)
+  ament_add_gtest(test_motion_verifier test/test_motion_verifier.cpp)
+  target_link_libraries(test_motion_verifier tasks_core)
+  ament_add_gtest(test_task_config_loader test/test_task_config_loader.cpp)
+  target_link_libraries(test_task_config_loader tasks_core)
 endif()
 
 ament_package()
