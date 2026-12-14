@@ -5,13 +5,14 @@
 
 #pragma once
 
+#include "context/task_context.hpp"
 #include "steps/common/box_motion.hpp"
 #include "task_manager/task_config.hpp"
 #include "task_manager/step_handler.hpp"
 
 class BoxMoveHandler : public StepHandler {
 public:
-    BoxMoveHandler(BoxMotion& motion, const TaskConfig& config);
+    BoxMoveHandler(BoxMotion& motion, const TaskConfig& config, TaskContext& context);
 
     const StepDescriptor& descriptor() const override;
 
@@ -22,4 +23,5 @@ public:
 private:
     BoxMotion& motion_;
     const TaskConfig& config_;
+    TaskContext& context_;
 };

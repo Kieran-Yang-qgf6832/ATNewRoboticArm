@@ -1,0 +1,152 @@
+{
+  "case": "grasp",
+  "scene": "scene_vision_stereo_grasp.xml",
+  "zone_center": [
+    0.75,
+    0.0
+  ],
+  "camera": {
+    "position": [
+      -0.06,
+      0.3,
+      0.15
+    ],
+    "target": [
+      0.75,
+      0.0,
+      0.41
+    ],
+    "quaternion_wxyz": [
+      -0.3407936292853138,
+      -0.4584784884013068,
+      0.6587208377462029,
+      0.48963663652829087
+    ],
+    "baseline": 0.06,
+    "fovy_deg": 90.0,
+    "image_width": 800,
+    "image_height": 462,
+    "xyaxes": [
+      -0.34731435582359393,
+      -0.9377487607237036,
+      0.0,
+      -0.2702885751495824,
+      0.10010687968503051,
+      0.9575608068333494
+    ],
+    "left_position": [
+      -0.04958056932529218,
+      0.3281324628217111,
+      0.15
+    ],
+    "right_position": [
+      -0.07041943067470782,
+      0.2718675371782889,
+      0.15
+    ]
+  },
+  "blocks": [
+    {
+      "name": "big_0",
+      "category": "big",
+      "position": [
+        0.5,
+        0.2,
+        0.175
+      ],
+      "yaw_deg": -0.0,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_1",
+      "category": "big",
+      "position": [
+        0.5,
+        0.2,
+        0.5249999999999999
+      ],
+      "yaw_deg": -0.0,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "sky_0",
+      "category": "sky",
+      "position": [
+        0.5,
+        -0.3,
+        0.1
+      ],
+      "yaw_deg": -0.0,
+      "red_top": false,
+      "size": [
+        0.2,
+        0.2,
+        0.1
+      ]
+    },
+    {
+      "name": "big_2",
+      "category": "big",
+      "position": [
+        1.0,
+        0.2,
+        0.175
+      ],
+      "yaw_deg": -0.0,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "big_3",
+      "category": "big",
+      "position": [
+        1.0,
+        0.2,
+        0.5249999999999999
+      ],
+      "yaw_deg": -0.0,
+      "red_top": null,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "sky_1",
+      "category": "sky",
+      "position": [
+        1.0,
+        -0.3,
+        0.1
+      ],
+      "yaw_deg": -0.0,
+      "red_top": true,
+      "size": [
+        0.2,
+        0.2,
+        0.1
+      ]
+    }
+  ],
+  "movable_blocks": [
+    "big_0",
+    "big_1",
+    "sky_0",
+    "sky_1"
+  ]
+}

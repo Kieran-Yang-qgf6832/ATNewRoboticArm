@@ -4,9 +4,10 @@
 
 `view/view/usb_stereo/` 下的双目检测器，由 `view/usb_view/` 整包复制件提供识别算法。
 订阅左右两路 RGB 图像，**同时**发布大地块与天空块两路 `robot_msgs/TargetFace`
-与同名 TF：`target_face_big`、`target_face_sky`。天空块发顶面，大地块发最正对
-相机的可见面，两者 `pose.orientation` 的 +Z 都指向块内。旧的单路 `target_face`
-不再由 usb_stereo 发布（red_quad / r1_block 仍用同名话题）。
+与同名 TF：`target_face_big`、`target_face_sky`。天空块发顶面；大地块按层选面：
+最底层（含单层）发顶面，其余层发最朝向机械臂基座的侧面（`big_face_mode:=frontal`
+可回退为最正对相机的可见面）。两者 `pose.orientation` 的 +Z 都指向块内。旧的
+单路 `target_face` 不再由 usb_stereo 发布（red_quad / r1_block 仍用同名话题）。
 
 ## 六轴仿真（低 CPU 模式）
 
@@ -44,14 +45,29 @@ ros2 run view check_sim_vision --ros-args \
 - 同排同列按 x 升序：离 base 近的优先；
 - 不再使用相机距离或可见像素。
 
+### 大地块按层选面
+
+`big_face_mode:=layered`（默认）时按选中块自身高度判定层号：
+
+- 层号 `layer = round((z − size_z/2) / size_z)`，`size_z` 为块高（大地块 0.35m）；
+- `layer == 0`（最底层，单层块也是 0）→ 发布顶面：面心 = 块心 + `size_z/2`·世界 +Z，
+  法线 `(0,0,1)`，`position_source=POS_BOX_TOP`；
+- `layer >= 1`（中层/上层）→ 发布侧面：在块局部 ±x/±y 四个水平侧面中，选外法线
+  与「面心→base_link 原点」方向夹角最小的一面；即使该面背对相机也按块位姿推算，
+  `position_source=POS_DEPTH_CLOUD`；
+- 选块顺序不变：先近组、组内 z 降序，所以默认仍先选最上层。两层层柱的上层发侧面，
+  三层柱的中层/上层发侧面、最下层发顶面；单层柱发顶面；
+- `big_face_mode:=frontal` 回退旧行为：六个面中最正对相机的可见面。
+
 当前相机下 baseline 4+2 选中上层大地块（排序标签 `big_0`，body `big_1`）和
 `sky_0`。换布局后先看 `/usb_stereo/detections` 的 `selected` 字段，再填真值。
 注意 tf 帧名与话题同名，`check_sim_vision` 的 `target_topic` 必须显式指定，
 不能再用默认的 `target_face`。
 
 进程管理：同一时刻只允许一个检测器；结束按顺序 Ctrl-C 终端 2、终端 1，确认
-`ps -eo pid,args | grep usb_stereo_detector` 无残留。低 CPU 默认 2 Hz / 48 视差 /
-7 窗口 / 单线程 BLAS+OMP，实测检测进程 CPU 峰值 41.9%（上限 60%）。
+`ps -eo pid,args | grep usb_stereo_detector` 无残留。检测循环只保留左右目最新帧，
+5 Hz 定时器取当前最新一对处理；处理慢时中间帧直接丢弃，不再排队。低 CPU 默认
+5 Hz / 48 视差 / 7 窗口 / 单线程 BLAS+OMP，实测单帧 `recognize` 约 0.1 s。
 
 ### 仿真双目标定文件
 
@@ -175,7 +191,7 @@ wide 限位 + 无碰撞的到位验收见
 - `box_move_demo` 的 `box_move.frame` 默认是 `target_face`，而 `usb_stereo`
   只发 `target_face_big`/`target_face_sky`；`handover_grasp_probe` 已改为
   显式写 `frame: target_face_big`；
-- 检测器当前发的是最正对相机的侧面（如排序标签 `big_0`、即上层块的 `-x` 面），
+- 检测器 `layered` 模式对上层块发最朝向基座的侧面（baseline 上层块仍是 `-x` 面），
   该面 5D IK 不收敛；可抓侧面/顶面的 IK 解又与目标块穿插。这是当前探针失败的主因。
 
 ### 先做离线可行性检查
@@ -210,20 +226,24 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `detector` | `red_quad` | 三选一：`red_quad` / `r1_block` / `usb_stereo` |
-| `detection_rate_hz` | 2.0 | 检测节流，0 表示不节流；提高会增加 CPU |
+| `detection_rate_hz` | 5.0 | 定时检测频率；<=0 时按 5 Hz。只处理最新一对图像，处理慢时丢中间帧 |
 | `sgbm_num_disparities` | 48 | 必须 16 的倍数；本场景最低 48，32 会截断近面 |
 | `sgbm_block_size` | 7 | SGBM 匹配窗口，奇数 |
 | `stamp_from_image` | false | 仿真必须 true，直接信任图像时间戳 |
+| `red_ranges` | 空 | 红色 HSV 覆盖；空 = 默认值 |
+| `blue_ranges` | S 下限 100 | 蓝色 HSV 覆盖；默认值 S 下限 70 会把仿真相机背景当蓝色，`merge_blue_groups` 单帧拖到约 2 s |
 | `big_target_topic` | `target_face_big` | 大地块 TargetFace 话题 |
 | `sky_target_topic` | `target_face_sky` | 天空块 TargetFace 话题 |
 | `big_child_frame_id` | `target_face_big` | 大地块 TF 子帧 |
 | `sky_child_frame_id` | `target_face_sky` | 天空块 TF 子帧 |
+| `big_face_mode` | `layered` | 大地块选面：`layered`=最底层（含单层）顶面、其余层朝基座侧面；`frontal`=最正对相机可见面 |
 | `calibration_file` | 空 | 双目标定 JSON；`view_sim` 默认指向仿真标定 |
-| `detection_topic` | `/usb_stereo/detections` | JSON 诊断，含 `selected`、类别与整批结果 |
+| `detection_topic` | `/usb_stereo/detections` | JSON 诊断，含 `selected`、类别、`frame_age_s`、`dropped_pairs`、`process_ms` |
 
 ## 通过判据
 
-- 原版：`usb_view` pytest 46 项通过；`view/usb_stereo/test` 7 项通过。
+- 原版：`usb_view` pytest 46 项通过；`view/usb_stereo/test` 21 项通过
+  （含新增 `test_latest_pair` 6 项；`test_scene` 依赖 MuJoCo 渲染环境）。
 - ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°。
 - 离线矩阵视觉：召回 ≥90%、位置均值 ≤20mm、yaw 均值 ≤10°（大块与天空块
   均按 90° 旋转对称比较）。

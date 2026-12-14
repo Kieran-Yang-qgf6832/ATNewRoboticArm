@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "context/task_blackboard_keys.hpp"
 #include "steps/common/joint_console_motion.hpp"
 
 #include "harness.hpp"
@@ -201,4 +202,30 @@ TEST(HandlerRun, BoxMoveTimesOutWithoutTarget) {
     const StepResult result = harness.box_move.run(step);
     EXPECT_FALSE(result.ok);
     EXPECT_NE(result.message.find("no valid target"), std::string::npos);
+}
+TEST(HandlerRun, BoxMoveUsesCachedSnapshot) {
+    Harness harness;
+    BoxTargetSnapshot snapshot;
+    snapshot.valid          = true;
+    snapshot.frame          = "target_face";
+    snapshot.face_position  = {0.4, 0.0, 0.2, 0.0, 0.0, 0.0};
+    snapshot.face_quaternion = {0.0, 0.0, 0.0, 1.0};
+    snapshot.stamp          = harness.ros_clock->now();
+    harness.target_store.store(snapshot);
+    harness.context.set_string(task_blackboard_keys::kHandoverTargetFrame, "target_face");
+    harness.frames.pose_queue.push_back({0.1, 0.2, 0.3, 0.0, 0.0, 0.0});
+    harness.frames.pose_queue.push_back({0.4, 0.0, 0.161, 0.0, 0.0, 0.0});
+
+    Step step = make_step("box_move");
+    step.duration            = 1.0;
+    step.frame               = "auto";
+    step.use_cached_snapshot = true;
+    step.tool_offset         = harness.config.box_move.tool_offset;
+    step.tolerance           = 0.05;
+
+    std::string error;
+    ASSERT_TRUE(harness.box_move.validate(&step, &error)) << error;
+    const StepResult result = harness.box_move.run(step);
+    EXPECT_TRUE(result.ok) << result.message;
+    EXPECT_TRUE(harness.trajectory.cart_published);
 }

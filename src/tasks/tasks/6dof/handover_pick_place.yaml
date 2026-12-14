@@ -1,0 +1,39 @@
+# 六轴交接区抓取-搬运-堆叠演示。
+# 任务级 loop：每轮先由 handover_select 选择目标（1 大地块 / 2 天空块 / q 退出），
+# 随后完成一轮抓取、抬升与后方放置；单轮失败时执行恢复步骤并继续下一轮。
+# place_back 的 places 按“块种类 -> 层号”索引：above 为放置上方关节点，descend 为相对 -Z 下降距离。
+# 关节点由仿真专用 joint5 ±1.2 模型离线 IK 计算；实机可达性不在本轮范围。
+name: handover_pick_place
+description: 六轴交接区抓取-搬运-堆叠演示（终端 1/2/q，最多两层）
+points:
+  ready: [0.0, 1.2, 2.0, -1.0, 0.0]
+loop:
+  until_flag: handover.quit
+  on_error:
+    continue: true
+    steps:
+      - {type: tool, action: release}
+      - {type: idel}
+      - {type: joint_move, to: ready, duration: 6.0, tolerance: 0.05}
+
+steps:
+- {type: handover_select}
+- {type: box_pregrasp, frame: auto, tool_offset: 0.0, duration: 4.0, tolerance: 0.02}
+- {type: box_move, frame: auto, use_cached_snapshot: true, duration: 3.0, tolerance: 0.05}
+- {type: tool, action: suck}
+- {type: wait, duration: 0.5}
+- {type: cart_move, offset: [0.0, 0.0, 0.10], duration: 2.0, tolerance: 0.02}
+- type: place_back
+  duration: 8.0
+  tolerance: 0.05
+  places:
+    big:
+      - above: [0.6, -0.3, -1.2, 0.6, 0.0]
+        descend: 0.050
+      - above: [0.6, -0.3, -1.2, 0.6, 0.0]
+        descend: 0.061
+    sky:
+      - above: [3.061980082, -0.119906596, 1.595186730, -1.369328501, -0.017081992]
+        descend: 0.10
+      - above: [3.061958182, -0.145752927, 1.157522632, -1.781160686, -0.017087747]
+        descend: 0.10

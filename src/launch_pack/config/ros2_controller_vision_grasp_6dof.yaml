@@ -1,0 +1,44 @@
+# 6dof 交接区抓取-搬运演示的控制器参数叠加。
+#
+# 仅用于 scene_vision_stereo_grasp.xml：该场景预置了 4 个 suction_weld_*，
+# 并给可搬块加了 freejoint。普通 scene_vision_stereo*.xml 没有这些元素，
+# 因此本 overlay 不能用于其他场景（插件 init 找不到 weld 会终止仿真）。
+#
+# 加载方式（handover_pick_place_demo 脚本或手动三终端）：
+#   arm_type:=6dof
+#   urdf_path:=<arm_model>/model/robotic_arm_sim_pregrasp.urdf  # joint5 ±1.2
+#   mujoco_model:=<arm_model>/model/scene_vision_stereo_grasp.xml
+#   controller_overlay:=config/ros2_controller_vision_grasp_6dof.yaml
+arm_controller:
+  ros__parameters:
+    # 与 4dof 抓块演示一致：位置“通过”容差放宽到 5 cm，收敛判据仍由
+    # 步骤 tolerance 与控制器内部 1 mm 收敛阈值控制。
+    pos_move_tolerance: 0.05
+
+/**:
+  ros__parameters:
+    mujoco_plugins:
+      suction_plugin:
+        type: "mujoco_ros2_control_plugins/SuctionPlugin"
+        # 多 weld：suck 时选与 link6 最近且在 attach_distance 内的可搬块。
+        equality_names:
+          - "suction_weld_big_0"
+          - "suction_weld_big_1"
+          - "suction_weld_sky_0"
+          - "suction_weld_sky_1"
+        attach_distance: 0.30
+        # 当前 release 不激活 hold weld：块自由落体；
+        # hold_equality_names 保留用于回退。
+        hold_equality_names:
+          - "hold_weld_big_0"
+          - "hold_weld_big_1"
+          - "hold_weld_sky_0"
+          - "hold_weld_sky_1"
+        # 必须写绝对路径：task_runner 在 / 命名空间发布 /tool_cmd。
+        tool_cmd_topic: "/tool_cmd"
+      # 发布 4 个可搬块的世界位姿，供演示验收读取落点与堆叠高度。
+      grasp_block_state:
+        type: "mujoco_ros2_control_plugins/FreeJointStatePublisherPlugin"
+        body_names: ["big_0", "big_1", "sky_0", "sky_1"]
+        topic: "free_joint_states"
+        publish_rate: 20.0

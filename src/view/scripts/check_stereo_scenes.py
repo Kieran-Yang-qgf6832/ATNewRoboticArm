@@ -496,7 +496,8 @@ def main(argv=None):
     parser.add_argument('--case', default='', help='只跑指定 case')
     args = parser.parse_args(argv)
 
-    paths = sorted(TRUTH_DIR.glob('*.json'))
+    # grasp 场景是动态抓取演示（freejoint + weld + 放置锚点），不参与静态 5D 矩阵。
+    paths = [path for path in sorted(TRUTH_DIR.glob('*.json')) if 'grasp' not in path.name]
     if args.case:
         paths = [path for path in paths if args.case in path.name]
     reports = []

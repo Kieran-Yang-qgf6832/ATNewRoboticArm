@@ -363,12 +363,11 @@ void merge_step_defaults(Step* step, const Step& defaults) {
     if (step->pregrasp_search_step == 0.0) {
         step->pregrasp_search_step = defaults.pregrasp_search_step;
     }
+    if (step->places.empty()) {
+        step->places = defaults.places;
+    }
 }
 
-std::string locate(const std::string& task_name, std::size_t index, const Step& step) {
-    return "task '" + task_name + "' step #" + std::to_string(index + 1) + " (line "
-           + std::to_string(step.yaml_line) + ", type '" + step.type + "')";
-}
 
 bool resolve_named_target(Step* step, const std::map<std::string, std::vector<double>>& points,
                           const std::map<std::string, std::vector<double>>& positions, std::string* error) {
@@ -576,66 +575,141 @@ bool TaskConfigLoader::load_task_file(const std::string& path, const StepRegistr
     task->targets.points    = points;
     task->targets.positions = positions;
 
+    std::map<std::string, Step> defaults_cache;
+    std::map<std::string, bool> defaults_found;
+
+    const auto parse_step_node = [&](const YAML::Node& node, const std::string& label, Step* step) -> bool {
+        std::string step_error;
+        if (!parse_step(node, registry, step, &step_error)) {
+            return fail_message(error, label + ": " + step_error);
+        }
+        if (!resolve_named_target(step, points, positions, &step_error)) {
+            return fail_message(error, label + ": " + step_error);
+        }
+
+        if (defaults_found.find(step->type) == defaults_found.end()) {
+            Step defaults;
+            bool found = false;
+            std::string defaults_error;
+            if (!load_step_defaults(step->type, registry, &defaults, &found, &defaults_error)) {
+                return fail_message(error, defaults_error);
+            }
+            defaults_cache[step->type] = std::move(defaults);
+            defaults_found[step->type] = found;
+        }
+        if (defaults_found[step->type]) {
+            merge_step_defaults(step, defaults_cache[step->type]);
+        }
+        if (step->type == "box_move" && !step->has_tolerance && options_.debug_box_tolerance > 0.0) {
+            step->tolerance = options_.debug_box_tolerance;
+        }
+
+        const StepHandler* handler = registry.find(step->type);
+        if (handler == nullptr) {
+            return fail_message(error, label + ": no handler registered");
+        }
+        if (!handler->validate(step, &step_error)) {
+            return fail_message(error, label + ": " + step_error);
+        }
+
+        const StepDescriptor descriptor = registry.descriptor(step->type);
+        if (descriptor.max_tolerance > 0.0) {
+            double cap = descriptor.max_tolerance;
+            if (step->type == "box_move" && options_.debug_box_tolerance > 0.0) {
+                cap = std::max(cap, options_.debug_box_tolerance);
+            }
+            if (step->tolerance > cap + 1e-12) {
+                return fail_message(
+                    error, label + ": tolerance " + std::to_string(step->tolerance)
+                               + " exceeds the safety limit " + std::to_string(cap));
+            }
+        }
+        if (step->max_drift_deg > options_.max_drift_deg + 1e-12) {
+            return fail_message(
+                error, label + ": max_drift_deg " + std::to_string(step->max_drift_deg)
+                           + " exceeds the safety limit " + std::to_string(options_.max_drift_deg));
+        }
+        return true;
+    };
+
+    if (root["loop"]) {
+        const YAML::Node& loop = root["loop"];
+        if (!loop.IsMap()) {
+            return fail_message(error, "task '" + task->name + "' 'loop' must be a mapping");
+        }
+        for (const auto& entry : loop) {
+            if (!entry.first.IsScalar()) {
+                return fail_message(error, "task '" + task->name + "' loop fields must be scalar keys");
+            }
+            const std::string key = entry.first.as<std::string>();
+            if (key != "until_flag" && key != "on_error") {
+                return fail_message(error, "task '" + task->name + "' loop has unknown field '" + key + "'");
+            }
+        }
+        if (!loop["until_flag"] || !loop["until_flag"].IsScalar()) {
+            return fail_message(error, "task '" + task->name + "' loop requires a scalar 'until_flag'");
+        }
+        task->loop.until_flag = loop["until_flag"].as<std::string>();
+        if (task->loop.until_flag.empty()) {
+            return fail_message(error, "task '" + task->name + "' loop 'until_flag' must not be empty");
+        }
+        if (loop["on_error"]) {
+            const YAML::Node& on_error = loop["on_error"];
+            if (!on_error.IsMap()) {
+                return fail_message(error, "task '" + task->name + "' loop.on_error must be a mapping");
+            }
+            for (const auto& entry : on_error) {
+                if (!entry.first.IsScalar()) {
+                    return fail_message(error, "task '" + task->name + "' loop.on_error fields must be scalar keys");
+                }
+                const std::string key = entry.first.as<std::string>();
+                if (key != "continue" && key != "steps") {
+                    return fail_message(
+                        error, "task '" + task->name + "' loop.on_error has unknown field '" + key + "'");
+                }
+            }
+            if (on_error["continue"]) {
+                if (!on_error["continue"].IsScalar()) {
+                    return fail_message(
+                        error, "task '" + task->name + "' loop.on_error.continue must be a boolean");
+                }
+                task->loop.continue_on_error = on_error["continue"].as<bool>();
+            }
+            if (on_error["steps"]) {
+                if (!task->loop.continue_on_error) {
+                    return fail_message(
+                        error, "task '" + task->name + "' loop.on_error.steps requires 'continue: true'");
+                }
+                if (!on_error["steps"].IsSequence()) {
+                    return fail_message(
+                        error, "task '" + task->name + "' loop.on_error.steps must be a list");
+                }
+                const YAML::Node& recovery_steps = on_error["steps"];
+                task->loop.recovery_steps.reserve(recovery_steps.size());
+                for (std::size_t i = 0; i < recovery_steps.size(); ++i) {
+                    Step step;
+                    const std::string label =
+                        "task '" + task->name + "' loop.on_error.step #" + std::to_string(i + 1);
+                    if (!parse_step_node(recovery_steps[i], label, &step)) {
+                        return false;
+                    }
+                    task->loop.recovery_steps.push_back(std::move(step));
+                }
+            }
+        }
+    }
+
     if (!root["steps"] || !root["steps"].IsSequence() || root["steps"].size() == 0) {
         return fail_message(error, "task '" + task->name + "' must have a non-empty 'steps' list");
     }
-
-    std::map<std::string, Step> defaults_cache;
-    std::map<std::string, bool> defaults_found;
 
     const YAML::Node& steps = root["steps"];
     task->steps.reserve(steps.size());
     for (std::size_t i = 0; i < steps.size(); ++i) {
         Step step;
-        std::string step_error;
-        if (!parse_step(steps[i], registry, &step, &step_error)) {
-            return fail_message(error, "task '" + task->name + "' step #" + std::to_string(i + 1) + ": " + step_error);
-        }
-        if (!resolve_named_target(&step, points, positions, &step_error)) {
-            return fail_message(error, "task '" + task->name + "' step #" + std::to_string(i + 1) + ": " + step_error);
-        }
-
-        if (defaults_found.find(step.type) == defaults_found.end()) {
-            Step defaults;
-            bool found = false;
-            std::string defaults_error;
-            if (!load_step_defaults(step.type, registry, &defaults, &found, &defaults_error)) {
-                return fail_message(error, defaults_error);
-            }
-            defaults_cache[step.type] = std::move(defaults);
-            defaults_found[step.type] = found;
-        }
-        if (defaults_found[step.type]) {
-            merge_step_defaults(&step, defaults_cache[step.type]);
-        }
-        if (step.type == "box_move" && !step.has_tolerance && options_.debug_box_tolerance > 0.0) {
-            step.tolerance = options_.debug_box_tolerance;
-        }
-
-        const StepHandler* handler = registry.find(step.type);
-        if (handler == nullptr) {
-            return fail_message(error, locate(task->name, i, step) + ": no handler registered");
-        }
-        if (!handler->validate(&step, &step_error)) {
-            return fail_message(error, locate(task->name, i, step) + ": " + step_error);
-        }
-
-        const StepDescriptor descriptor = registry.descriptor(step.type);
-        if (descriptor.max_tolerance > 0.0) {
-            double cap = descriptor.max_tolerance;
-            if (step.type == "box_move" && options_.debug_box_tolerance > 0.0) {
-                cap = std::max(cap, options_.debug_box_tolerance);
-            }
-            if (step.tolerance > cap + 1e-12) {
-                return fail_message(
-                    error, locate(task->name, i, step) + ": tolerance " + std::to_string(step.tolerance)
-                               + " exceeds the safety limit " + std::to_string(cap));
-            }
-        }
-        if (step.max_drift_deg > options_.max_drift_deg + 1e-12) {
-            return fail_message(
-                error, locate(task->name, i, step) + ": max_drift_deg " + std::to_string(step.max_drift_deg)
-                           + " exceeds the safety limit " + std::to_string(options_.max_drift_deg));
+        const std::string label = "task '" + task->name + "' step #" + std::to_string(i + 1);
+        if (!parse_step_node(steps[i], label, &step)) {
+            return false;
         }
         task->steps.push_back(std::move(step));
     }

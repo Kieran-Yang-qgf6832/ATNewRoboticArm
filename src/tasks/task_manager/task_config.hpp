@@ -54,12 +54,20 @@ struct PregraspConfig {
     int direction_count{8};                ///< 当前位置方向之外的球面方向数
 };
 
+/// 任务级循环配置：空 until_flag 表示不循环
+struct TaskLoopConfig {
+    std::string until_flag;              ///< 共享黑板中用于结束循环的布尔键
+    bool continue_on_error{false};       ///< 单轮失败后是否恢复并继续下一轮
+    std::vector<Step> recovery_steps;    ///< continue_on_error 时执行的恢复步骤
+};
+
 /// 单个 Task 文件解析后的定义
 struct TaskDefinition {
     std::string name;                    ///< 任务名（与文件名一致）
     std::string description;             ///< 任务说明（可为空）
     std::string source_path;             ///< 源 YAML 路径，用于日志与报错
     TaskTargets targets;                 ///< 任务自带的命名目标点
+    TaskLoopConfig loop;                 ///< 任务级循环配置
     std::vector<Step> steps;             ///< 有序步骤
 };
 

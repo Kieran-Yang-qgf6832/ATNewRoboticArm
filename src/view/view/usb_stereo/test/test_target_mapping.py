@@ -1,23 +1,25 @@
 """big/sky 两种面语义与 +Z 指向箱内的约定测试。"""
 
 import numpy as np
+import pytest
 
 from view.usb_stereo import target
 
 
 class FakeDetection:
 
-    def __init__(self, category, position, size, mask_pixels=100):
+    def __init__(self, category, position, size, mask_pixels=100, quaternion=None):
         self.category = category
         self.position = np.array(position, dtype=float)
         self.size = list(size)
-        self.quaternion = [1.0, 0.0, 0.0, 0.0]
+        self.quaternion = [1.0, 0.0, 0.0, 0.0] if quaternion is None else quaternion
         self.mask = np.ones((4, 4), dtype=np.uint8) * mask_pixels
 
 
-def test_big_uses_front_facing_face_and_z_points_inward():
+def test_big_frontal_mode_uses_front_facing_face_and_z_points_inward():
     det = FakeDetection('big', [0.8, 0.0, 0.175], [0.35, 0.35, 0.35])
-    face = target.face_from_detection(det, [0.7, 0.0, 0.175], 3, 2)
+    face = target.face_from_detection(
+        det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2, 'frontal')
     assert face.category == 'big'
     assert face.position_source == 2
     assert np.allclose(face.normal, [-1.0, 0.0, 0.0])
@@ -25,9 +27,74 @@ def test_big_uses_front_facing_face_and_z_points_inward():
     assert np.allclose(face.rotation[:, 2], -face.normal)
 
 
+def test_big_single_layer_uses_top_face():
+    det = FakeDetection('big', [0.8, 0.0, 0.175], [0.35, 0.35, 0.35])
+    face = target.face_from_detection(
+        det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2)
+    assert face.category == 'big'
+    assert face.position_source == 3
+    assert np.allclose(face.center, [0.8, 0.0, 0.35])
+    assert np.allclose(face.normal, [0.0, 0.0, 1.0])
+    assert np.allclose(face.rotation[:, 2], [0.0, 0.0, -1.0])
+
+
+def test_big_upper_layer_uses_side_face_toward_base():
+    det = FakeDetection('big', [0.25, 0.20, 0.525], [0.35, 0.35, 0.35])
+    face = target.face_from_detection(
+        det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2)
+    assert face.category == 'big'
+    assert face.position_source == 2
+    assert np.allclose(face.center, [0.075, 0.20, 0.525])
+    assert np.allclose(face.normal, [-1.0, 0.0, 0.0])
+    assert np.allclose(face.rotation[:, 2], -face.normal)
+
+
+def test_big_three_layers_middle_and_top_use_side_bottom_uses_top():
+    base = [0.0, 0.0, 0.0]
+    camera = [0.7, 0.0, 0.175]
+    bottom = FakeDetection('big', [0.25, 0.20, 0.175], [0.35, 0.35, 0.35])
+    middle = FakeDetection('big', [0.25, 0.20, 0.525], [0.35, 0.35, 0.35])
+    top = FakeDetection('big', [0.25, 0.20, 0.875], [0.35, 0.35, 0.35])
+    for det in (middle, top):
+        face = target.face_from_detection(det, camera, base, 3, 2)
+        assert face.position_source == 2
+        assert np.allclose(face.normal, [-1.0, 0.0, 0.0])
+    face = target.face_from_detection(bottom, camera, base, 3, 2)
+    assert face.position_source == 3
+    assert np.allclose(face.center, [0.25, 0.20, 0.35])
+    assert np.allclose(face.normal, [0.0, 0.0, 1.0])
+
+
+def test_big_side_face_follows_block_yaw():
+    yaw = np.pi / 6.0
+    det = FakeDetection(
+        'big', [0.5, 0.4, 0.525], [0.35, 0.35, 0.35],
+        quaternion=[np.cos(yaw / 2.0), 0.0, 0.0, np.sin(yaw / 2.0)])
+    face = target.face_from_detection(
+        det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2)
+    assert np.allclose(face.normal, [-np.cos(yaw), -np.sin(yaw), 0.0])
+
+
+def test_layer_index_uses_block_height():
+    assert target.layer_index(
+        FakeDetection('big', [0.0, 0.0, 0.175], [0.35, 0.35, 0.35])) == 0
+    assert target.layer_index(
+        FakeDetection('big', [0.0, 0.0, 0.525], [0.35, 0.35, 0.35])) == 1
+    assert target.layer_index(
+        FakeDetection('big', [0.0, 0.0, 0.875], [0.35, 0.35, 0.35])) == 2
+
+
+def test_face_from_detection_rejects_unknown_big_face_mode():
+    det = FakeDetection('big', [0.8, 0.0, 0.175], [0.35, 0.35, 0.35])
+    with pytest.raises(ValueError):
+        target.face_from_detection(
+            det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2, 'bogus')
+
+
 def test_sky_uses_top_face_and_z_points_down():
     det = FakeDetection('sky', [0.0, 0.0, 0.1], [0.2, 0.2, 0.2])
-    face = target.face_from_detection(det, [0.7, 0.0, 0.175], 3, 2)
+    face = target.face_from_detection(
+        det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2)
     assert face.category == 'sky'
     assert face.position_source == 3
     assert np.allclose(face.center, [0.0, 0.0, 0.2])

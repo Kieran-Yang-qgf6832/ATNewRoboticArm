@@ -10,6 +10,7 @@
 #include <rclcpp/logger.hpp>
 #include <robot_msgs/tool_axis.hpp>
 
+#include "context/task_context.hpp"
 #include "modules/box_target.hpp"
 #include "task_manager/task_config.hpp"
 #include "steps/common/joint_motion.hpp"
@@ -22,7 +23,7 @@ public:
     BoxPregraspHandler(BoxTargetResolver& target_resolver, BoxTargetStore& target_store,
                        PregraspPlanner& planner, JointMotion& joint_motion, IJointStateProvider& joints,
                        IFrameProvider& frames, const TaskConfig& config, bool box_move_tool_axis,
-                       robot_msgs::tool_axis::ToolAxis tool_axis, rclcpp::Logger logger);
+                       robot_msgs::tool_axis::ToolAxis tool_axis, TaskContext& context, rclcpp::Logger logger);
 
     const StepDescriptor& descriptor() const override;
 
@@ -40,5 +41,6 @@ private:
     const TaskConfig& config_;
     bool box_move_tool_axis_{true};
     robot_msgs::tool_axis::ToolAxis tool_axis_{robot_msgs::tool_axis::ToolAxis::PlusZ};
+    TaskContext& context_;
     rclcpp::Logger logger_;
 };

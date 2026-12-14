@@ -12,6 +12,7 @@
 #include <rclcpp/logging.hpp>
 #include <robot_msgs/tool_axis.hpp>
 
+#include "context/task_context.hpp"
 #include "steps/common/box_motion.hpp"
 #include "modules/box_target.hpp"
 #include "steps/common/cart_motion.hpp"
@@ -24,10 +25,12 @@
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
+#include "steps/handover_select/handover_select_handler.hpp"
 #include "steps/idel/idel_handler.hpp"
 #include "steps/joint_move/joint_move_handler.hpp"
 #include "steps/joint_waypoints/joint_waypoints_handler.hpp"
 #include "steps/measure/measure_handler.hpp"
+#include "steps/place_back/place_back_handler.hpp"
 #include "steps/pos_move/pos_move_handler.hpp"
 #include "steps/reset/reset_handler.hpp"
 #include "steps/teach/teach_handler.hpp"
@@ -71,10 +74,12 @@ struct Harness {
     FakeFrames frames;
     FakeTargetFaces targets;
     FakeToolSink tool_sink;
+    FakeConsoleInputFactory console_input_factory;
     rclcpp::Clock::SharedPtr ros_clock = std::make_shared<rclcpp::Clock>(RCL_SYSTEM_TIME);
     rclcpp::Logger logger = rclcpp::get_logger("tasks_test");
 
     StateWaiter states{controller, clock, StateWaiterConfig{1.0, 0.1}};
+    TaskContext context{TaskContext::Options{}, controller, controller, trajectory, frames, targets};
     CartesianReference reference{frames, "world"};
     JointMotion joint_motion{controller, trajectory, states, clock, logger};
     CartMotion cart_motion{frames, trajectory, states, clock, reference, logger};
@@ -82,15 +87,16 @@ struct Harness {
                                   PositionMotionConfig{robot_msgs::tool_axis::ToolAxis::PlusZ,
                                                        config.axis_tolerance_deg},
                                   {}};
+    BoxTargetStore target_store;
     BoxMotion box_motion{targets, frames, position_motion, clock, ros_clock, logger,
                          BoxMotionConfig{config.box_move.frame, config.box_move.tool_offset,
                                          config.box_move.target_timeout, config.box_move.max_age,
                                          config.pregrasp.snapshot_drift_tolerance, false,
-                                         robot_msgs::tool_axis::ToolAxis::PlusZ}};
+                                         robot_msgs::tool_axis::ToolAxis::PlusZ},
+                         &target_store};
     TimedStateMotion timed_state{states, clock, logger};
 
     FakeIkClient ik_client;
-    BoxTargetStore target_store;
     BoxTargetResolver target_resolver{targets, frames, clock, ros_clock, logger,
                                       BoxTargetConfig{config.box_move.max_age, config.box_move.target_timeout}};
     PregraspPlanner pregrasp_planner{ik_client, clock, logger};
@@ -104,9 +110,11 @@ struct Harness {
     TaskSpaceMoveHandler admittance_move{"admittance_move", "admittance", cart_motion};
     CartWaypointsHandler cart_waypoints{cart_motion};
     PosMoveHandler pos_move{position_motion, config};
-    BoxMoveHandler box_move{box_motion, config};
+    BoxMoveHandler box_move{box_motion, config, context};
     BoxPregraspHandler box_pregrasp{target_resolver, target_store, pregrasp_planner, joint_motion, controller, frames,
-                                    config, true, robot_msgs::tool_axis::ToolAxis::PlusZ, logger};
+                                    config, true, robot_msgs::tool_axis::ToolAxis::PlusZ, context, logger};
+    HandoverSelectHandler handover_select{context, &console_input_factory, clock, logger};
+    PlaceBackHandler place_back{context, joint_motion, cart_motion, tool_sink, config, clock, logger};
     ToolHandler tool_handler{tool_sink, config.tool, logger};
     TeachHandler teach{timed_state};
     MeasureHandler measure{timed_state};

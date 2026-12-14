@@ -10,7 +10,8 @@
 | `type` | string | 是 | 无 | 固定 box_move |
 | `duration` | number > 0 | 是 | 无 | 运动时长 |
 | `tolerance` | number ≥ 0 | 否 | 10 m（临时诊断） | 位置通过容差；原默认 0.05 m |
-| `frame` | string | 否 | 由 `box_move.frame` 决定 | 视觉目标帧；usb_stereo 写 `target_face_big` / `target_face_sky` |
+| `frame` | string | 否 | 由 `box_move.frame` 决定 | 视觉目标帧；`auto` 表示从共享黑板 `handover.target_frame` 读取 |
+| `use_cached_snapshot` | bool | 否 | false | true 时直接使用 `box_pregrasp` 缓存的快照，跳过 `max_age` 重读与漂移检查 |
 | `tool_offset` | number ≥ 0 | 否 | 顶层配置 | link6 原点到工具尖端、沿臂型 `tool_axis` 的距离 |
 | `offset` | number[3] | 否 | 空 | 基座系附加位移 |
 

@@ -13,7 +13,7 @@
 | `type` | string | 是 | 无 | 固定 `box_pregrasp` |
 | `duration` | number > 0 | 否 | 4.0 s | 关节空间运动时长 |
 | `tolerance` | number > 0 | 否 | 0.02 rad | 关节到位残差告警阈值；覆盖交接区约 0.019 rad 的已知静态关节误差 |
-| `frame` | string | 否 | `box_move.frame` | 视觉目标帧，须与 `TargetFace.child_frame_id` 一致 |
+| `frame` | string | 否 | `box_move.frame` | 视觉目标帧，须与 `TargetFace.child_frame_id` 一致；`auto` 表示读取共享黑板 `handover.target_frame` |
 | `tool_offset` | number ≥ 0 | 否 | `box_move.tool_offset` | link6 原点到工具尖端沿工具轴的距离 |
 | `offset` | number[3] | 否 | 空 | 基座系附加位移，与 box_move 同义 |
 | `pregrasp_distance` | number ≥ 0 | 否 | `pregrasp.distance` | 覆盖首选点沿箱外法线的退出距离 |
@@ -79,6 +79,6 @@ box_pregrasp: reached pregrasp, ready for box_move
 旧静态关节点的 pregrasp 仍保留在 `points` 中供既有演示使用，但换模型/布局后不保证有效
 （O18）；新任务默认走自动 `box_pregrasp`。
 > **实机限制**：near-side frontal 目标的 10 cm 外侧点需要 joint5 ≈ 0.997 rad，
-> 实机/标准模型 joint5 ±0.4、wide ±0.8 均不可达。当前 `handover_pregrasp_sim`
-> 使用仿真专用 ±1.2 模型做算法验收，生产/实机 profile 未改动；
+> 实机/标准模型 joint5 ±0.4、wide ±0.8 均不可达。当前自动 pregrasp 验收
+> 使用仿真专用 ±1.2 模型（`robotic_arm_sim_pregrasp.urdf`），生产/实机 profile 未改动；
 > 见 [O45](../../../bugs/2026-12-12/2010-box_pregrasp十厘米外侧点超出实机joint5限位.md)。

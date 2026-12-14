@@ -5,7 +5,7 @@
  * TaskContext 只持有窄接口引用与值语义数据：
  * - Options：关节顺序、话题名、参考系等运行参数；
  * - TaskParams / TaskTargets：当前任务的名称与命名目标点解析结果；
- * - TaskBlackboard：失败原因与警告计数；
+ * - TaskBlackboard：失败原因、警告计数与跨步骤共享的类型化键值数据；
  * - 对 Adapter 窄接口的引用（构造注入）。
  *
  * 禁止在 TaskContext 中创建或保存任何 rclcpp 订阅/发布器/服务客户端/tf2 Buffer。
@@ -22,6 +22,7 @@
 #include "context/task_blackboard.hpp"
 #include "context/task_params.hpp"
 #include "context/task_targets.hpp"
+
 
 class TaskContext {
 public:
@@ -71,6 +72,36 @@ public:
     void add_warning() { ++blackboard_.warning_count; }
 
     int warning_count() const { return blackboard_.warning_count; }
+
+    /// 跨步骤共享数据：布尔标志
+    void set_bool(const std::string& key, bool value) { blackboard_.bools[key] = value; }
+
+    bool get_bool(const std::string& key, bool fallback = false) const {
+        const auto it = blackboard_.bools.find(key);
+        return it == blackboard_.bools.end() ? fallback : it->second;
+    }
+
+    /// 跨步骤共享数据：整数计数
+    void set_int(const std::string& key, int value) { blackboard_.ints[key] = value; }
+
+    int get_int(const std::string& key, int fallback = 0) const {
+        const auto it = blackboard_.ints.find(key);
+        return it == blackboard_.ints.end() ? fallback : it->second;
+    }
+
+    /// 跨步骤共享数据：字符串
+    void set_string(const std::string& key, const std::string& value) { blackboard_.strings[key] = value; }
+
+    bool get_string(const std::string& key, std::string* value) const {
+        const auto it = blackboard_.strings.find(key);
+        if (it == blackboard_.strings.end()) {
+            return false;
+        }
+        if (value != nullptr) {
+            *value = it->second;
+        }
+        return true;
+    }
 
     /// 非阻塞处理一次回调
     void spin_some() { controller_.spin_some(); }

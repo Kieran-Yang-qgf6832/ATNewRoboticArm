@@ -13,6 +13,9 @@ usb_stereo_detector:
     sky_target_topic: 'target_face_sky'
     detection_topic: '/usb_stereo/detections'
     image_qos: 'reliable'
+    # 大地块选面：layered=最底层（含单层）发顶面，其余层发最朝向机械臂基座的
+    # 侧面；frontal=旧的六面中选最正对相机的可见面。
+    big_face_mode: 'layered'
     max_frame_skew_ms: 100.0
     max_stamp_age_s: 1.0
     tf_timeout_s: 0.2
@@ -21,10 +24,14 @@ usb_stereo_detector:
     stamp_from_image: false
     zone_center_x: 0.75
     zone_center_y: 0.0
-    detection_rate_hz: 2.0
+    detection_rate_hz: 5.0
     calibration_file: ''
     red_ranges: ''
-    blue_ranges: ''
-    # 低 CPU 模式：48 视差 / 7 窗口 + 2Hz 检测；48 覆盖大块近面约 37px 视差。
+    # 默认蓝色 HSV 下限 (100,70,40) 会把仿真相机背景（S≈73）也算成蓝色，
+    # 产生约 3 万个背景点，merge_blue_groups 的 KDTree 查询会拖到约 2 s/帧。
+    # 提升 S 下限到 100 后当前场景识别结果不变，单帧回到约 0.06 s。
+    blue_ranges: '[[[100, 100, 40], [135, 255, 255]]]'
+    # 低 CPU 模式：48 视差 / 7 窗口 + 5Hz 最新帧检测（只处理缓存中的最新一对，
+    # 处理慢时中间帧直接丢弃，不排队）；48 覆盖大块近面约 37px 视差。
     sgbm_num_disparities: 48
     sgbm_block_size: 7

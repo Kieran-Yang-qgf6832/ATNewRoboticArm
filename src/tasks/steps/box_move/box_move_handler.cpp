@@ -3,17 +3,19 @@
 #include <cmath>
 #include <string>
 
+#include "context/task_blackboard_keys.hpp"
 #include "task_manager/step_defaults.hpp"
 #include "task_manager/step_fields.hpp"
 
-BoxMoveHandler::BoxMoveHandler(BoxMotion& motion, const TaskConfig& config)
+BoxMoveHandler::BoxMoveHandler(BoxMotion& motion, const TaskConfig& config, TaskContext& context)
     : motion_(motion)
-    , config_(config) {}
+    , config_(config)
+    , context_(context) {}
 
 const StepDescriptor& BoxMoveHandler::descriptor() const {
     static const StepDescriptor kDescriptor{
         true, "box_move", false, true, "cart_traj", 0.10,
-        {"duration", "tolerance", "frame", "tool_offset", "offset"}};
+        {"duration", "tolerance", "frame", "use_cached_snapshot", "tool_offset", "offset"}};
     return kDescriptor;
 }
 
@@ -59,5 +61,14 @@ bool BoxMoveHandler::validate(Step* step, std::string* error) const {
 }
 
 StepResult BoxMoveHandler::run(const Step& step) {
-    return motion_.run_box_move(step);
+    Step resolved = step;
+    if (step.frame == task_blackboard_keys::kFrameAuto) {
+        std::string frame;
+        if (!context_.get_string(task_blackboard_keys::kHandoverTargetFrame, &frame) || frame.empty()) {
+            return StepResult::failure(
+                "box_move: frame is 'auto' but shared data has no handover.target_frame");
+        }
+        resolved.frame = frame;
+    }
+    return motion_.run_box_move(resolved);
 }

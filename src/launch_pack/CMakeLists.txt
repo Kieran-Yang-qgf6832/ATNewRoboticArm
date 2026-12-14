@@ -34,4 +34,10 @@ install(PROGRAMS tools/plot_rosbag.py
   RENAME plot_rosbag
 )
 
+# 六轴交接区抓取-搬运-堆叠一键演示：后台仿真/视觉 + 前台 task_runner 交互。
+install(PROGRAMS scripts/handover_pick_place_demo.sh
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME handover_pick_place_demo
+)
+
 ament_package()

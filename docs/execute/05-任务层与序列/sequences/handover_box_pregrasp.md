@@ -24,19 +24,28 @@
 
 ## 命令
 
-一条龙（推荐，固定仿真专用 joint5 ±1.2 模型）：
+通用视觉一条龙（固定仿真专用 joint5 ±1.2 模型）：
 
 ```bash
-ros2 launch launch_pack handover_pregrasp_sim.launch.py
+ros2 launch launch_pack arm_task_vision_sim.launch.py \
+  arm_type:=6dof \
+  task_sequence:=handover_box_pregrasp \
+  tasks_config:=$(ros2 pkg prefix tasks)/share/tasks/config/tasks.yaml \
+  urdf_path:=$(ros2 pkg prefix arm_model)/share/arm_model/model/robotic_arm_sim_pregrasp.urdf \
+  mujoco_model:=$(ros2 pkg prefix arm_model)/share/arm_model/model/scene_vision_stereo_pregrasp.xml \
+  controller_overlay:=$(ros2 pkg prefix launch_pack)/share/launch_pack/config/ros2_controller_overlay_none.yaml \
+  tool_axis:=minus_z detector:=usb_stereo target_face_mode:=frontal \
+  headless:=true show_rviz:=false vision_display:=false \
+  exit_when_idle:=true record_bag:=false
 ```
 
-该入口自动启动 wide 双目场景、视觉检测、控制器与 `handover_box_pregrasp`，
-序列结束即退出。默认 headless、不录 bag；需要窗口时加
+该组合自动启动 wide 双目场景、视觉检测、控制器与 `handover_box_pregrasp`，
+序列结束即退出。默认 headless、不录 bag；需要窗口时把
 `headless:=false vision_display:=true`。
 
 > **实机限制**：near-side frontal 目标的 10 cm 外侧点需要 joint5 ≈ 0.997 rad，
-> 实机/标准模型（±0.4）与 wide（±0.8）都不可达。`handover_pregrasp_sim` 使用
-> 仿真专用 ±1.2 模型，只验证算法链路，不代表实机可行。详见
+> 实机/标准模型（±0.4）与 wide（±0.8）都不可达。本验收使用仿真专用 ±1.2 模型，
+> 只验证算法链路，不代表实机可行。详见
 > [O45](../../../bugs/2026-12-12/2010-box_pregrasp十厘米外侧点超出实机joint5限位.md)。
 
 手动分段启动时，必须把 URDF 与 MJCF 同时换成 pregrasp 版本：
@@ -68,7 +77,7 @@ ros2 run tasks task_runner --ros-args \
 box_move 阶段；任务层统一回退 idel。
 ## 已验证结果
 
-2026-12-12 在 `handover_pregrasp_sim.launch.py` 六轴 wide 双目场景实测：
+2026-12-12 在六轴 wide 双目场景实测：
 
 ```text
 box_pregrasp: frame 'target_face_big', target age 0.428 s, box goal [0.288 0.205 0.525] ...

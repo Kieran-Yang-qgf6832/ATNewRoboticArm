@@ -111,6 +111,19 @@ private:
     /// 执行单个步骤
     bool run_step(const Step& step, std::string* error);
 
+    enum class StepListOutcome { kCompleted, kStopped, kFailed };
+
+    /**
+     * @brief 顺序执行一组步骤，并在每个步骤后检查循环退出标志
+     *
+     * @param task_name 日志与错误定位用任务名
+     * @param steps     待执行步骤（任务主体或恢复步骤）
+     * @param until_flag 共享黑板中的退出标志键；为空表示不检查
+     * @param error     输出：失败原因
+     */
+    StepListOutcome run_step_list(const std::string& task_name, const std::vector<Step>& steps,
+                                  const std::string& until_flag, std::string* error);
+
 
     /// 失败收尾：请求控制器切回 idel
     void fall_back_to_idel();

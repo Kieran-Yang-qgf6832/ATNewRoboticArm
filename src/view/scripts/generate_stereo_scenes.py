@@ -35,11 +35,25 @@ from usb_view.scene.layout import place_blocks_near_far, z_quat  # noqa: E402
 
 BASELINE_NAME = 'scene_vision_stereo.xml'
 
+# 抓取演示场景里允许被吸盘搬走的块。其余块保持静态，避免无谓的动力学抖动。
+GRASP_MOVABLE_BLOCKS = ('big_0', 'big_1', 'sky_0', 'sky_1')
+
+# 后方放置保持点的静态参考坐标：当前 release 不激活 hold weld，
+# 块自由落体，这里的坐标不再决定落点。
+# big_1 第一层、big_0 第二层；天空块同理。
+GRASP_HOLD_TARGETS = {
+    'big_0': (-0.25, 0.20, 0.525),
+    'big_1': (-0.25, 0.20, 0.175),
+    'sky_0': (-0.55, 0.0, 0.10),
+    'sky_1': (-0.55, 0.0, 0.30),
+}
+
 # name, big_count, sky_count, seed, kind, params
 # 近/远两侧分组布局：4+2 每侧一柱两层；其余按每柱最多 3 层自动分柱。
 # offset10/yaw15/yaw_offset 现在表示“天空块相对同侧大块柱”的偏移，不再平移整场。
 CASES = [
     ('baseline', 4, 2, 42, 'near_far', {}),
+    ('grasp', 4, 2, 42, 'near_far', {}),
     ('offset10', 4, 2, 42, 'near_far', {'sky_offset_y': 0.10}),
     ('yaw15', 4, 2, 42, 'near_far', {'sky_yaw_deg': 15.0}),
     ('yaw_offset', 4, 2, 42, 'near_far', {'sky_offset_x': 0.05, 'sky_offset_y': 0.05, 'sky_yaw_deg': 10.0}),
@@ -54,6 +68,7 @@ CASES = [
 # 各 case 的场景身份，写进生成 MJCF 的头部注释
 SCENARIO_LABELS = {
     'baseline': '交接区基准，4 大块 + 2 天空块（seed 42）',
+    'grasp': '交接区抓取演示，4 大块 + 2 天空块（可搬块 big_0/big_1/sky_0/sky_1）',
     'offset10': '天空块相对同侧大块柱沿 y 偏移 0.10 m',
     'yaw15': '天空块 yaw 15°',
     'yaw_offset': '天空块 x/y 各偏移 0.05 m 且 yaw 10°',
@@ -155,7 +170,7 @@ def _camera_xml(camera):
     return '\n'.join(lines)
 
 
-def _block_xml(block, zone):
+def _block_xml(block, zone, movable=False):
     pos = [float(block['position'][0] + zone[0]),
            float(block['position'][1] + zone[1]),
            float(block['position'][2])]
@@ -163,24 +178,80 @@ def _block_xml(block, zone):
     quat_str = ' '.join('%.6f' % value for value in quat)
     body = ['    <body name="%s" pos="%s" quat="%s">'
             % (block['name'], ' '.join('%.6f' % value for value in pos), quat_str)]
+    if movable:
+        half = BIG_HALF if block['category'] == 'big' else SKY_HALF
+        # 演示用轻量块：六轴腕部 joint5 增益较低，1 kg 大块在顶面抓取搬运时
+        # 会产生 0.4 rad 级跟踪偏差；降到 0.3 kg 后关节跟得上，落点才可控。
+        mass = 0.3 if block['category'] == 'big' else 0.2
+        inertia = mass * (2.0 * half) ** 2 / 6.0
+        body.append('      <joint type="free" name="%s_freejoint" damping="2.0" armature="0.01"/>' % block['name'])
+        body.append('      <inertial pos="0 0 0" mass="%.3f" diaginertia="%.6f %.6f %.6f"/>'
+                    % (mass, inertia, inertia, inertia))
+    friction = ' friction="0.20 0.005 0.0001" solref="0.05 1"' if movable else ''
     if block['category'] == 'big':
         half = BIG_HALF
         body.append('      <geom name="%s_geom" type="box" size="%.6f %.6f %.6f"'
-                    ' material="stereo_red" group="0"/>' % (block['name'], half, half, half))
+                    ' material="stereo_red" group="0"%s/>' % (block['name'], half, half, half, friction))
     else:
         top, bottom = ('stereo_red', 'stereo_blue') if block['red_top'] else ('stereo_blue', 'stereo_red')
         for mat, z in ((top, SKY_HALF_Z), (bottom, -SKY_HALF_Z)):
             body.append('      <geom name="%s_%s" type="box" size="%.6f %.6f %.6f"'
-                        ' pos="0 0 %.6f" material="%s" group="0"/>'
+                        ' pos="0 0 %.6f" material="%s" group="0"%s/>'
                         % (block['name'], 'top' if z > 0 else 'bottom',
-                           SKY_HALF, SKY_HALF, SKY_HALF_Z, z, mat))
+                           SKY_HALF, SKY_HALF, SKY_HALF_Z, z, mat, friction))
     body.append('    </body>')
     return '\n'.join(body)
 
 
-def build_scene(name, blocks, zone, camera, title=None):
-    block_xml = '\n\n'.join(_block_xml(block, zone) for block in blocks)
+
+def _grasp_anchor_xml(movable_names):
+    """每个可搬块一个静态放置锚点，hold weld 用它作为世界系静态参考。"""
+    if not movable_names:
+        return ''
+    lines = []
+    for name in movable_names:
+        x, y, z = GRASP_HOLD_TARGETS[name]
+        lines.append('    <body name="place_anchor_%s" pos="%.4f %.4f %.4f"/>' % (name, x, y, z))
+    return '\n'.join(lines)
+
+
+def _grasp_equality_xml(movable_names):
+    if not movable_names:
+        return ''
+    lines = ['  <equality>']
+    for name in movable_names:
+        lines.append('    <weld name="suction_weld_%s" body1="link6" body2="%s"'
+                     ' active="false" solref="0.02 1"/>' % (name, name))
+        # 放置保持 weld：当前 release 不激活，块自由落体（保留用于回退）。
+        lines.append('    <weld name="hold_weld_%s" body1="place_anchor_%s" body2="%s"'
+                     ' active="false" solref="0.02 1"/>' % (name, name, name))
+    lines.append('  </equality>')
+    return '\n'.join(lines)
+
+
+def _grasp_contact_xml(movable_names):
+    if not movable_names:
+        return ''
+    robot_bodies = ('base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6')
+    lines = ['  <contact>']
+    for block_name in movable_names:
+        for robot_body in robot_bodies:
+            lines.append('    <exclude body1="%s" body2="%s"/>' % (robot_body, block_name))
+
+
+    lines.append('  </contact>')
+    return '\n'.join(lines)
+
+
+def build_scene(name, blocks, zone, camera, title=None, movable_names=(), arm_include='robotic_arm.xml'):
+    movable_names = tuple(movable_names)
+    block_xml = '\n\n'.join(
+        _block_xml(block, zone, movable=block['name'] in movable_names)
+        for block in blocks)
     zone_str = ' '.join('%.6f' % value for value in zone) + ' -0.001'
+    equality_xml = _grasp_equality_xml(movable_names)
+    contact_xml = _grasp_contact_xml(movable_names)
+    rack_xml = _grasp_anchor_xml(movable_names)
     return """<mujoco model="%s">
   <!--
     场景身份：6dof 双目场景矩阵，%s；机械臂 base_link 保持在原点
@@ -188,7 +259,7 @@ def build_scene(name, blocks, zone, camera, title=None):
     状态：在用；由 view/scripts/generate_stereo_scenes.py 生成，改注释请同步脚本模板
   -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
-  <include file="robotic_arm.xml"/>
+  <include file="%s"/>
 
   <statistic center="%.3f 0 0.4" extent="2.0"/>
   <visual>
@@ -205,6 +276,7 @@ def build_scene(name, blocks, zone, camera, title=None):
     <material name="stereo_blue" texture="stereo_blue_noise" texuniform="true"
               texrepeat="3 3" specular="0.2" shininess="0.3"/>
     <material name="handover_yellow" rgba="0.95 0.8 0.05 1" specular="0.15"/>
+
   </asset>
 
   <worldbody>
@@ -213,14 +285,19 @@ def build_scene(name, blocks, zone, camera, title=None):
     <geom name="handover" type="box" pos="%s" size="0.5 0.5 0.001"
           material="handover_yellow" contype="0" conaffinity="0"/>
     <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
+    <!-- 放置保持 weld 的静态锚点；无几何、不参与碰撞。 -->
+
 
 %s
 
+%s
 %s
   </worldbody>
+%s
+%s
 </mujoco>
-""" % (title or name, SCENARIO_LABELS.get(name, '未登记 case'),
-       zone[0], zone_str, _camera_xml(camera), block_xml)
+""" % (title or name, SCENARIO_LABELS.get(name, '未登记 case'), arm_include,
+       zone[0], zone_str, _camera_xml(camera), block_xml, rack_xml, equality_xml, contact_xml)
 
 
 def main(argv=None):
@@ -275,9 +352,13 @@ def main(argv=None):
                 block['position'][2]]))
         scene_name = BASELINE_NAME if case[0] == 'baseline' else \
             'scene_vision_stereo_%s.xml' % case[0]
+        movable_names = GRASP_MOVABLE_BLOCKS if case[0] == 'grasp' else ()
+        arm_include = ('robotic_arm_sim_pregrasp.xml' if case[0] == 'grasp'
+                       else 'robotic_arm.xml')
         (out_dir / scene_name).write_text(
             build_scene(case[0], blocks, args.zone, camera,
-                        title='robotic_arm_vision_stereo_%s' % case[0]),
+                        title='robotic_arm_vision_stereo_%s' % case[0],
+                        movable_names=movable_names, arm_include=arm_include),
             encoding='utf-8')
         payload = {
             'case': case[0],
@@ -285,6 +366,7 @@ def main(argv=None):
             'zone_center': args.zone,
             'camera': camera,
             'blocks': world_blocks,
+            'movable_blocks': list(movable_names),
         }
         (truth_dir / (scene_name.replace('.xml', '.json'))).write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')

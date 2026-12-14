@@ -156,6 +156,12 @@ bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(
             }
             step->frame = node["frame"].as<std::string>();
         }
+        if (node["use_cached_snapshot"]) {
+            if (!node["use_cached_snapshot"].IsScalar()) {
+                return fail("'use_cached_snapshot' must be a boolean");
+            }
+            step->use_cached_snapshot = node["use_cached_snapshot"].as<bool>();
+        }
         if (node["tool_offset"]) {
             if (!node["tool_offset"].IsScalar()) {
                 return fail("'tool_offset' must be a number");
@@ -203,6 +209,64 @@ bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(
             step->pregrasp_search_step = node["pregrasp_search_step"].as<double>();
             if (step->pregrasp_search_step < 0.0) {
                 return fail("'pregrasp_search_step' must be non-negative");
+            }
+        }
+        if (node["places"]) {
+            const YAML::Node& places = node["places"];
+            if (!places.IsMap()) {
+                return fail("'places' must be a mapping of category -> list of place poses");
+            }
+            for (const auto& category_entry : places) {
+                if (!category_entry.first.IsScalar()) {
+                    return fail("'places' category keys must be strings");
+                }
+                const std::string category = category_entry.first.as<std::string>();
+                const YAML::Node& entries  = category_entry.second;
+                if (!entries.IsSequence() || entries.size() == 0) {
+                    return fail("'places." + category + "' must be a non-empty list of place poses");
+                }
+                std::vector<PlacePose> parsed;
+                parsed.reserve(entries.size());
+                for (std::size_t i = 0; i < entries.size(); ++i) {
+                    const YAML::Node& entry = entries[i];
+                    if (!entry.IsMap()) {
+                        return fail("'places." + category + "[" + std::to_string(i) + "]' must be a mapping");
+                    }
+                    for (const auto& field : entry) {
+                        const std::string key = field.first.as<std::string>();
+                        if (key != "above" && key != "descend") {
+                            return fail("unknown field 'places." + category + "[" + std::to_string(i)
+                                        + "]." + key + "'");
+                        }
+                    }
+                    if (!entry["above"] || !entry["above"].IsSequence()) {
+                        return fail("'places." + category + "[" + std::to_string(i)
+                                    + "].above' must be a list of joint angles");
+                    }
+                    PlacePose pose;
+                    pose.above = entry["above"].as<std::vector<double>>();
+                    if (pose.above.empty()) {
+                        return fail("'places." + category + "[" + std::to_string(i)
+                                    + "].above' must not be empty");
+                    }
+                    for (const double value : pose.above) {
+                        if (!std::isfinite(value)) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].above' contains a non-finite value");
+                        }
+                    }
+                    if (!entry["descend"] || !entry["descend"].IsScalar()) {
+                        return fail("'places." + category + "[" + std::to_string(i)
+                                    + "].descend' must be a number");
+                    }
+                    pose.descend = entry["descend"].as<double>();
+                    if (!std::isfinite(pose.descend) || pose.descend < 0.0) {
+                        return fail("'places." + category + "[" + std::to_string(i)
+                                    + "].descend' must be a finite non-negative number");
+                    }
+                    parsed.push_back(std::move(pose));
+                }
+                step->places[category] = std::move(parsed);
             }
         }
     } catch (const std::exception& exception) {

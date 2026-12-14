@@ -50,6 +50,9 @@ StepRegistry make_registry() {
                        {"duration", "tolerance", "to", "target"}});
     add(StepDescriptor{true, "box_move", false, true, "cart_traj", 0.10,
                        {"duration", "tolerance", "frame", "tool_offset", "offset"}});
+    add(StepDescriptor{true, "tool", false, false, nullptr, 0.0, {"duration", "tolerance", "action"}});
+    add(StepDescriptor{true, "idel", false, false, "idel", 0.0, {"duration", "tolerance"}});
+    add(StepDescriptor{true, "place_back", false, false, nullptr, 0.05, {"duration", "tolerance", "places"}});
     return registry;
 }
 
@@ -160,6 +163,51 @@ TEST(TaskConfigLoader, EnforcesSafetyToleranceCapAndAllowsDebugOverride) {
         (dir.path() / "config/tasks.yaml").string(), make_registry(), &config, &error))
         << error;
     EXPECT_DOUBLE_EQ(config.tasks.at("box").steps.front().tolerance, 0.2);
+}
+
+TEST(TaskConfigLoader, LoadsLoopAndRecoverySteps) {
+    TempDir dir;
+    write_entry(dir);
+    dir.write("tasks/loop_task.yaml",
+              "name: loop_task\n"
+              "points:\n"
+              "  ready: [0.0, 1.0, 2.0, 3.0, 4.0]\n"
+              "loop:\n"
+              "  until_flag: handover.quit\n"
+              "  on_error:\n"
+              "    continue: true\n"
+              "    steps:\n"
+              "      - {type: tool, action: release}\n"
+              "      - {type: idel}\n"
+              "      - {type: joint_move, to: ready, duration: 1.0}\n"
+              "steps:\n"
+              "  - {type: wait, duration: 1.0}\n");
+    TaskConfigLoader loader = make_loader();
+    TaskConfig config;
+    std::string error;
+    ASSERT_TRUE(loader.load_entry((dir.path() / "config/tasks.yaml").string(), make_registry(), &config, &error))
+        << error;
+    const TaskDefinition& task = config.tasks.at("loop_task");
+    EXPECT_EQ(task.loop.until_flag, "handover.quit");
+    EXPECT_TRUE(task.loop.continue_on_error);
+    ASSERT_EQ(task.loop.recovery_steps.size(), 3U);
+    EXPECT_EQ(task.loop.recovery_steps[2].target, std::vector<double>({0.0, 1.0, 2.0, 3.0, 4.0}));
+}
+
+TEST(TaskConfigLoader, RejectsLoopWithoutUntilFlag) {
+    TempDir dir;
+    write_entry(dir);
+    dir.write("tasks/bad_loop.yaml",
+              "name: bad_loop\n"
+              "loop:\n"
+              "  on_error: {continue: true}\n"
+              "steps:\n"
+              "  - {type: wait, duration: 1.0}\n");
+    TaskConfigLoader loader = make_loader();
+    TaskConfig config;
+    std::string error;
+    EXPECT_FALSE(loader.load_entry((dir.path() / "config/tasks.yaml").string(), make_registry(), &config, &error));
+    EXPECT_NE(error.find("until_flag"), std::string::npos) << error;
 }
 
 TEST(TaskConfigLoader, RejectsDuplicateTaskNames) {

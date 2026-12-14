@@ -67,6 +67,8 @@ add_library(tasks_core STATIC
   steps/common/timed_state_motion.cpp
   steps/box_move/box_move_handler.cpp
   steps/box_pregrasp/box_pregrasp_handler.cpp
+  steps/handover_select/handover_select_handler.cpp
+  steps/place_back/place_back_handler.cpp
   steps/cart_move/task_space_move_handler.cpp
   steps/cart_waypoints/cart_waypoints_handler.cpp
   steps/idel/idel_handler.cpp
@@ -176,6 +178,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_handler_validation tasks_core)
   ament_add_gtest(test_handler_run test/test_handler_run.cpp)
   target_link_libraries(test_handler_run tasks_core)
+  ament_add_gtest(test_handover_steps test/test_handover_steps.cpp)
+  target_link_libraries(test_handover_steps tasks_core)
   ament_add_gtest(test_box_target test/test_box_target.cpp)
   target_link_libraries(test_box_target tasks_core)
   ament_add_gtest(test_pregrasp_planner test/test_pregrasp_planner.cpp)

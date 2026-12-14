@@ -237,6 +237,7 @@ def _launch_setup(context):
             'world_frame': LaunchConfiguration('world_frame'),
             'publish_target': ParameterValue(
                 LaunchConfiguration('publish_target'), value_type=bool),
+            'big_face_mode': LaunchConfiguration('big_face_mode'),
             'calibration_file': LaunchConfiguration('usb_calibration_file'),
         }],
     )
@@ -361,6 +362,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'usb_calibration_file', default_value='',
             description='usb_stereo 实机双目标定 JSON；留空则按 CameraInfo+TF 推导'),
+        DeclareLaunchArgument(
+            'big_face_mode', default_value='layered',
+            description=(
+                'usb_stereo 大地块选面：layered=最底层（含单层）发顶面、'
+                '其余层发最朝向基座的侧面；frontal=最正对相机的可见面'
+            )),
     ]
 
     for name, (default, description, _) in TUNABLES.items():

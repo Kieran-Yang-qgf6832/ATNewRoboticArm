@@ -27,6 +27,9 @@ StepRegistry make_registry() {
     add(StepDescriptor{true, "box_pregrasp", false, false, "joint_traj", 0.05,
                        {"duration", "tolerance", "frame", "tool_offset", "offset", "pregrasp_distance",
                         "pregrasp_search_radius", "pregrasp_search_step"}});
+    add(StepDescriptor{true, "box_move", false, true, "cart_traj", 0.10,
+                       {"duration", "tolerance", "frame", "use_cached_snapshot", "tool_offset", "offset"}});
+    add(StepDescriptor{true, "place_back", false, false, nullptr, 0.05, {"duration", "tolerance", "places"}});
     return registry;
 }
 
@@ -59,6 +62,10 @@ TEST(ParseStep, TableDrivenSyntaxAndWhitelist) {
         {"pregrasp field on other type", "{type: joint_move, pregrasp_distance: 0.12}", false,
          "unknown field 'pregrasp_distance'"},
         {"negative pregrasp distance", "{type: box_pregrasp, pregrasp_distance: -0.1}", false, "non-negative"},
+        {"valid place_back places", "{type: place_back, places: {big: [{above: [0, 1, 2, 3, 4], descend: 0.05}]}}",
+         true, ""},
+        {"box_move cached snapshot", "{type: box_move, duration: 1.0, use_cached_snapshot: true}", true, ""},
+        {"bad place_back places", "{type: place_back, places: {big: [{above: [0, 1, 2, 3, 4]}]}}", false, "descend"},
         {"malformed yaml", "{type: wait, duration: 1.0", false, "malformed"},
     };
 
@@ -104,6 +111,22 @@ TEST(ParseStep, ParsesAllScalarAndSequenceFields) {
     EXPECT_EQ(step.action, "suck");
     EXPECT_TRUE(step.ui);
     EXPECT_DOUBLE_EQ(step.max_drift_deg, 2.0);
+}
+
+TEST(ParseStep, ParsesPlaceBackPlaces) {
+    const StepRegistry registry = make_registry();
+    const YAML::Node node = YAML::Load(
+        "{type: place_back, duration: 8.0, tolerance: 0.05, places: {big: [{above: [0, 1, 2, 3, 4], "
+        "descend: 0.05}, {above: [5, 6, 7, 8, 9], descend: 0.061}], sky: [{above: [1, 2, 3, 4, 5], "
+        "descend: 0.10}]}}");
+    Step step;
+    std::string error;
+    ASSERT_TRUE(parse_step(node, registry, &step, &error)) << error;
+    ASSERT_EQ(step.places.count("big"), 1U);
+    ASSERT_EQ(step.places.at("big").size(), 2U);
+    EXPECT_DOUBLE_EQ(step.places.at("big")[0].descend, 0.05);
+    EXPECT_DOUBLE_EQ(step.places.at("big")[1].above[3], 8.0);
+    ASSERT_EQ(step.places.at("sky").size(), 1U);
 }
 
 TEST(ParseStep, DefaultsMayOmitRequiredDuration) {

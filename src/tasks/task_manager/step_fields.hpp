@@ -15,10 +15,12 @@ struct StepFieldUsage {
     bool action{false};
     bool orientation{false};
     bool frame{false};
+    bool use_cached_snapshot{false};
     bool tool_offset{false};
     bool ui{false};
     bool position{false};
     bool max_drift{false};
+    bool places{false};
 
     explicit StepFieldUsage(const Step& step)
         : target(!step.target.empty())
@@ -28,14 +30,16 @@ struct StepFieldUsage {
         , action(!step.action.empty())
         , orientation(!step.orientation.empty())
         , frame(!step.frame.empty())
+        , use_cached_snapshot(step.use_cached_snapshot)
         , tool_offset(step.has_tool_offset)
         , ui(step.ui)
         , position(!step.position.empty())
-        , max_drift(step.max_drift_deg > 0.0) {}
+        , max_drift(step.max_drift_deg > 0.0)
+        , places(!step.places.empty()) {}
 
     /// @return 是否使用了任何可选字段
     bool any() const {
-        return target || waypoints || to || offset || action || orientation || frame || tool_offset || ui || position
-               || max_drift;
+        return target || waypoints || to || offset || action || orientation || frame || use_cached_snapshot
+               || tool_offset || ui || position || max_drift || places;
     }
 };

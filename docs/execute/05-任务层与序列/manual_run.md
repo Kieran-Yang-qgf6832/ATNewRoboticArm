@@ -123,11 +123,10 @@ ros2 run tasks task_runner --ros-args \
 > joint5 限位排查见
 > [handover_collision_pose](sequences/handover_collision_pose.md)。
 >
-> 自动 pregrasp 验收（`handover_box_pregrasp`）也用一条龙：
-> `ros2 launch launch_pack handover_pregrasp_sim.launch.py`。该入口固定仿真专用
-> joint5 ±1.2 模型，序列结束自动退出；实机 10 cm 可行性限制见
+> 自动 pregrasp 验收（`handover_box_pregrasp`）使用通用视觉 launch 组合参数，
+> 固定仿真专用 joint5 ±1.2 模型，序列结束自动退出；实机 10 cm 可行性限制见
 > [O45](../../bugs/2026-12-12/2010-box_pregrasp十厘米外侧点超出实机joint5限位.md)。
-> 手动三终端命令与验收日志见
+> 完整命令与验收日志见
 > [handover_box_pregrasp](sequences/handover_box_pregrasp.md)。
 
 ### 仿真 · 四轴
@@ -218,7 +217,7 @@ ros2 run tasks task_runner --ros-args \
 | `box_move_demo` | 视觉抓块闭环（35 cm 红箱） | ✓* | ✓ | 需视觉前置；六轴受 O18 |
 | `box_move_demo_sky` | 20 cm 红蓝天块抓取 | — | ✓ | 需 `sky_block` 与天块场景 |
 | `box_move_eih_sky` | 眼在手上天块抓取 | — | ✓ | 需眼在手上场景，见 [03](../03-视觉链路/README.md) |
-| `handover_box_pregrasp` | 自动 10 cm pregrasp + box_move | ✓ | — | 一条龙 `handover_pregrasp_sim`，仿真专用 joint5 ±1.2；见 [handover_box_pregrasp](sequences/handover_box_pregrasp.md) |
+| `handover_box_pregrasp` | 自动 10 cm pregrasp + box_move | ✓ | — | 通用视觉 launch 组合，仿真专用 joint5 ±1.2；见 [handover_box_pregrasp](sequences/handover_box_pregrasp.md) |
 | `joint_console_only` | 终端逐项输入关节角（rad） | ✓ | ✓ | 必须 `ros2 run` 才有 stdin |
 | `joint_console_ui` | Qt 关节控制窗口（rad） | ✓ | ✓ | 需图形会话 |
 | `admittance_demo` | 自由导纳 / 导纳轨迹 | — | ✓ | 需外力 |

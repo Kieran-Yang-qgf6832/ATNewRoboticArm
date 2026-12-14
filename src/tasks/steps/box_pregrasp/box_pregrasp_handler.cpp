@@ -7,6 +7,7 @@
 
 #include <rclcpp/logging.hpp>
 
+#include "context/task_blackboard_keys.hpp"
 #include "modules/motion_common.hpp"
 #include "task_manager/step_defaults.hpp"
 #include "task_manager/step_fields.hpp"
@@ -15,7 +16,8 @@ BoxPregraspHandler::BoxPregraspHandler(BoxTargetResolver& target_resolver, BoxTa
                                        PregraspPlanner& planner, JointMotion& joint_motion,
                                        IJointStateProvider& joints, IFrameProvider& frames,
                                        const TaskConfig& config, bool box_move_tool_axis,
-                                       robot_msgs::tool_axis::ToolAxis tool_axis, rclcpp::Logger logger)
+                                       robot_msgs::tool_axis::ToolAxis tool_axis, TaskContext& context,
+                                       rclcpp::Logger logger)
     : target_resolver_(target_resolver)
     , target_store_(target_store)
     , planner_(planner)
@@ -25,6 +27,7 @@ BoxPregraspHandler::BoxPregraspHandler(BoxTargetResolver& target_resolver, BoxTa
     , config_(config)
     , box_move_tool_axis_(box_move_tool_axis)
     , tool_axis_(tool_axis)
+    , context_(context)
     , logger_(logger) {}
 
 const StepDescriptor& BoxPregraspHandler::descriptor() const {
@@ -85,9 +88,17 @@ bool BoxPregraspHandler::validate(Step* step, std::string* error) const {
 }
 
 StepResult BoxPregraspHandler::run(const Step& step) {
+    std::string frame = step.frame;
+    if (frame == task_blackboard_keys::kFrameAuto) {
+        if (!context_.get_string(task_blackboard_keys::kHandoverTargetFrame, &frame) || frame.empty()) {
+            return StepResult::failure(
+                "box_pregrasp: frame is 'auto' but shared data has no handover.target_frame");
+        }
+    }
+
     BoxTargetSnapshot snapshot;
     std::string error;
-    if (!target_resolver_.acquire(step.frame, &snapshot, &error)) {
+    if (!target_resolver_.acquire(frame, &snapshot, &error)) {
         return StepResult::failure("box_pregrasp: " + error);
     }
     target_store_.store(snapshot);
@@ -126,7 +137,7 @@ StepResult BoxPregraspHandler::run(const Step& step) {
         logger_,
         "box_pregrasp: frame '%s', target age %.3f s, box goal [%.3f %.3f %.3f], normal [%.3f %.3f %.3f], "
         "distance %.3f m, search_radius %.3f m, search_step %.3f m",
-        step.frame.c_str(), snapshot.age, goal.position[0], goal.position[1], goal.position[2], goal.normal[0],
+        frame.c_str(), snapshot.age, goal.position[0], goal.position[1], goal.position[2], goal.normal[0],
         goal.normal[1], goal.normal[2], effective.distance, effective.search_radius, effective.search_step);
 
     const PregraspResult planned = planner_.plan(

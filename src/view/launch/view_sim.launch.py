@@ -232,6 +232,7 @@ def _launch_setup(context):
             # 仿真图像是仿真时间，节点关闭 use_sim_time，直接信任图像时间戳。
             'stamp_from_image': True,
             'calibration_file': LaunchConfiguration('usb_calibration_file'),
+            'big_face_mode': LaunchConfiguration('big_face_mode'),
             'display': LaunchConfiguration('display'),
         }],
     )
@@ -286,6 +287,12 @@ def generate_launch_description():
             'usb_stereo 的双目标定 JSON；仿真默认用场景相机生成的理想标定，'
             '传空字符串则退回 CameraInfo + TF'))
 
+    big_face_mode_arg = DeclareLaunchArgument(
+        'big_face_mode', default_value='layered',
+        description=(
+            'usb_stereo 大地块选面：layered=最底层（含单层）发顶面、'
+            '其余层发最朝向基座的侧面；frontal=最正对相机的可见面'))
+
     return LaunchDescription([
         scene_path_arg,
         camera_name_arg,
@@ -294,5 +301,6 @@ def generate_launch_description():
         target_kind_arg,
         detector_arg,
         usb_calibration_file_arg,
+        big_face_mode_arg,
         OpaqueFunction(function=_launch_setup),
     ])

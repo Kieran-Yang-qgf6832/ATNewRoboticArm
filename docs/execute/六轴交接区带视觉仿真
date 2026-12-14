@@ -1,3 +1,6 @@
+# 抓取-搬运-堆叠演示见：docs/execute/六轴交接区抓块堆叠演示.md
+# 下面保留旧的视觉/探针手动命令。
+
 # 终端 1：六轴仿真 + 近/远侧交接区场景
 ros2 launch launch_pack arm_controller_test_sim.launch.py \
   arm_type:=6dof headless:=false show_rviz:=false record_bag:=false \

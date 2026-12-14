@@ -1,0 +1,118 @@
+<mujoco model="robotic_arm_vision_stereo_grasp">
+  <!--
+    场景身份：6dof 双目场景矩阵，交接区抓取演示，4 大块 + 2 天空块（可搬块 big_0/big_1/sky_0/sky_1）；机械臂 base_link 保持在原点
+    用途：usb_stereo 双目识别与 5D IK 离线验收（check_stereo_scenes.py）
+    状态：在用；由 view/scripts/generate_stereo_scenes.py 生成，改注释请同步脚本模板
+  -->
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <include file="robotic_arm_sim_pregrasp.xml"/>
+
+  <statistic center="0.750 0 0.4" extent="2.0"/>
+  <visual>
+    <headlight diffuse="0.2 0.2 0.2" ambient="0.45 0.45 0.45" specular="0.1 0.1 0.1"/>
+    <rgba haze="0 0 0 0"/>
+    <global offwidth="1920" offheight="1080"/>
+  </visual>
+
+  <asset>
+    <texture name="stereo_red_noise" type="2d" file="stereo_textures/red_noise.png"/>
+    <texture name="stereo_blue_noise" type="2d" file="stereo_textures/blue_noise.png"/>
+    <material name="stereo_red" texture="stereo_red_noise" texuniform="true"
+              texrepeat="3 3" specular="0.2" shininess="0.3"/>
+    <material name="stereo_blue" texture="stereo_blue_noise" texuniform="true"
+              texrepeat="3 3" specular="0.2" shininess="0.3"/>
+    <material name="handover_yellow" rgba="0.95 0.8 0.05 1" specular="0.15"/>
+
+  </asset>
+
+  <worldbody>
+    <geom name="ground" type="plane" size="50 50 0.3" pos="0 0 0"
+          contype="1" conaffinity="1"/>
+    <geom name="handover" type="box" pos="0.750000 0.000000 -0.001" size="0.5 0.5 0.001"
+          material="handover_yellow" contype="0" conaffinity="0"/>
+    <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
+    <!-- 放置保持 weld 的静态锚点；无几何、不参与碰撞。 -->
+
+
+    <camera name="cam_left" pos="-0.049581 0.328132 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
+    <camera name="cam_right" pos="-0.070419 0.271868 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
+
+    <body name="big_0" pos="0.500000 0.200000 0.175000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <joint type="free" name="big_0_freejoint" damping="2.0" armature="0.01"/>
+      <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
+      <geom name="big_0_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+    </body>
+
+    <body name="big_1" pos="0.500000 0.200000 0.525000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <joint type="free" name="big_1_freejoint" damping="2.0" armature="0.01"/>
+      <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
+      <geom name="big_1_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+    </body>
+
+    <body name="sky_0" pos="0.500000 -0.300000 0.100000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <joint type="free" name="sky_0_freejoint" damping="2.0" armature="0.01"/>
+      <inertial pos="0 0 0" mass="0.200" diaginertia="0.001333 0.001333 0.001333"/>
+      <geom name="sky_0_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_blue" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_0_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+    </body>
+
+    <body name="big_2" pos="1.000000 0.200000 0.175000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <geom name="big_2_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+    </body>
+
+    <body name="big_3" pos="1.000000 0.200000 0.525000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <geom name="big_3_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+    </body>
+
+    <body name="sky_1" pos="1.000000 -0.300000 0.100000" quat="1.000000 0.000000 0.000000 -0.000000">
+      <joint type="free" name="sky_1_freejoint" damping="2.0" armature="0.01"/>
+      <inertial pos="0 0 0" mass="0.200" diaginertia="0.001333 0.001333 0.001333"/>
+      <geom name="sky_1_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_1_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+    </body>
+    <body name="place_anchor_big_0" pos="-0.2500 0.2000 0.5250"/>
+    <body name="place_anchor_big_1" pos="-0.2500 0.2000 0.1750"/>
+    <body name="place_anchor_sky_0" pos="-0.5500 0.0000 0.1000"/>
+    <body name="place_anchor_sky_1" pos="-0.5500 0.0000 0.3000"/>
+  </worldbody>
+  <equality>
+    <weld name="suction_weld_big_0" body1="link6" body2="big_0" active="false" solref="0.02 1"/>
+    <weld name="hold_weld_big_0" body1="place_anchor_big_0" body2="big_0" active="false" solref="0.02 1"/>
+    <weld name="suction_weld_big_1" body1="link6" body2="big_1" active="false" solref="0.02 1"/>
+    <weld name="hold_weld_big_1" body1="place_anchor_big_1" body2="big_1" active="false" solref="0.02 1"/>
+    <weld name="suction_weld_sky_0" body1="link6" body2="sky_0" active="false" solref="0.02 1"/>
+    <weld name="hold_weld_sky_0" body1="place_anchor_sky_0" body2="sky_0" active="false" solref="0.02 1"/>
+    <weld name="suction_weld_sky_1" body1="link6" body2="sky_1" active="false" solref="0.02 1"/>
+    <weld name="hold_weld_sky_1" body1="place_anchor_sky_1" body2="sky_1" active="false" solref="0.02 1"/>
+  </equality>
+  <contact>
+    <exclude body1="base_link" body2="big_0"/>
+    <exclude body1="link1" body2="big_0"/>
+    <exclude body1="link2" body2="big_0"/>
+    <exclude body1="link3" body2="big_0"/>
+    <exclude body1="link4" body2="big_0"/>
+    <exclude body1="link5" body2="big_0"/>
+    <exclude body1="link6" body2="big_0"/>
+    <exclude body1="base_link" body2="big_1"/>
+    <exclude body1="link1" body2="big_1"/>
+    <exclude body1="link2" body2="big_1"/>
+    <exclude body1="link3" body2="big_1"/>
+    <exclude body1="link4" body2="big_1"/>
+    <exclude body1="link5" body2="big_1"/>
+    <exclude body1="link6" body2="big_1"/>
+    <exclude body1="base_link" body2="sky_0"/>
+    <exclude body1="link1" body2="sky_0"/>
+    <exclude body1="link2" body2="sky_0"/>
+    <exclude body1="link3" body2="sky_0"/>
+    <exclude body1="link4" body2="sky_0"/>
+    <exclude body1="link5" body2="sky_0"/>
+    <exclude body1="link6" body2="sky_0"/>
+    <exclude body1="base_link" body2="sky_1"/>
+    <exclude body1="link1" body2="sky_1"/>
+    <exclude body1="link2" body2="sky_1"/>
+    <exclude body1="link3" body2="sky_1"/>
+    <exclude body1="link4" body2="sky_1"/>
+    <exclude body1="link5" body2="sky_1"/>
+    <exclude body1="link6" body2="sky_1"/>
+  </contact>
+</mujoco>

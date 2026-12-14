@@ -31,11 +31,13 @@
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
+#include "steps/handover_select/handover_select_handler.hpp"
 #include "steps/idel/idel_handler.hpp"
 #include "steps/joint_console/joint_console_handler.hpp"
 #include "steps/joint_move/joint_move_handler.hpp"
 #include "steps/joint_waypoints/joint_waypoints_handler.hpp"
 #include "steps/measure/measure_handler.hpp"
+#include "steps/place_back/place_back_handler.hpp"
 #include "steps/pos_move/pos_move_handler.hpp"
 #include "steps/reset/reset_handler.hpp"
 #include "steps/teach/teach_handler.hpp"
@@ -278,12 +280,20 @@ bool TaskManager::build_components(std::string* error) {
     if (!add(std::make_unique<PosMoveHandler>(*position_motion_, config_))) {
         return false;
     }
-    if (!add(std::make_unique<BoxMoveHandler>(*box_motion_, config_))) {
+    if (!add(std::make_unique<BoxMoveHandler>(*box_motion_, config_, *ctx_))) {
         return false;
     }
     if (!add(std::make_unique<BoxPregraspHandler>(
             *pregrasp_target_resolver_, *box_target_store_, *pregrasp_planner_, *joint_motion_, ctx_->joints(),
-            ctx_->frames(), config_, box_move_tool_axis_, tool_axis_, node_->get_logger()))) {
+            ctx_->frames(), config_, box_move_tool_axis_, tool_axis_, *ctx_, node_->get_logger()))) {
+        return false;
+    }
+    if (!add(std::make_unique<HandoverSelectHandler>(
+            *ctx_, console_input_factory_, *clock_, node_->get_logger()))) {
+        return false;
+    }
+    if (!add(std::make_unique<PlaceBackHandler>(
+            *ctx_, *joint_motion_, *cart_motion_, *tool_publisher_, config_, *clock_, node_->get_logger()))) {
         return false;
     }
     if (!add(std::make_unique<ToolHandler>(*tool_publisher_, config_.tool, node_->get_logger()))) {
@@ -325,6 +335,43 @@ bool TaskManager::run_step(const Step& step, std::string* error) {
     return true;
 }
 
+TaskManager::StepListOutcome TaskManager::run_step_list(const std::string& task_name,
+                                                          const std::vector<Step>& steps,
+                                                          const std::string& until_flag,
+                                                          std::string* error) {
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const Step& step          = steps[i];
+        const StepDescriptor spec = registry_.descriptor(step.type);
+
+        // 控制器侧「只能 idel 进出」的约束由步骤类型属性驱动，不是硬编码名单。
+        if (spec.requires_idel && !ctx_->require_controller_idel(step.type)) {
+            if (error != nullptr) {
+                *error = locate(task_name, i, step) + ": arm_controller is not in idel before a " + step.type
+                         + " step";
+            }
+            return StepListOutcome::kFailed;
+        }
+
+        RCLCPP_INFO(node_->get_logger(), "%s: running", locate(task_name, i, step).c_str());
+
+        std::string step_error;
+        if (!run_step(step, &step_error)) {
+            if (error != nullptr) {
+                *error = locate(task_name, i, step) + ": " + step_error;
+            }
+            return StepListOutcome::kFailed;
+        }
+
+        if (!until_flag.empty() && ctx_->get_bool(until_flag, false)) {
+            RCLCPP_INFO(
+                node_->get_logger(), "%s: loop flag '%s' set after step #%zu; stopping",
+                task_name.c_str(), until_flag.c_str(), i + 1);
+            return StepListOutcome::kStopped;
+        }
+    }
+    return StepListOutcome::kCompleted;
+}
+
 bool TaskManager::run_task(const std::string& name) {
     const auto task = config_.tasks.find(name);
     if (task == config_.tasks.end()) {
@@ -332,39 +379,65 @@ bool TaskManager::run_task(const std::string& name) {
         return false;
     }
 
-    RCLCPP_INFO(node_->get_logger(), "running task '%s' (%zu steps)", name.c_str(), task->second.steps.size());
+    const TaskDefinition& definition = task->second;
+    RCLCPP_INFO(
+        node_->get_logger(), "running task '%s' (%zu steps%s)", name.c_str(), definition.steps.size(),
+        definition.loop.until_flag.empty() ? "" : ", loop enabled");
 
     TaskParams params;
-    params.name        = task->second.name;
-    params.description = task->second.description;
-    ctx_->reset_for_task(params, task->second.targets);
+    params.name        = definition.name;
+    params.description = definition.description;
+    ctx_->reset_for_task(params, definition.targets);
     if (box_target_store_) {
         box_target_store_->clear();
     }
 
-    for (std::size_t i = 0; i < task->second.steps.size(); ++i) {
-        const Step& step          = task->second.steps[i];
-        const StepDescriptor spec = registry_.descriptor(step.type);
-
-        // 控制器侧「只能 idel 进出」的约束由步骤类型属性驱动，不是硬编码名单。
-        if (spec.requires_idel && !ctx_->require_controller_idel(step.type)) {
-            RCLCPP_ERROR(
-                node_->get_logger(), "%s: arm_controller is not in idel before a %s step", locate(name, i, step).c_str(),
-                step.type.c_str());
-            fall_back_to_idel();
-            return false;
-        }
-
-        RCLCPP_INFO(node_->get_logger(), "%s: running", locate(name, i, step).c_str());
-
+    if (definition.loop.until_flag.empty()) {
         std::string error;
-        if (!run_step(step, &error)) {
-            RCLCPP_ERROR(node_->get_logger(), "%s: %s", locate(name, i, step).c_str(), error.c_str());
+        if (run_step_list(name, definition.steps, "", &error) == StepListOutcome::kFailed) {
+            RCLCPP_ERROR(node_->get_logger(), "%s", error.c_str());
             fall_back_to_idel();
             return false;
         }
+        RCLCPP_INFO(node_->get_logger(), "task '%s' finished", name.c_str());
+        return true;
     }
 
-    RCLCPP_INFO(node_->get_logger(), "task '%s' finished", name.c_str());
+    std::size_t success_count = 0;
+    std::size_t failure_count = 0;
+    while (rclcpp::ok()) {
+        std::string iteration_error;
+        const StepListOutcome outcome =
+            run_step_list(name, definition.steps, definition.loop.until_flag, &iteration_error);
+        if (outcome == StepListOutcome::kStopped) {
+            break;
+        }
+        if (outcome == StepListOutcome::kFailed) {
+            ++failure_count;
+            RCLCPP_ERROR(node_->get_logger(), "%s", iteration_error.c_str());
+            if (!definition.loop.continue_on_error) {
+                fall_back_to_idel();
+                return false;
+            }
+            if (!definition.loop.recovery_steps.empty()) {
+                std::string recovery_error;
+                const StepListOutcome recovery =
+                    run_step_list(name + " (recovery)", definition.loop.recovery_steps, "", &recovery_error);
+                if (recovery == StepListOutcome::kFailed) {
+                    RCLCPP_ERROR(node_->get_logger(), "recovery failed: %s", recovery_error.c_str());
+                    fall_back_to_idel();
+                    return false;
+                }
+            }
+            RCLCPP_WARN(
+                node_->get_logger(), "task '%s' iteration failed; continuing after recovery", name.c_str());
+            continue;
+        }
+        ++success_count;
+    }
+
+    RCLCPP_INFO(
+        node_->get_logger(), "task '%s' loop finished: %zu success, %zu failure", name.c_str(), success_count,
+        failure_count);
     return true;
 }

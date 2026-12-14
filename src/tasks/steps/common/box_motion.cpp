@@ -35,7 +35,11 @@ StepResult BoxMotion::run_box_move(const Step& step) {
     BoxTargetSnapshot snapshot;
     BoxTargetSnapshot previous;
     const bool had_previous = target_store_ != nullptr && target_store_->peek(&previous);
-    if (target_store_ == nullptr || !target_store_->load_fresh(config_.max_age, ros_clock_, &snapshot)) {
+    if (step.use_cached_snapshot) {
+        if (target_store_ == nullptr || !target_store_->peek(&snapshot)) {
+            return StepResult::failure("box_move: no cached target snapshot for use_cached_snapshot");
+        }
+    } else if (target_store_ == nullptr || !target_store_->load_fresh(config_.max_age, ros_clock_, &snapshot)) {
         std::string acquire_error;
         if (!resolver_->acquire(frame, &snapshot, &acquire_error)) {
             return StepResult::failure("box_move: " + acquire_error);

@@ -2,8 +2,9 @@
 """usb_stereo 检测器：两路 RGB 图像 -> usb_view 双目识别 -> TargetFace/TF。
 
 仿真从两路 CameraInfo 与光学帧 TF 构造无畸变双目配置；实机可用 OpenCV
-双目标定 JSON 做去畸变/校正。天空块发布顶面，大地块发布最正对相机的可见面；
-pose 的 +Z 一律指向箱内。原始多目标结果同时以 JSON 发到诊断话题。
+双目标定 JSON 做去畸变/校正。天空块发布顶面；大地块按层选面：最底层（含
+单层）发布顶面，其余层发布最朝向机械臂基座的侧面；pose 的 +Z 一律指向箱内。
+原始多目标结果同时以 JSON 发到诊断话题。
 """
 
 from __future__ import annotations
@@ -16,10 +17,9 @@ import numpy as np
 import rclpy
 from cv_bridge import CvBridge, CvBridgeError
 from geometry_msgs.msg import Point, Quaternion, TransformStamped, Vector3
-from message_filters import ApproximateTimeSynchronizer, Subscriber
 from rclpy.duration import Duration
 from rclpy.node import Node
-from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from robot_msgs.msg import TargetFace
 from scipy.spatial.transform import Rotation
@@ -32,6 +32,7 @@ from usb_view.real_camera import load_stereo_calibration
 from usb_view.vision import StereoRig, recognize
 from view.usb_stereo import rig as rig_module
 from view.usb_stereo import target as target_module
+from view.usb_stereo.latest_pair import LatestStereoPairBuffer, StereoPair
 
 ISSUE_TEXT = {
     'no-pair': '还没收到时间对齐的左右目图像',
@@ -45,9 +46,10 @@ ISSUE_TEXT = {
 
 def _qos(name: str):
     if str(name).strip().lower() == 'reliable':
-        return QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
+        return QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           history=HistoryPolicy.KEEP_LAST)
-    return qos_profile_sensor_data
+    return QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
+                      history=HistoryPolicy.KEEP_LAST)
 
 
 def _json_ranges(text: str, name: str):
@@ -94,6 +96,7 @@ class UsbStereoDetector(Node):
                 ('sky_target_topic', 'target_face_sky'),
                 ('detection_topic', '/usb_stereo/detections'),
                 ('image_qos', 'reliable'),
+                ('big_face_mode', 'layered'),
                 ('calibration_file', ''),
                 ('red_ranges', ''),
                 ('blue_ranges', '')):
@@ -110,7 +113,7 @@ class UsbStereoDetector(Node):
         self.declare_parameter('publish_target', True)
         self.declare_parameter('publish_detections', True)
         self.declare_parameter('stamp_from_image', False)
-        self.declare_parameter('detection_rate_hz', 2.0)
+        self.declare_parameter('detection_rate_hz', 5.0)
         self.declare_parameter('display', False)
 
         self._left_topic = str(self.get_parameter('left_color_topic').value)
@@ -122,6 +125,11 @@ class UsbStereoDetector(Node):
         self._sky_child_frame = str(self.get_parameter('sky_child_frame_id').value)
         self._big_topic = str(self.get_parameter('big_target_topic').value)
         self._sky_topic = str(self.get_parameter('sky_target_topic').value)
+        self._big_face_mode = str(self.get_parameter('big_face_mode').value).strip().lower()
+        if self._big_face_mode not in target_module.BIG_FACE_MODES:
+            raise ValueError('big_face_mode 只支持 %s（收到 %r）'
+                             % (', '.join(target_module.BIG_FACE_MODES),
+                                self._big_face_mode))
         self._publish_target_enabled = bool(self.get_parameter('publish_target').value)
         self._publish_detections_enabled = bool(
             self.get_parameter('publish_detections').value)
@@ -129,8 +137,7 @@ class UsbStereoDetector(Node):
         self._display = bool(self.get_parameter('display').value)
         self._display_warned = False
         rate = float(self.get_parameter('detection_rate_hz').value)
-        self._interval = 1.0 / rate if rate > 0.0 else 0.0
-        self._last_detect = 0.0
+        self._period = 1.0 / rate if rate > 0.0 else 0.2
         self._max_age = float(self.get_parameter('max_stamp_age_s').value)
         self._tf_timeout = Duration(seconds=float(self.get_parameter('tf_timeout_s').value))
         self._skew = float(self.get_parameter('max_frame_skew_ms').value) / 1000.0
@@ -161,6 +168,8 @@ class UsbStereoDetector(Node):
         self._bridge = CvBridge()
         self._left_info: CameraInfo | None = None
         self._right_info: CameraInfo | None = None
+        self._pair_buffer = LatestStereoPairBuffer()
+        self._detect_busy = False
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._tf_broadcaster = TransformBroadcaster(self)
@@ -174,21 +183,48 @@ class UsbStereoDetector(Node):
         right_info_topic = str(self.get_parameter('right_info_topic').value)
         self.create_subscription(CameraInfo, left_info_topic, self._on_left_info, 10)
         self.create_subscription(CameraInfo, right_info_topic, self._on_right_info, 10)
-        left_sub = Subscriber(self, Image, self._left_topic, qos_profile=qos)
-        right_sub = Subscriber(self, Image, self._right_topic, qos_profile=qos)
-        self._sync = ApproximateTimeSynchronizer([left_sub, right_sub], 10, self._skew)
-        self._sync.registerCallback(self._on_pair)
+        self.create_subscription(Image, self._left_topic, self._on_left_image, qos)
+        self.create_subscription(Image, self._right_topic, self._on_right_image, qos)
+        self.create_timer(self._period, self._on_detect_timer)
         self.get_logger().info(
-            'detector=usb_stereo 左右目=%s/%s 目标=%s|%s 标定=%s'
+            'detector=usb_stereo 左右目=%s/%s 目标=%s|%s 标定=%s 大地块选面=%s'
             % (self._left_topic, self._right_topic,
                self._big_child_frame, self._sky_child_frame,
-               '文件' if self._calibration_path else 'CameraInfo+TF'))
+               '文件' if self._calibration_path else 'CameraInfo+TF',
+               self._big_face_mode))
 
     def _on_left_info(self, msg: CameraInfo) -> None:
         self._left_info = msg
 
     def _on_right_info(self, msg: CameraInfo) -> None:
         self._right_info = msg
+
+    def _on_left_image(self, msg: Image) -> None:
+        self._pair_buffer.update_left(msg)
+
+    def _on_right_image(self, msg: Image) -> None:
+        self._pair_buffer.update_right(msg)
+
+    def _on_detect_timer(self) -> None:
+        if self._detect_busy:
+            return
+        self._detect_busy = True
+        try:
+            pair = self._pair_buffer.take(
+                max_skew_s=self._skew,
+                max_age_s=self._max_age if self._stamp_from_image else None)
+            if pair is None:
+                return
+            if not self._stamp_from_image:
+                age_s = abs(
+                    (self.get_clock().now() - Time.from_msg(pair.left.header.stamp)).nanoseconds
+                ) * 1e-9
+                if age_s > self._max_age:
+                    self._pair_buffer.note_drop('clock-age')
+                    return
+            self._process_pair(pair)
+        finally:
+            self._detect_busy = False
 
     def _lookup(self, source_frame: str, stamp):
         frame = source_frame or self._left_frame
@@ -212,12 +248,26 @@ class UsbStereoDetector(Node):
         self._issues.clear()
 
     def _publish_detections(self, stamp, frame: str, detections, issues,
-                            selected: dict) -> None:
+                            selected: dict, pair: StereoPair, process_ms: float,
+                            timings: dict | None = None) -> None:
         if not self._publish_detections_enabled:
             return
+        timings = timings or {}
+        latest_ns = self._pair_buffer.latest_left_stamp_ns()
+        stamp_ns = int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
+        frame_age_s = (
+            max(0.0, (latest_ns - stamp_ns) / 1e9)
+            if latest_ns is not None else pair.frame_age_s
+        )
         payload = {
             'stamp': stamp.sec + stamp.nanosec * 1e-9,
             'frame_id': frame,
+            'frame_age_s': round(frame_age_s, 4),
+            'dropped_pairs': self._pair_buffer.dropped_pairs,
+            'process_ms': round(process_ms, 2),
+            'decode_ms': round(float(timings.get('decode_ms', 0.0)), 2),
+            'tf_ms': round(float(timings.get('tf_ms', 0.0)), 2),
+            'recognize_ms': round(float(timings.get('recognize_ms', 0.0)), 2),
             'selected': {
                 category: None if det is None else {
                     'position': np.asarray(det.position, dtype=float).tolist(),
@@ -337,21 +387,18 @@ class UsbStereoDetector(Node):
                 self._display_warned = True
             self._display = False
 
-    def _on_pair(self, left_msg: Image, right_msg: Image) -> None:
+    def _process_pair(self, pair: StereoPair) -> None:
+        left_msg = pair.left
+        right_msg = pair.right
         stamp = left_msg.header.stamp
         frame = left_msg.header.frame_id or self._left_frame
         issues: set[str] = set()
         detections = []
         selected: dict = {'big': None, 'sky': None}
-        now = time.monotonic()
-        if now - self._last_detect < self._interval:
-            return
-        self._last_detect = now
+        timings = {'decode_ms': 0.0, 'tf_ms': 0.0, 'recognize_ms': 0.0}
+        started = time.perf_counter()
         try:
-            if not self._stamp_from_image and \
-                    abs((self.get_clock().now() - Time.from_msg(stamp)).nanoseconds) \
-                    * 1e-9 > self._max_age:
-                return
+            decode_started = time.perf_counter()
             left = self._bridge.imgmsg_to_cv2(left_msg, 'rgb8')
             right = self._bridge.imgmsg_to_cv2(right_msg, 'rgb8')
             if self._left_info is None or self._right_info is None:
@@ -367,9 +414,12 @@ class UsbStereoDetector(Node):
                 self.get_logger().info('已加载双目标定: %s' % self._calibration_path)
             if self._calibration is not None:
                 left, right = self._calibration.rectify(left, right)
+            timings['decode_ms'] = (time.perf_counter() - decode_started) * 1000.0
 
+            tf_started = time.perf_counter()
             left_tf = self._lookup('', stamp)
             right_tf = self._lookup(self._right_frame, stamp)
+            timings['tf_ms'] = (time.perf_counter() - tf_started) * 1000.0
             if left_tf is None or right_tf is None:
                 raise RuntimeError('tf-missing')
             t_world_opt = _transform_matrix(left_tf)
@@ -383,8 +433,10 @@ class UsbStereoDetector(Node):
                     t_world_opt, _position(right_tf))
 
             rig = StereoRig(config)
+            recognize_started = time.perf_counter()
             detections, _, _ = recognize(None, None, rig, images=(left, right),
                                          params=self._det_params)
+            timings['recognize_ms'] = (time.perf_counter() - recognize_started) * 1000.0
             camera_position = _position(left_tf)
             zone_center = self._det_params['zone_center']
             assign_labels(detections, zone_center)
@@ -402,8 +454,9 @@ class UsbStereoDetector(Node):
                     self._publish_invalid(pub, stamp, frame, child_frame, issues)
                 else:
                     face = target_module.face_from_detection(
-                        chosen, _position(left_tf),
-                        TargetFace.POS_BOX_TOP, TargetFace.POS_DEPTH_CLOUD)
+                        chosen, _position(left_tf), np.zeros(3),
+                        TargetFace.POS_BOX_TOP, TargetFace.POS_DEPTH_CLOUD,
+                        self._big_face_mode)
                     self._publish_target(pub, stamp, frame, child_frame,
                                          t_world_opt, face, chosen)
             self._show_detections(left, right, detections)
@@ -416,7 +469,9 @@ class UsbStereoDetector(Node):
                                      (self._sky_pub, self._sky_child_frame)):
                 self._publish_invalid(pub, stamp, frame, child_frame, issues)
         finally:
-            self._publish_detections(stamp, frame, detections, issues, selected)
+            self._publish_detections(
+                stamp, frame, detections, issues, selected, pair,
+                (time.perf_counter() - started) * 1000.0, timings)
             self._issues.update(issues)
             self._report_issues()
 

@@ -11,10 +11,19 @@
 
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include <yaml-cpp/yaml.h>
+
+/**
+ * @brief place_back 的单个放置层配置：上方关节点 + 垂直下降距离
+ */
+struct PlacePose {
+    std::vector<double> above;
+    double descend{0.0};
+};
 
 /**
  * @brief 单个步骤的解析结果（语法层）
@@ -36,6 +45,7 @@ struct Step {
     std::string action;              ///< tool：语义名（如 suck / release）
     std::string to;                  ///< joint_move 引用 points；pos_move 引用 positions
     std::string frame;               ///< box_move：视觉目标帧名（空 = 用全局默认）
+    bool use_cached_snapshot{false}; ///< box_move：直接使用 box_pregrasp 缓存的快照（跳过 max_age 重读）
     double tool_offset{-1.0};        ///< box_move：工具尖端沿 +z 到 link6 原点的距离（米）
     bool has_tool_offset{false};     ///< 步骤是否显式给出 tool_offset（区分 0 与“未写”）
     bool ui{false};                  ///< joint_console：true = 打开 Qt 输入窗口
@@ -44,6 +54,8 @@ struct Step {
     double pregrasp_distance{0.0};
     double pregrasp_search_radius{0.0};
     double pregrasp_search_step{0.0};
+    /// place_back：块种类 -> 按层号索引的放置配置
+    std::map<std::string, std::vector<PlacePose>> places;
     int yaml_line{0};                ///< 在 YAML 中的行号（1 起），用于报错定位
 };
 
