@@ -14,6 +14,8 @@ from usb_view.vision.common import (
     _percentile_pair_axis0,
 )
 
+_NEIGHBORHOOD = np.ones((3, 3, 3), dtype=bool)
+
 
 def cluster_points(points):
     """12mm 网格 26 邻接连通域聚类。"""
@@ -26,9 +28,7 @@ def cluster_points(points):
     shape = tuple(int(v) + 1 for v in keys.max(axis=0))
     grid = np.zeros(shape, dtype=bool)
     grid[keys[:, 0], keys[:, 1], keys[:, 2]] = True
-    labels_grid, count = ndimage.label(
-        grid, structure=np.ones((3, 3, 3), dtype=bool)
-    )
+    labels_grid, count = ndimage.label(grid, structure=_NEIGHBORHOOD)
     if count == 0:
         return np.zeros(len(points), dtype=np.int64)
     return labels_grid[keys[:, 0], keys[:, 1], keys[:, 2]].astype(np.int64) - 1
@@ -83,25 +83,70 @@ def merge_blue_groups(points, is_blue, groups):
             blue_groups.append(indices)
         else:
             red_groups.append((indices, False))
+    if len(blue_groups) <= 1:
+        return [(indices, True) for indices in blue_groups] + red_groups
+
+    blue_points = []
+    trees = []
+    boxes = []
+    for indices in blue_groups:
+        blue = points[indices[is_blue[indices]]]
+        blue_points.append(blue)
+        trees.append(None)
+        if len(blue) > 0:
+            boxes.append((
+                float(blue[:, 0].min()),
+                float(blue[:, 1].min()),
+                float(blue[:, 0].max()),
+                float(blue[:, 1].max()),
+            ))
+        else:
+            boxes.append(None)
+
+    def box_gap(first, second):
+        if first is None or second is None:
+            return float("inf")
+        dx = max(first[0] - second[2], second[0] - first[2], 0.0)
+        dy = max(first[1] - second[3], second[1] - first[3], 0.0)
+        return max(dx, dy)
+
     changed = True
     while changed and len(blue_groups) > 1:
         changed = False
         for i in range(len(blue_groups)):
+            blue_first = blue_points[i]
+            if len(blue_first) == 0:
+                continue
             for j in range(i + 1, len(blue_groups)):
-                first = blue_groups[i]
-                second = blue_groups[j]
-                blue_first = first[is_blue[first]]
-                blue_second = second[is_blue[second]]
-                if len(blue_first) == 0 or len(blue_second) == 0:
+                blue_second = blue_points[j]
+                if len(blue_second) == 0:
                     continue
-                tree = cKDTree(points[blue_first])
-                gap = float(tree.query(points[blue_second], k=1)[0].min())
-                merged_blue = points[np.concatenate([blue_first, blue_second])]
+                if box_gap(boxes[i], boxes[j]) >= SKY_MERGE_GAP:
+                    continue
+                tree = trees[i]
+                if tree is None:
+                    tree = cKDTree(blue_first)
+                    trees[i] = tree
+                gap = float(tree.query(blue_second, k=1)[0].min())
+                if gap >= SKY_MERGE_GAP:
+                    continue
+                merged_blue = np.concatenate([blue_first, blue_second])
                 low, high = _percentile_pair_axis0(merged_blue, 1, 99)
                 span = float(max(high[0] - low[0], high[1] - low[1]))
-                if gap < SKY_MERGE_GAP and span <= SKY_MAX_SPAN:
-                    blue_groups[i] = np.concatenate([first, second])
+                if span <= SKY_MAX_SPAN:
+                    blue_groups[i] = np.concatenate([blue_groups[i], blue_groups[j]])
+                    blue_points[i] = merged_blue
+                    trees[i] = None
+                    boxes[i] = (
+                        float(merged_blue[:, 0].min()),
+                        float(merged_blue[:, 1].min()),
+                        float(merged_blue[:, 0].max()),
+                        float(merged_blue[:, 1].max()),
+                    )
                     del blue_groups[j]
+                    del blue_points[j]
+                    del trees[j]
+                    del boxes[j]
                     changed = True
                     break
             if changed:
@@ -117,6 +162,8 @@ def segment_by_color(points, is_blue, merge_distance=0.04):
     red_indices = np.where(~is_blue)[0]
     if len(blue_indices) > 0:
         blue_labels = cluster_points(points[blue_indices])
+        blue_order = np.argsort(blue_labels, kind="stable")
+        sorted_blue_labels = blue_labels[blue_order]
         if len(red_indices) > 0:
             tree = cKDTree(points[blue_indices])
             distances, nearest = tree.query(
@@ -125,14 +172,22 @@ def segment_by_color(points, is_blue, merge_distance=0.04):
             near = distances < merge_distance
             blue_of_red = np.full(len(red_indices), -1, dtype=np.int64)
             blue_of_red[near] = blue_labels[nearest[near]]
+            red_order = np.argsort(blue_of_red, kind="stable")
+            sorted_red_labels = blue_of_red[red_order]
         else:
             blue_of_red = np.empty(0, dtype=np.int64)
-        for label in sorted(set(int(v) for v in blue_labels)):
+            red_order = np.empty(0, dtype=np.int64)
+            sorted_red_labels = np.empty(0, dtype=np.int64)
+        for label in np.unique(blue_labels):
             if label < 0:
                 continue
-            blue_ids = blue_indices[blue_labels == label]
+            start = int(np.searchsorted(sorted_blue_labels, label, side="left"))
+            end = int(np.searchsorted(sorted_blue_labels, label, side="right"))
+            blue_ids = blue_indices[blue_order[start:end]]
             if len(red_indices) > 0:
-                near_red = red_indices[blue_of_red == label]
+                red_start = int(np.searchsorted(sorted_red_labels, label, side="left"))
+                red_end = int(np.searchsorted(sorted_red_labels, label, side="right"))
+                near_red = red_indices[red_order[red_start:red_end]]
             else:
                 near_red = np.empty(0, dtype=int)
             groups.append((np.concatenate([blue_ids, near_red]), True))

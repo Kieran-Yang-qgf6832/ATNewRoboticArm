@@ -40,7 +40,8 @@ ros2 launch view view_sim.launch.py \
 文件里（眼在手上场景就是后者）。相机 TF 由 `view/camera_tf_broadcaster` 的
 `source:=mjcf` 发布：它递归解析 include，并从相机所在的父 body 决定父帧：
 worldbody → `base_link`，link4 body → `link4`。帧名与实机统一为
-`camera_link` / `camera_color_optical_frame`。
+`camera_link` / `camera_color_optical_frame`。`detector:=usb_stereo` 时由同一个
+`camera_tf_broadcaster_stereo` 发布 `cam_left`/`cam_right` 两组静态 TF。
 
 ## 通过判据
 

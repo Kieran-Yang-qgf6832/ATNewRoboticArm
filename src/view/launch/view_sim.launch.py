@@ -105,7 +105,7 @@ def _launch_setup(context):
     detector_kind = LaunchConfiguration('detector')
 
     # 相机 TF：从 MJCF（含 include）解析相机位姿，父帧取相机所在 body。
-    # 双目场景改用两台独立广播器，避免与单目相机争同一个 camera_link。
+    # 双目场景用一个 broadcaster 同时发布 cam_left/cam_right 两组静态 TF。
     camera_tf = Node(
         package='view',
         executable='camera_tf_broadcaster',
@@ -124,24 +124,18 @@ def _launch_setup(context):
 
     stereo_tf_condition = IfCondition(
         PythonExpression(["'", detector_kind, "' == 'usb_stereo'"]))
-    stereo_tf = []
-    for camera_name, optical_frame in (
-            (STEREO_LEFT, STEREO_LEFT_OPTICAL),
-            (STEREO_RIGHT, STEREO_RIGHT_OPTICAL)):
-        stereo_tf.append(Node(
-            package='view',
-            executable='camera_tf_broadcaster',
-            name='camera_tf_broadcaster_' + camera_name,
-            output='screen',
-            condition=stereo_tf_condition,
-            parameters=[{
-                'source': 'mjcf',
-                'scene_path': scene_path,
-                'camera_name': camera_name,
-                'child_frame': camera_name + '_link',
-                'optical_frame': optical_frame,
-            }],
-        ))
+    stereo_tf = [Node(
+        package='view',
+        executable='camera_tf_broadcaster',
+        name='camera_tf_broadcaster_stereo',
+        output='screen',
+        condition=stereo_tf_condition,
+        parameters=[{
+            'source': 'mjcf',
+            'scene_path': scene_path,
+            'camera_names': 'cam_left,cam_right',
+        }],
+    )]
     red_quad = Node(
         package='view',
         executable='red_quad_detector',

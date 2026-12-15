@@ -1,13 +1,16 @@
 """竖直面拟合、立方体位姿估计与四元数生成。"""
 
 import numpy as np
-from scipy.spatial.transform import Rotation
+
 
 from usb_view.vision.common import (
     FIT_ITERATIONS,
     FIT_MAX_POINTS,
     _percentile_pair_1d,
 )
+
+_RANSAC_RNG = np.random.default_rng(0)
+_RANSAC_STATE = _RANSAC_RNG.bit_generator.state
 
 
 def face_midpoint(u_values, width, camera_sign=0.0):
@@ -44,7 +47,8 @@ def fit_vertical_plane(points, distance_threshold=0.015, num_iterations=FIT_ITER
     n = len(fit_xy)
     if n < 3:
         return None
-    rng = np.random.default_rng(0)
+    rng = _RANSAC_RNG
+    rng.bit_generator.state = _RANSAC_STATE
     pairs = rng.integers(0, n, size=(num_iterations, 2))
     same = pairs[:, 0] == pairs[:, 1]
     pairs[same, 1] = (pairs[same, 1] + 1) % n
@@ -122,8 +126,9 @@ def estimate_pose(points, half, rig, z_center=None, use_adjacent=False):
 
 
 def make_quaternion(yaw, flip=False):
-    rotation = Rotation.from_euler("z", yaw)
+    half = 0.5 * float(yaw)
+    w = float(np.cos(half))
+    z = float(np.sin(half))
     if flip:
-        rotation = rotation * Rotation.from_euler("x", np.pi)
-    q = rotation.as_quat()
-    return [float(q[3]), float(q[0]), float(q[1]), float(q[2])]
+        return [0.0, w, z, 0.0]
+    return [w, 0.0, 0.0, z]

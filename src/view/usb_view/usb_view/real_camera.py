@@ -195,12 +195,23 @@ class StereoCalibration:
             (width, height),
             cv2.CV_32FC1,
         )
+        grid_x, grid_y = np.meshgrid(
+            np.arange(width, dtype=np.float32),
+            np.arange(height, dtype=np.float32),
+        )
+        self._identity_rectify = all(
+            np.allclose(maps[0], grid_x, atol=1e-9)
+            and np.allclose(maps[1], grid_y, atol=1e-9)
+            for maps in (self._left_maps, self._right_maps)
+        )
 
     def rectify(self, left, right):
         if left.shape[:2] != (self.height, self.width):
             raise ValueError("左目图像尺寸与标定分辨率不一致")
         if right.shape[:2] != (self.height, self.width):
             raise ValueError("右目图像尺寸与标定分辨率不一致")
+        if self._identity_rectify:
+            return left, right
         return (
             cv2.remap(left, *self._left_maps, cv2.INTER_LINEAR),
             cv2.remap(right, *self._right_maps, cv2.INTER_LINEAR),

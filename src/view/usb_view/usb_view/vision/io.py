@@ -35,7 +35,7 @@ def save_outputs(results, left_rgb, out_json=RESULT_JSON, out_png=ANNOTATED_PNG)
                 "position": [round(float(v), 4) for v in det.position],
                 "quaternion_wxyz": [round(float(v), 4) for v in det.quaternion],
                 "size": det.size,
-                "visible_pixels": int(det.mask.sum()),
+                "visible_pixels": det.visible_pixels,
             }
         )
     Image.fromarray(annotated).save(out_png)

@@ -37,9 +37,10 @@ def _project_polygon(center, quaternion, size, rig):
     return cv2.convexHull(pixel)
 
 
-def _polygon_inside_ratio(mask, polygon):
+def _polygon_inside_ratio(mask, polygon, visible=None):
     """可见采样点落在投影轮廓内的比例。"""
-    visible = int(mask.sum())
+    if visible is None:
+        visible = int(mask.sum())
     if polygon is None or visible == 0:
         return 0.0
     x, y, width, height = cv2.boundingRect(polygon)
@@ -66,7 +67,7 @@ def _det_polygon(det, rig):
 
 
 def _mask_inside_ratio(det, rig):
-    return _polygon_inside_ratio(det.mask, _det_polygon(det, rig))
+    return _polygon_inside_ratio(det.mask, _det_polygon(det, rig), det.visible_pixels)
 
 
 def _projected_pixel_area(det, rig):
@@ -81,7 +82,7 @@ def validate_detection(det, rig):
     cached = getattr(det, "validate_result", None)
     if cached is not None:
         return cached
-    visible = int(det.mask.sum())
+    visible = det.visible_pixels
     if visible < VALIDATE_MIN_PIXELS[det.category]:
         det.validate_result = False
         return False
@@ -180,8 +181,9 @@ def column_augment(
     used_rep = set()
     for det in detections:
         group_id = getattr(det, "group_id", None)
-        if group_id is not None:
-            used_rep.update(int(v) for v in group_rep_ids.get(group_id, ()))
+        rep_ids = group_rep_ids.get(group_id) if group_id is not None else None
+        if rep_ids is not None:
+            used_rep.update(np.asarray(rep_ids).tolist())
     occupied = [
         det
         for det in detections
@@ -249,7 +251,7 @@ def column_augment(
             ):
                 continue
             area = _projected_pixel_area(det, rig)
-            coverage = int(det.mask.sum()) * PIXEL_SAMPLES / area if area else 0.0
+            coverage = det.visible_pixels * PIXEL_SAMPLES / area if area else 0.0
             weak.append((z_center, group, det, coverage))
 
     groups_of_weak = []
@@ -274,12 +276,12 @@ def column_augment(
         for z_center, group, det, _coverage in cluster:
             occupied.append(det)
             added.append(det)
-            used_rep.update(int(rep_id) for rep_id in group)
+            used_rep.update(np.asarray(group).tolist())
 
     occupied = [det for det in occupied if not getattr(det, "superseded", False)]
     anchor_pool = sorted(
         [det for det in occupied if det.category == "big"],
-        key=lambda det: -int(det.mask.sum()),
+        key=lambda det: -det.visible_pixels,
     )
     anchors = []
     for det in anchor_pool:
@@ -359,7 +361,7 @@ def column_augment(
                 current_xy = np.asarray(det.position[:2], dtype=float)
 
     for anchor in anchors:
-        if int(anchor.mask.sum()) < 300:
+        if anchor.visible_pixels < 300:
             continue
         if float(anchor.position[1]) > -0.12:
             continue
@@ -466,7 +468,7 @@ def detect_red_sky(
         )
         if det is None:
             continue
-        if int(det.mask.sum()) < VALIDATE_MIN_PIXELS["sky"]:
+        if det.visible_pixels < VALIDATE_MIN_PIXELS["sky"]:
             continue
         if _mask_inside_ratio(det, rig) < VALIDATE_MIN_INSIDE["sky"]:
             continue
@@ -550,7 +552,7 @@ def _cube_visibility(det, points, rig, margin=0.10):
 def snap_column_positions(detections):
     bigs = [det for det in detections if det.category == "big"]
     groups = []
-    for det in sorted(bigs, key=lambda item: -int(item.mask.sum())):
+    for det in sorted(bigs, key=lambda item: -item.visible_pixels):
         for group in groups:
             if abs(float(group[0].position[2]) - float(det.position[2])) < 0.10:
                 continue
@@ -562,7 +564,7 @@ def snap_column_positions(detections):
     for group in groups:
         if len(group) < 3:
             continue
-        reference = max(group, key=lambda item: int(item.mask.sum()))
+        reference = max(group, key=lambda item: item.visible_pixels)
         for det in group:
             det.position[:2] = reference.position[:2]
             det.validate_result = None
@@ -573,7 +575,7 @@ def filter_big_near_sky(detections):
     skies = [
         det
         for det in detections
-        if det.category == "sky" and int(det.mask.sum()) >= 500
+        if det.category == "sky" and det.visible_pixels >= 500
     ]
     kept = []
     for det in detections:
@@ -600,7 +602,7 @@ def filter_weak_big_detections(detections, points, rig):
         if (
             det.category != "big"
             or getattr(det, "force_keep", False)
-            or int(det.mask.sum()) >= 500
+            or det.visible_pixels >= 500
         ):
             kept.append(det)
             continue

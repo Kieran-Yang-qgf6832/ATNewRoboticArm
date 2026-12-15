@@ -165,6 +165,7 @@ class UsbStereoDetector(Node):
             'block_size': int(self.get_parameter('sgbm_block_size').value),
         }
 
+        cv2.setNumThreads(1)
         self._bridge = CvBridge()
         self._left_info: CameraInfo | None = None
         self._right_info: CameraInfo | None = None
@@ -271,7 +272,7 @@ class UsbStereoDetector(Node):
             'selected': {
                 category: None if det is None else {
                     'position': np.asarray(det.position, dtype=float).tolist(),
-                    'visible_pixels': int(np.asarray(det.mask).sum()),
+                    'visible_pixels': det.visible_pixels,
                 }
                 for category, det in selected.items()
             },
@@ -280,7 +281,7 @@ class UsbStereoDetector(Node):
                 'position': np.asarray(item.position, dtype=float).tolist(),
                 'quaternion_wxyz': [float(value) for value in item.quaternion],
                 'size': np.asarray(item.size, dtype=float).tolist(),
-                'visible_pixels': int(np.asarray(item.mask).sum()),
+                'visible_pixels': item.visible_pixels,
             } for item in detections],
             'issues': sorted(issues),
         }

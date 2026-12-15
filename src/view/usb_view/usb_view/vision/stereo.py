@@ -127,17 +127,17 @@ def compute_disparity_roi(
 
     SGBM 在左图每个像素最多向左搜索 numDisparities 像素视差, 左侧需保留完整搜索范围。
     """
-    mask = (red > 0) | (blue > 0)
-    ys, xs = np.nonzero(mask)
+    mask = cv2.bitwise_or(red, blue)
+    mask_x, mask_y, mask_w, mask_h = cv2.boundingRect(mask)
     disparity = np.zeros(mask.shape, dtype=np.float32)
-    if len(xs) == 0:
+    if mask_w == 0 or mask_h == 0:
         return disparity
     height, width = mask.shape
     left_margin = max(ROI_LEFT_MARGIN, int(num_disparities) + 16)
-    x0 = max(0, int(xs.min()) - left_margin)
-    x1 = min(width, int(xs.max()) + ROI_EDGE_MARGIN + 1)
-    y0 = max(0, int(ys.min()) - ROI_EDGE_MARGIN)
-    y1 = min(height, int(ys.max()) + ROI_EDGE_MARGIN + 1)
+    x0 = max(0, mask_x - left_margin)
+    x1 = min(width, mask_x + mask_w + ROI_EDGE_MARGIN)
+    y0 = max(0, mask_y - ROI_EDGE_MARGIN)
+    y1 = min(height, mask_y + mask_h + ROI_EDGE_MARGIN)
     disparity[y0:y1, x0:x1] = compute_disparity(
         left_rgb[y0:y1, x0:x1],
         right_rgb[y0:y1, x0:x1],
@@ -173,9 +173,9 @@ def color_masks(rgb, red_ranges=None, blue_ranges=None):
 
 def masked_points(rig, disparity, red, blue):
     """提取物块像素对应的世界点云, 按 PIXEL_STRIDE 降采样, 过滤无效视差。"""
-    mask = (
-        (red[::PIXEL_STRIDE, ::PIXEL_STRIDE] > 0)
-        | (blue[::PIXEL_STRIDE, ::PIXEL_STRIDE] > 0)
+    mask = np.bitwise_or(
+        red[::PIXEL_STRIDE, ::PIXEL_STRIDE],
+        blue[::PIXEL_STRIDE, ::PIXEL_STRIDE],
     )
     ys, xs = np.nonzero(mask)
     ys *= PIXEL_STRIDE

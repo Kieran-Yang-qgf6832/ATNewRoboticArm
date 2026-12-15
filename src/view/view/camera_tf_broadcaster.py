@@ -58,6 +58,7 @@ class CameraTfBroadcaster(Node):
         self.declare_parameter("source", "manual")
         self.declare_parameter("scene_path", "")
         self.declare_parameter("camera_name", "vision_camera")
+        self.declare_parameter("camera_names", "")
         self.declare_parameter("extrinsics_file", "")
         self.declare_parameter("arm_type", "")
         self.declare_parameter("calib_file", "")
@@ -124,17 +125,28 @@ class CameraTfBroadcaster(Node):
         scene_path = self._string("scene_path")
         if not scene_path:
             raise ValueError("source=mjcf 时必须提供 scene_path")
-        camera = geom.find_camera(scene_path, self._string("camera_name"))
-        parent = self._string("parent_frame") or camera.parent_frame
-        child = self._string("child_frame") or geom.DEFAULT_CHILD_FRAME
-        optical = self._string("optical_frame") or geom.DEFAULT_OPTICAL_FRAME
-        quat_link = geom.camera_link_from_mujoco_body(camera.quat)
-        return [
-            self._transform(parent, child, camera.position, quat_link),
-            # 仿真没有 RealSense 驱动，光学段由本节点补上。
-            self._transform(child, optical, (0.0, 0.0, 0.0),
-                            geom.OPTICAL_FROM_LINK_QUAT),
-        ]
+        names = [name.strip() for name in self._string("camera_names").split(",")
+                 if name.strip()]
+        if not names:
+            names = [self._string("camera_name")]
+        transforms = []
+        for name in names:
+            camera = geom.find_camera(scene_path, name)
+            parent = self._string("parent_frame") or camera.parent_frame
+            if len(names) == 1:
+                child = self._string("child_frame") or geom.DEFAULT_CHILD_FRAME
+                optical = self._string("optical_frame") or geom.DEFAULT_OPTICAL_FRAME
+            else:
+                child = name + "_link"
+                optical = name + "_optical_frame"
+            quat_link = geom.camera_link_from_mujoco_body(camera.quat)
+            transforms.extend([
+                self._transform(parent, child, camera.position, quat_link),
+                # 仿真没有 RealSense 驱动，光学段由本节点补上。
+                self._transform(child, optical, (0.0, 0.0, 0.0),
+                                geom.OPTICAL_FROM_LINK_QUAT),
+            ])
+        return transforms
 
     def _build_manual(self):
         extrinsics_file = self._string("extrinsics_file")

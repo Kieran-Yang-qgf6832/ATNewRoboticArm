@@ -124,10 +124,14 @@ def recognize(model, data, rig, images=None, params=None):
         if len(layer_rep_ids) < CLUSTER_MIN_POINTS:
             continue
         labels = cluster_points(down_points[layer_rep_ids])
-        for label in sorted(set(int(v) for v in labels)):
+        label_order = np.argsort(labels, kind="stable")
+        sorted_labels = labels[label_order]
+        for label in np.unique(labels):
             if label < 0:
                 continue
-            cluster_rep_ids = layer_rep_ids[labels == label]
+            start = int(np.searchsorted(sorted_labels, label, side="left"))
+            end = int(np.searchsorted(sorted_labels, label, side="right"))
+            cluster_rep_ids = layer_rep_ids[label_order[start:end]]
             if len(cluster_rep_ids) < CLUSTER_MIN_POINTS:
                 continue
             layer_clusters[layer_center_z].append(np.asarray(cluster_rep_ids, dtype=np.int64))
@@ -203,7 +207,7 @@ def recognize(model, data, rig, images=None, params=None):
                 )
         if det:
             det.group_id = group_id
-            if det.category == "big" and int(det.mask.sum()) >= 1000:
+            if det.category == "big" and det.visible_pixels >= 1000:
                 det.validate_result = True
             return [det]
         return []
@@ -213,7 +217,7 @@ def recognize(model, data, rig, images=None, params=None):
     strong_bigs = [
         det
         for det in detections
-        if det.category == "big" and int(det.mask.sum()) >= 1000
+        if det.category == "big" and det.visible_pixels >= 1000
     ]
     # 交接区可以整体平移到机械臂前方；simple_scene 判据要相对交接区中心，
     # 不能写死世界原点。未传 zone_center 时保持原行为。
@@ -225,14 +229,15 @@ def recognize(model, data, rig, images=None, params=None):
     used_rep = set()
     for det in detections:
         group_id = getattr(det, "group_id", None)
-        if group_id is not None:
-            used_rep.update(int(v) for v in group_rep_ids.get(group_id, ()))
+        rep_ids = group_rep_ids.get(group_id) if group_id is not None else None
+        if rep_ids is not None:
+            used_rep.update(np.asarray(rep_ids).tolist())
 
     if simple_scene:
         detections = [
             det
             for det in detections
-            if det.category != "sky" or int(det.mask.sum()) >= 500
+            if det.category != "sky" or det.visible_pixels >= 500
         ]
     else:
         extra_big, used_rep = column_augment(

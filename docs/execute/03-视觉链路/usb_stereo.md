@@ -45,6 +45,15 @@ ros2 run view check_sim_vision --ros-args \
 - 同排同列按 x 升序：离 base 近的优先；
 - 不再使用相机距离或可见像素。
 
+### 相机发布配置
+
+6dof 的 `vision_camera_plugin` 里 `cam_left`/`cam_right` 设置
+`publish_depth: false`、`publish_rate: 5.0`：`usb_stereo` 只订阅 color，
+`/cam_left/depth`、`/cam_right/depth` 不再存在；5 Hz 与 `detection_rate_hz` 对齐，
+避免 15 Hz 渲染后被检测器丢掉 2/3。单目 `vision_camera` 仍按插件级
+`camera_publish_rate: 15` 发布 color+depth（red_quad / r1_block 使用）。
+需要恢复双目 15 Hz 时，删除这两台相机的 `publish_rate` 覆盖即可。
+
 ### 大地块按层选面
 
 `big_face_mode:=layered`（默认）时按选中块自身高度判定层号：
@@ -67,7 +76,9 @@ ros2 run view check_sim_vision --ros-args \
 进程管理：同一时刻只允许一个检测器；结束按顺序 Ctrl-C 终端 2、终端 1，确认
 `ps -eo pid,args | grep usb_stereo_detector` 无残留。检测循环只保留左右目最新帧，
 5 Hz 定时器取当前最新一对处理；处理慢时中间帧直接丢弃，不再排队。低 CPU 默认
-5 Hz / 48 视差 / 7 窗口 / 单线程 BLAS+OMP，实测单帧 `recognize` 约 0.1 s。
+5 Hz / 48 视差 / 7 窗口 / 单线程 BLAS+OMP，检测节点内 `cv2.setNumThreads(1)`；
+实测 `recognize` 约 70~85 ms、`process_ms` 约 75~95 ms，`handover_pick_place_demo`
+稳定段 CPU 约 49%。
 
 ### 仿真双目标定文件
 
@@ -242,8 +253,9 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 
 ## 通过判据
 
-- 原版：`usb_view` pytest 46 项通过；`view/usb_stereo/test` 21 项通过
-  （含新增 `test_latest_pair` 6 项；`test_scene` 依赖 MuJoCo 渲染环境）。
+- 原版：`usb_view` pytest 57 项通过；`view/usb_stereo/test` 21 项通过
+  （含新增 `test_latest_pair` 6 项；`test_scene` 依赖 MuJoCo 渲染环境，
+  其 6dof 场景断言为历史遗留失败，HEAD 复跑同样失败）。
 - ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°。
 - 离线矩阵视觉：召回 ≥90%、位置均值 ≤20mm、yaw 均值 ≤10°（大块与天空块
   均按 90° 旋转对称比较）。
@@ -251,7 +263,7 @@ ros2 launch view view.launch.py detector:=usb_stereo \
   ≤5mm、工具轴误差 ≤5°；抓取点与其它块 AABB 不碰撞；机械臂连杆与其它块
   MuJoCo 几何距离 ≥5mm；沿被抓面法线抬升 5cm 后复验 IK 与碰撞。
   baseline 近侧全部物块必须通过，其余 case 只作如实报告。
-- 低 CPU：检测进程 CPU 占用 <60%；同一时刻仅一个检测程序。
+- 低 CPU：检测进程 CPU 占用 ≤50%；同一时刻仅一个检测程序。
 
 ## 失败信号
 

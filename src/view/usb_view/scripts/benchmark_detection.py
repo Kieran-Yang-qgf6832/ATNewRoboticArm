@@ -51,11 +51,16 @@ def run_case(
     target_fps,
     mode,
     warmup,
+    workers_override=0,
     timeout=90.0,
 ):
     model, data, big_count, sky_count = build_scene(case_name, seed, camera_config)
     left, right = rig.render(model, data)
-    workers = adaptive_worker_count(big_count, sky_count)
+    workers = (
+        int(workers_override)
+        if int(workers_override) > 0
+        else adaptive_worker_count(big_count, sky_count)
+    )
     detector = MultiProcessDetector(
         camera_config, rig.height, rig.width, workers=workers, ordered=False
     )
@@ -128,6 +133,12 @@ def parse_args():
     )
     parser.add_argument("--frames", type=int, default=90, help="每个场景统计的检测帧数")
     parser.add_argument("--warmup", type=int, default=15, help="统计前丢弃的预热帧数")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="检测子进程数; 0=按场景自适应(最多4)。单机调试建议 1~2",
+    )
     parser.add_argument("--fps", type=float, default=30.0, help="UI 提交目标帧率")
     parser.add_argument(
         "--mode",
@@ -161,6 +172,7 @@ def main():
                         args.fps,
                         "service",
                         args.warmup,
+                        workers_override=args.workers,
                     )
                     service_rows.append(row)
                     print(json.dumps(row, ensure_ascii=False), flush=True)
@@ -175,6 +187,7 @@ def main():
                     args.fps,
                     "ui",
                     args.warmup,
+                    workers_override=args.workers,
                 )
                 print(json.dumps(ui_row, ensure_ascii=False), flush=True)
             mean_service = (

@@ -18,6 +18,13 @@ class Detection:
         self.size = size
         self.mask = mask
         self.points = points
+        self._visible_pixels = None
+
+    @property
+    def visible_pixels(self):
+        if self._visible_pixels is None:
+            self._visible_pixels = int(self.mask.sum())
+        return self._visible_pixels
 
 
 def build_detection(points, blue_flags, category, rig, ys, xs, z_center=None):
@@ -54,7 +61,7 @@ def build_detection(points, blue_flags, category, rig, ys, xs, z_center=None):
 
 def suppress_duplicates(detections, distance_threshold=0.25, sky_distance_threshold=0.10):
     """按类别与尺寸合并同一物体的重复检测, 保留可见像素更多者。"""
-    ordered = sorted(detections, key=lambda det: int(det.mask.sum()), reverse=True)
+    ordered = sorted(detections, key=lambda det: det.visible_pixels, reverse=True)
     kept = []
     for det in ordered:
         threshold = sky_distance_threshold if det.category == "sky" else distance_threshold
