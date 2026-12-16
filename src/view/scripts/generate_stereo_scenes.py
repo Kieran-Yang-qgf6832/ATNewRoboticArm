@@ -204,18 +204,19 @@ def _block_xml(block, zone, movable=False):
 
 
 
-def _grasp_anchor_xml(movable_names):
+def _grasp_anchor_xml(movable_names, hold_targets=None):
     """每个可搬块一个静态放置锚点，hold weld 用它作为世界系静态参考。"""
     if not movable_names:
         return ''
+    targets = hold_targets or GRASP_HOLD_TARGETS
     lines = []
     for name in movable_names:
-        x, y, z = GRASP_HOLD_TARGETS[name]
+        x, y, z = targets[name]
         lines.append('    <body name="place_anchor_%s" pos="%.4f %.4f %.4f"/>' % (name, x, y, z))
     return '\n'.join(lines)
 
 
-def _grasp_equality_xml(movable_names):
+def _grasp_equality_xml(movable_names, hold_targets=None):
     if not movable_names:
         return ''
     lines = ['  <equality>']
@@ -243,20 +244,39 @@ def _grasp_contact_xml(movable_names):
     return '\n'.join(lines)
 
 
-def build_scene(name, blocks, zone, camera, title=None, movable_names=(), arm_include='robotic_arm.xml'):
+def build_scene(name, blocks, zone, camera, title=None, movable_names=(),
+                arm_include='robotic_arm.xml', hold_targets=None, scenario_label=None,
+                ground_patch=None):
     movable_names = tuple(movable_names)
     block_xml = '\n\n'.join(
         _block_xml(block, zone, movable=block['name'] in movable_names)
         for block in blocks)
     zone_str = ' '.join('%.6f' % value for value in zone) + ' -0.001'
-    equality_xml = _grasp_equality_xml(movable_names)
+    equality_xml = _grasp_equality_xml(movable_names, hold_targets)
     contact_xml = _grasp_contact_xml(movable_names)
-    rack_xml = _grasp_anchor_xml(movable_names)
+    rack_xml = _grasp_anchor_xml(movable_names, hold_targets)
+    patch_material_xml = ''
+    if ground_patch is None:
+        patch_geom_xml = (
+            '    <geom name="handover" type="box" pos="%s" size="0.5 0.5 0.001"\n'
+            '          material="handover_yellow" contype="0" conaffinity="0"/>' % zone_str)
+    else:
+        patch_material = str(ground_patch['material'])
+        patch_rgba = ' '.join('%.6f' % float(value) for value in ground_patch['rgba'])
+        patch_pos = ' '.join('%.6f' % float(value) for value in ground_patch['position'])
+        patch_half = ' '.join('%.6f' % float(value) for value in ground_patch['half_extents'])
+        patch_material_xml = (
+            '    <material name="%s" rgba="%s" specular="0.15"/>'
+            % (patch_material, patch_rgba))
+        patch_geom_xml = (
+            '    <geom name="%s" type="box" pos="%s" size="%s"\n'
+            '          material="%s" contype="0" conaffinity="0"/>'
+            % (ground_patch['name'], patch_pos, patch_half, patch_material))
     return """<mujoco model="%s">
   <!--
     场景身份：6dof 双目场景矩阵，%s；机械臂 base_link 保持在原点
-    用途：usb_stereo 双目识别与 5D IK 离线验收（check_stereo_scenes.py）
-    状态：在用；由 view/scripts/generate_stereo_scenes.py 生成，改注释请同步脚本模板
+    用途：usb_stereo 双目识别与 5D IK 离线验收（场景矩阵或专用检查脚本）
+    状态：在用；由 view/scripts 下的场景生成脚本生成，改注释请同步脚本模板
   -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="%s"/>
@@ -276,14 +296,14 @@ def build_scene(name, blocks, zone, camera, title=None, movable_names=(), arm_in
     <material name="stereo_blue" texture="stereo_blue_noise" texuniform="true"
               texrepeat="3 3" specular="0.2" shininess="0.3"/>
     <material name="handover_yellow" rgba="0.95 0.8 0.05 1" specular="0.15"/>
+%s
 
   </asset>
 
   <worldbody>
     <geom name="ground" type="plane" size="50 50 0.3" pos="0 0 0"
           contype="1" conaffinity="1"/>
-    <geom name="handover" type="box" pos="%s" size="0.5 0.5 0.001"
-          material="handover_yellow" contype="0" conaffinity="0"/>
+%s
     <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
     <!-- 放置保持 weld 的静态锚点；无几何、不参与碰撞。 -->
 
@@ -296,8 +316,9 @@ def build_scene(name, blocks, zone, camera, title=None, movable_names=(), arm_in
 %s
 %s
 </mujoco>
-""" % (title or name, SCENARIO_LABELS.get(name, '未登记 case'), arm_include,
-       zone[0], zone_str, _camera_xml(camera), block_xml, rack_xml, equality_xml, contact_xml)
+""" % (title or name, scenario_label or SCENARIO_LABELS.get(name, '未登记 case'), arm_include,
+       zone[0], patch_material_xml, patch_geom_xml, _camera_xml(camera),
+       block_xml, rack_xml, equality_xml, contact_xml)
 
 
 def main(argv=None):

@@ -1,0 +1,27 @@
+# 六轴“后抓前放”场景专属控制器参数叠加。
+#
+# 仅用于 scene_vision_stereo_pick_back_place_front.xml：
+# 该场景预置 pick_big / place_big 两个可搬块及对应 suction/hold weld。
+# 普通 scene_vision_stereo*.xml 没有这些元素，overlay 不能复用。
+arm_controller:
+  ros__parameters:
+    pos_move_tolerance: 0.05
+
+/**:
+  ros__parameters:
+    mujoco_plugins:
+      suction_plugin:
+        type: "mujoco_ros2_control_plugins/SuctionPlugin"
+        equality_names:
+          - "suction_weld_pick_big"
+          - "suction_weld_place_big"
+        attach_distance: 0.30
+        hold_equality_names:
+          - "hold_weld_pick_big"
+          - "hold_weld_place_big"
+        tool_cmd_topic: "/tool_cmd"
+      grasp_block_state:
+        type: "mujoco_ros2_control_plugins/FreeJointStatePublisherPlugin"
+        body_names: ["pick_big", "place_big"]
+        topic: "free_joint_states"
+        publish_rate: 20.0

@@ -1,0 +1,110 @@
+{
+  "case": "pick_back_place_front",
+  "scene": "scene_vision_stereo_pick_back_place_front.xml",
+  "zone_center": [
+    0.75,
+    0.0
+  ],
+  "camera": {
+    "position": [
+      -0.06,
+      0.3,
+      0.15
+    ],
+    "target": [
+      0.75,
+      0.0,
+      0.41
+    ],
+    "quaternion_wxyz": [
+      -0.3407936292853138,
+      -0.4584784884013068,
+      0.6587208377462029,
+      0.48963663652829087
+    ],
+    "baseline": 0.06,
+    "fovy_deg": 90.0,
+    "image_width": 800,
+    "image_height": 462,
+    "xyaxes": [
+      -0.34731435582359393,
+      -0.9377487607237036,
+      0.0,
+      -0.2702885751495824,
+      0.10010687968503051,
+      0.9575608068333494
+    ],
+    "left_position": [
+      -0.04958056932529218,
+      0.3281324628217111,
+      0.15
+    ],
+    "right_position": [
+      -0.07041943067470782,
+      0.2718675371782889,
+      0.15
+    ]
+  },
+  "blocks": [
+    {
+      "name": "pick_big",
+      "category": "big",
+      "position": [
+        -0.65,
+        0.3,
+        0.175
+      ],
+      "yaw_deg": 0.7466385398305864,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    {
+      "name": "place_big",
+      "category": "big",
+      "position": [
+        0.75,
+        0.2,
+        0.175
+      ],
+      "yaw_deg": -9.058231361320615,
+      "size": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    }
+  ],
+  "movable_blocks": [
+    "pick_big",
+    "place_big"
+  ],
+  "visible_blocks": [
+    "place_big"
+  ],
+  "pick_block": "pick_big",
+  "place_block": "place_big",
+  "yaw_seed": 20261216,
+  "ground_patch": {
+    "name": "ground_green",
+    "center": [
+      0.75,
+      0.2,
+      -0.001
+    ],
+    "size": [
+      0.5,
+      0.5,
+      0.002
+    ],
+    "rgba": [
+      0.1568627450980392,
+      0.39215686274509803,
+      0.19607843137254902,
+      1.0
+    ],
+    "collidable": false
+  }
+}

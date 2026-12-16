@@ -9,5 +9,6 @@
 - [measure_sim.md](measure_sim.md)：`arm_measure_sim.launch.py`
 - [rosbag.md](rosbag.md)：`arm_bag_record.launch.py`
 - [controller_state.md](controller_state.md)：控制器状态查询与切换
+- [六轴后抓前放场景](../六轴后抓前放场景.md)：`pick_back_place_front_sim.launch.py`（仿真 + 视觉，无任务）
 
 视觉相关命令在 [03 视觉链路](../03-视觉链路/README.md)。
