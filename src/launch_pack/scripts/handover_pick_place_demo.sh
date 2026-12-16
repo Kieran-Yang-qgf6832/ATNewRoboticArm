@@ -24,7 +24,7 @@ urdf="${model_dir}/robotic_arm_sim_pregrasp.urdf"
 overlay="${launch_pack_prefix}/share/launch_pack/config/ros2_controller_vision_grasp_6dof.yaml"
 tasks_config="${tasks_prefix}/share/tasks/config/tasks.yaml"
 
-headless="${HEADLESS:-true}"
+headless="${HEADLESS:-false}"
 vision_display="${VISION_DISPLAY:-false}"
 stamp="$(date +%Y%m%d_%H%M%S)"
 log_dir="${HOME}/.ros/log/handover_pick_place_${stamp}"
@@ -53,7 +53,7 @@ echo "[handover-demo] 日志目录：${log_dir}"
 echo "[handover-demo] 启动仿真与视觉（headless=${headless}, vision_display=${vision_display}）..."
 
 setsid ros2 launch launch_pack arm_controller_test_sim.launch.py \
-  arm_type:=6dof headless:="${headless}" show_rviz:=false record_bag:=false \
+  arm_type:=6dof headless:="${headless}" show_rviz:=false record_bag:=true \
   urdf_path:="${urdf}" mujoco_model:="${scene}" controller_overlay:="${overlay}" \
   > "${log_dir}/sim.log" 2>&1 &
 sim_pid=$!
