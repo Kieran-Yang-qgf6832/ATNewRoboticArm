@@ -28,7 +28,10 @@ StepRegistry make_registry() {
                        {"duration", "tolerance", "frame", "tool_offset", "offset", "pregrasp_distance",
                         "pregrasp_search_radius", "pregrasp_search_step"}});
     add(StepDescriptor{true, "box_move", false, true, "cart_traj", 0.10,
-                       {"duration", "tolerance", "frame", "use_cached_snapshot", "tool_offset", "offset"}});
+                       {"duration", "tolerance", "frame", "use_cached_snapshot", "tool_offset", "offset",
+                        "orientation"}});
+    add(StepDescriptor{true, "box_look", false, false, nullptr, 0.0,
+                       {"duration", "tolerance", "frame"}});
     add(StepDescriptor{true, "place_back", false, false, nullptr, 0.05, {"duration", "tolerance", "places"}});
     return registry;
 }
@@ -65,6 +68,11 @@ TEST(ParseStep, TableDrivenSyntaxAndWhitelist) {
         {"valid place_back places", "{type: place_back, places: {big: [{above: [0, 1, 2, 3, 4], descend: 0.05}]}}",
          true, ""},
         {"box_move cached snapshot", "{type: box_move, duration: 1.0, use_cached_snapshot: true}", true, ""},
+        {"box_move custom orientation",
+         "{type: box_move, duration: 1.0, orientation: [0.0, -0.7071068, 0.0, 0.7071068]}", true, ""},
+        {"box_look frame", "{type: box_look, frame: target_face_big}", true, ""},
+        {"box_look unknown field", "{type: box_look, frame: target_face_big, offset: [0, 0, 0]}", false,
+         "unknown field 'offset'"},
         {"bad place_back places", "{type: place_back, places: {big: [{above: [0, 1, 2, 3, 4]}]}}", false, "descend"},
         {"malformed yaml", "{type: wait, duration: 1.0", false, "malformed"},
     };

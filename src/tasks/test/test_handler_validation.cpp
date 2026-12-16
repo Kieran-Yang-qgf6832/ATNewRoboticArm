@@ -134,8 +134,39 @@ TEST(HandlerValidation, BoxMoveFillsGlobalDefaults) {
 
     Step oriented = make_step("box_move");
     oriented.duration    = 1.0;
-    oriented.orientation = {0, 0, 0, 1};
-    EXPECT_FALSE(harness.box_move.validate(&oriented, &error));
+    oriented.orientation = {0, 0, 0, 2};
+    ASSERT_TRUE(harness.box_move.validate(&oriented, &error)) << error;
+    EXPECT_DOUBLE_EQ(oriented.orientation[3], 1.0);
+
+    Step bad_orientation_size = make_step("box_move");
+    bad_orientation_size.duration    = 1.0;
+    bad_orientation_size.orientation = {0, 0, 1};
+    EXPECT_FALSE(harness.box_move.validate(&bad_orientation_size, &error));
+    EXPECT_NE(error.find("4-element 'orientation'"), std::string::npos);
+
+    Step degenerate_orientation = make_step("box_move");
+    degenerate_orientation.duration    = 1.0;
+    degenerate_orientation.orientation = {0, 0, 0, 0};
+    EXPECT_FALSE(harness.box_move.validate(&degenerate_orientation, &error));
+    EXPECT_NE(error.find("degenerate"), std::string::npos);
+}
+
+TEST(HandlerValidation, BoxLookFillsDefaultFrame) {
+    Harness harness;
+    Step step = make_step("box_look");
+
+    std::string error;
+    ASSERT_TRUE(harness.box_look.validate(&step, &error)) << error;
+    EXPECT_EQ(step.frame, harness.config.box_move.frame);
+
+    Step explicit_frame = make_step("box_look");
+    explicit_frame.frame = "target_face_big";
+    ASSERT_TRUE(harness.box_look.validate(&explicit_frame, &error)) << error;
+    EXPECT_EQ(explicit_frame.frame, "target_face_big");
+
+    Step bad = make_step("box_look");
+    bad.offset = {0.0, 0.0, 0.0};
+    EXPECT_FALSE(harness.box_look.validate(&bad, &error));
     EXPECT_NE(error.find("accepts only"), std::string::npos);
 }
 

@@ -23,6 +23,7 @@
 #include "modules/pregrasp_planner.hpp"
 #include "steps/box_move/box_move_handler.hpp"
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
+#include "steps/box_look/box_look_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
 #include "steps/handover_select/handover_select_handler.hpp"
@@ -113,6 +114,7 @@ struct Harness {
     BoxMoveHandler box_move{box_motion, config, context};
     BoxPregraspHandler box_pregrasp{target_resolver, target_store, pregrasp_planner, joint_motion, controller, frames,
                                     config, true, robot_msgs::tool_axis::ToolAxis::PlusZ, context, logger};
+    BoxLookHandler box_look{target_resolver, target_store, config, logger};
     HandoverSelectHandler handover_select{context, &console_input_factory, clock, logger};
     PlaceBackHandler place_back{context, joint_motion, cart_motion, tool_sink, config, clock, logger};
     ToolHandler tool_handler{tool_sink, config.tool, logger};

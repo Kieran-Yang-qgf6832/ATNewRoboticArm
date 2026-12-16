@@ -13,6 +13,7 @@
 
 #include "modules/box_orientation.hpp"
 #include "modules/motion_common.hpp"
+#include "modules/motion_math.hpp"
 
 void BoxTargetStore::store(const BoxTargetSnapshot& snapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -145,6 +146,13 @@ bool BoxTargetResolver::resolve_goal(const BoxTargetSnapshot& snapshot, double t
                                      const std::vector<double>& offset, bool constrain_tool_axis,
                                      robot_msgs::tool_axis::ToolAxis tool_axis, BoxGoal* goal,
                                      std::string* error) const {
+    return resolve_goal(snapshot, tool_offset, offset, {}, constrain_tool_axis, tool_axis, goal, error);
+}
+
+bool BoxTargetResolver::resolve_goal(const BoxTargetSnapshot& snapshot, double tool_offset,
+                                     const std::vector<double>& offset, const std::vector<double>& orientation_override,
+                                     bool constrain_tool_axis, robot_msgs::tool_axis::ToolAxis tool_axis,
+                                     BoxGoal* goal, std::string* error) const {
     const auto fail = [error](const std::string& message) {
         if (error != nullptr) {
             *error = message;
@@ -176,11 +184,38 @@ bool BoxTargetResolver::resolve_goal(const BoxTargetSnapshot& snapshot, double t
     face_z.normalize();
     const tf2::Vector3 normal_base = -face_z;
 
-    std::vector<double> position = {
-        snapshot.face_position[0] + tool_offset * normal_base.x(),
-        snapshot.face_position[1] + tool_offset * normal_base.y(),
-        snapshot.face_position[2] + tool_offset * normal_base.z(),
-    };
+    std::vector<double> position;
+    tf2::Quaternion q_tool(0.0, 0.0, 0.0, 1.0);
+    bool has_custom_orientation = false;
+    if (!orientation_override.empty()) {
+        if (orientation_override.size() != 4) {
+            return fail("orientation override must be a quaternion [x, y, z, w]");
+        }
+        for (const double value : orientation_override) {
+            if (!std::isfinite(value)) {
+                return fail("orientation override contains a non-finite value");
+            }
+        }
+        q_tool = tf2::Quaternion(orientation_override[0], orientation_override[1], orientation_override[2],
+                                 orientation_override[3]);
+        if (!(q_tool.length2() > 1e-12)) {
+            return fail("orientation override is degenerate");
+        }
+        q_tool.normalize();
+        const tf2::Vector3 tool_axis_world = motion_math::tool_axis_from_quaternion(q_tool, tool_axis);
+        position = {
+            snapshot.face_position[0] - tool_offset * tool_axis_world.x(),
+            snapshot.face_position[1] - tool_offset * tool_axis_world.y(),
+            snapshot.face_position[2] - tool_offset * tool_axis_world.z(),
+        };
+        has_custom_orientation = true;
+    } else {
+        position = {
+            snapshot.face_position[0] + tool_offset * normal_base.x(),
+            snapshot.face_position[1] + tool_offset * normal_base.y(),
+            snapshot.face_position[2] + tool_offset * normal_base.z(),
+        };
+    }
     for (std::size_t i = 0; i < offset.size() && i < 3; ++i) {
         position[i] += offset[i];
     }
@@ -192,11 +227,12 @@ bool BoxTargetResolver::resolve_goal(const BoxTargetSnapshot& snapshot, double t
     goal->normal             = {normal_base.x(), normal_base.y(), normal_base.z()};
     goal->age                = snapshot.age;
 
-    if (constrain_tool_axis) {
+    if (has_custom_orientation) {
+        goal->orientation = {q_tool.x(), q_tool.y(), q_tool.z(), q_tool.w()};
+    } else if (constrain_tool_axis) {
         if (!make_box_tool_orientation(snapshot.face_quaternion, tool_axis, &goal->orientation)) {
-            return fail(
-                "cannot derive a tool orientation for tool_axis="
-                + std::string(robot_msgs::tool_axis::name(tool_axis)));
+            return fail("cannot derive a tool orientation for tool_axis="
+                        + std::string(robot_msgs::tool_axis::name(tool_axis)));
         }
     }
     return true;

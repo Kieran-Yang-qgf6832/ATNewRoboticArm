@@ -57,8 +57,8 @@ StepResult BoxMotion::run_box_move(const Step& step) {
 
     BoxGoal goal;
     std::string goal_error;
-    if (!resolver_->resolve_goal(
-            snapshot, tool_offset, step.offset, config_.box_move_tool_axis, config_.tool_axis, &goal, &goal_error)) {
+    if (!resolver_->resolve_goal(snapshot, tool_offset, step.offset, step.orientation, config_.box_move_tool_axis,
+                                 config_.tool_axis, &goal, &goal_error)) {
         return StepResult::failure("box_move: " + goal_error);
     }
 
@@ -79,11 +79,12 @@ StepResult BoxMotion::run_box_move(const Step& step) {
     RCLCPP_INFO(logger_,
                 "box_move: frame '%s', target age %.3f s, face [%.3f %.3f %.3f], face normal(base_link) "
                 "[%.3f %.3f %.3f], tool_offset %.3f m, target offset [%.3f %.3f %.3f], link6 target "
-                "[%.3f %.3f %.3f]",
+                "[%.3f %.3f %.3f], orientation %s",
                 frame.c_str(), target_age, face_pose[0], face_pose[1], face_pose[2], normal_base.x(), normal_base.y(),
                 normal_base.z(), tool_offset, step.offset.empty() ? 0.0 : step.offset[0],
                 step.offset.empty() ? 0.0 : step.offset[1], step.offset.empty() ? 0.0 : step.offset[2],
-                resolved.position[0], resolved.position[1], resolved.position[2]);
+                resolved.position[0], resolved.position[1], resolved.position[2],
+                step.orientation.empty() ? "auto (tool axis on face normal)" : "custom");
 
     if (!resolved.orientation.empty()) {
         tf2::Quaternion q_tool(resolved.orientation[0], resolved.orientation[1], resolved.orientation[2],

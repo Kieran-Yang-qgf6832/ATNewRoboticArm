@@ -43,7 +43,7 @@ struct Step {
     std::vector<std::vector<double>> waypoints;
     std::vector<double> offset;      ///< cart_move / admittance_move：相对末端位移；box_move：视觉驻点附加偏移（均 3 维，基座系）
     std::vector<double> position;    ///< pos_move：基座系绝对目标 [x, y, z]（由 to 解析或直接给出）
-    std::vector<double> orientation; ///< pos_move：目标姿态四元数 [x, y, z, w]（基座系；只约束 link6 z 轴）
+    std::vector<double> orientation; ///< pos_move / box_move：目标姿态四元数 [x, y, z, w]（基座系；只约束工具轴）
     std::string action;              ///< tool：语义名（如 suck / release）
     std::string to;                  ///< joint_move 引用 points；pos_move 引用 positions
     std::string frame;               ///< box_move：视觉目标帧名（空 = 用全局默认）

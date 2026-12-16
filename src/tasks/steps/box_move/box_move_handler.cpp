@@ -15,7 +15,7 @@ BoxMoveHandler::BoxMoveHandler(BoxMotion& motion, const TaskConfig& config, Task
 const StepDescriptor& BoxMoveHandler::descriptor() const {
     static const StepDescriptor kDescriptor{
         true, "box_move", false, true, "cart_traj", 0.10,
-        {"duration", "tolerance", "frame", "use_cached_snapshot", "tool_offset", "offset"}};
+        {"duration", "tolerance", "frame", "use_cached_snapshot", "tool_offset", "offset", "orientation"}};
     return kDescriptor;
 }
 
@@ -30,9 +30,30 @@ bool BoxMoveHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.action || usage.orientation || usage.position || usage.max_drift
-        || usage.ui || usage.waypoints) {
-        return fail("box_move accepts only 'duration' / 'tolerance' / 'frame' / 'tool_offset' / 'offset'");
+    if (usage.to || usage.target || usage.action || usage.position || usage.max_drift || usage.ui || usage.waypoints) {
+        return fail(
+            "box_move accepts only 'duration' / 'tolerance' / 'frame' / 'tool_offset' / 'offset' / 'orientation'");
+    }
+    if (usage.orientation) {
+        if (step->orientation.size() != 4) {
+            return fail("box_move needs a 4-element 'orientation' quaternion, got "
+                        + std::to_string(step->orientation.size()));
+        }
+        for (const double value : step->orientation) {
+            if (!std::isfinite(value)) {
+                return fail("box_move orientation contains a non-finite value");
+            }
+        }
+        const double norm = std::sqrt(step->orientation[0] * step->orientation[0]
+                                      + step->orientation[1] * step->orientation[1]
+                                      + step->orientation[2] * step->orientation[2]
+                                      + step->orientation[3] * step->orientation[3]);
+        if (!(norm > 1e-9)) {
+            return fail("box_move orientation quaternion is degenerate");
+        }
+        for (double& value : step->orientation) {
+            value /= norm;
+        }
     }
     if (usage.offset) {
         if (step->offset.size() != 3) {

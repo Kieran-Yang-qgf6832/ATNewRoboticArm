@@ -169,3 +169,64 @@ TEST(BoxTarget, StoreFreshnessAndDrift) {
     moved.face_position     = {0.02, 0.0, 0.0};
     EXPECT_DOUBLE_EQ(BoxTargetStore::position_distance(first, moved), 0.02);
 }
+TEST(BoxTarget, BoxLookCachesSnapshotForLaterMove) {
+    Harness harness;
+
+    harness.frames.lookup_pose       = {0.75, 0.20, 0.35, 0.0, 0.0, 0.0};
+    harness.frames.lookup_quaternion = {0.0, 0.0, 0.0, 1.0};
+    harness.targets.target.valid          = true;
+    harness.targets.target.child_frame_id = "target_face_big";
+    harness.targets.target.header.stamp   = harness.ros_clock->now();
+
+    Step step = make_step("box_look");
+    step.frame = "target_face_big";
+    std::string error;
+    ASSERT_TRUE(harness.box_look.validate(&step, &error)) << error;
+
+    const StepResult result = harness.box_look.run(step);
+    ASSERT_TRUE(result.ok) << result.message;
+
+    BoxTargetSnapshot cached;
+    ASSERT_TRUE(harness.target_store.peek(&cached));
+    EXPECT_EQ(cached.frame, "target_face_big");
+    EXPECT_NEAR(cached.face_position[0], 0.75, 1e-9);
+    EXPECT_NEAR(cached.face_position[1], 0.20, 1e-9);
+    EXPECT_NEAR(cached.face_position[2], 0.35, 1e-9);
+}
+
+TEST(BoxTarget, ResolvesCustomOrientationAlongToolAxis) {
+    FakeClock clock;
+    FakeFrames frames;
+    FakeTargetFaces targets;
+    auto ros_clock = std::make_shared<rclcpp::Clock>(RCL_SYSTEM_TIME);
+
+    frames.lookup_pose       = {0.75, 0.20, 0.35, 0.0, 0.0, 0.0};
+    frames.lookup_quaternion = {0.0, 0.0, 0.0, 1.0};
+    targets.target.valid          = true;
+    targets.target.child_frame_id = "target_face_big";
+    targets.target.header.stamp   = ros_clock->now();
+
+    BoxTargetResolver resolver(targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"),
+                               BoxTargetConfig{5.0, 1.0});
+
+    BoxTargetSnapshot snapshot;
+    std::string error;
+    ASSERT_TRUE(resolver.acquire("target_face_big", &snapshot, &error)) << error;
+
+    const std::vector<double> custom_orientation = {0.0, -0.7071067811865476, 0.0, 0.7071067811865476};
+    BoxGoal goal;
+    ASSERT_TRUE(resolver.resolve_goal(snapshot, 0.039, {-0.175, 0.0, 0.275}, custom_orientation, false,
+                                      robot_msgs::tool_axis::ToolAxis::MinusZ, &goal, &error))
+        << error;
+
+    ASSERT_EQ(goal.position.size(), 3U);
+    EXPECT_NEAR(goal.position[0], 0.75 - 0.175 - 0.039, 1e-9);
+    EXPECT_NEAR(goal.position[1], 0.20, 1e-9);
+    EXPECT_NEAR(goal.position[2], 0.35 + 0.275, 1e-9);
+    ASSERT_EQ(goal.orientation.size(), 4U);
+    tf2::Quaternion q(goal.orientation[0], goal.orientation[1], goal.orientation[2], goal.orientation[3]);
+    const tf2::Vector3 axis = motion_math::tool_axis_from_quaternion(q, robot_msgs::tool_axis::ToolAxis::MinusZ);
+    EXPECT_NEAR(axis.x(), 1.0, 1e-9);
+    EXPECT_NEAR(axis.y(), 0.0, 1e-9);
+    EXPECT_NEAR(axis.z(), 0.0, 1e-9);
+}

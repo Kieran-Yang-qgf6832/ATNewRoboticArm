@@ -29,6 +29,7 @@
 #include "steps/common/position_motion.hpp"
 #include "steps/box_move/box_move_handler.hpp"
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
+#include "steps/box_look/box_look_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
 #include "steps/handover_select/handover_select_handler.hpp"
@@ -289,6 +290,10 @@ bool TaskManager::build_components(std::string* error) {
     if (!add(std::make_unique<BoxPregraspHandler>(
             *pregrasp_target_resolver_, *box_target_store_, *pregrasp_planner_, *joint_motion_, ctx_->joints(),
             ctx_->frames(), config_, box_move_tool_axis_, tool_axis_, *ctx_, node_->get_logger()))) {
+        return false;
+    }
+    if (!add(std::make_unique<BoxLookHandler>(
+            *pregrasp_target_resolver_, *box_target_store_, config_, node_->get_logger()))) {
         return false;
     }
     if (!add(std::make_unique<HandoverSelectHandler>(

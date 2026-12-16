@@ -87,6 +87,17 @@ public:
                       bool constrain_tool_axis, robot_msgs::tool_axis::ToolAxis tool_axis, BoxGoal* goal,
                       std::string* error) const;
 
+    /**
+     * @brief 由快照计算 link6 目标，可选自定义工具姿态
+     *
+     * orientation_override 为空时与上一重载完全一致。非空时按该四元数确定工具轴：
+     * tool_offset 沿工具轴方向扣除（而不是沿目标面法线），offset 仍为工具尖端相对
+     * 面心的基座系偏移。用于 box_move 的侧立放置等非竖直工具姿态。
+     */
+    bool resolve_goal(const BoxTargetSnapshot& snapshot, double tool_offset, const std::vector<double>& offset,
+                      const std::vector<double>& orientation_override, bool constrain_tool_axis,
+                      robot_msgs::tool_axis::ToolAxis tool_axis, BoxGoal* goal, std::string* error) const;
+
 private:
     ITargetFaceProvider& targets_;
     IFrameProvider& frames_;
