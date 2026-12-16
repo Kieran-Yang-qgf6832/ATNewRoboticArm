@@ -2,4 +2,5 @@
 # task_dir 与 global_config 均相对本文件所在目录解析。
 arm_type: 6dof
 global_config: 6dof/global.yaml
+payloads_config: 6dof/payloads.yaml
 task_dir: ../tasks/6dof

@@ -267,6 +267,11 @@ bool ParamterMeasureState::run(const rclcpp::Time& time) {
             // 真实加速度（O8）：MuJoCo 的 qacc。取不到就记 0，报告里会体现出来。
             measured_acceleration_(index) = has_acceleration ? factory->state_acceleration_[i] : 0.0;
         }
+        // 带载辨识：先把已知的负载力矩从实测力矩中扣除，否则块的质量会被算进连杆参数。
+        if (!accumulate_payload_torque(
+                factory, measured_position_, measured_velocity_, measured_acceleration_, &measured_torque_, -1.0)) {
+            return false;
+        }
         // O8 的最后一环：**时间对齐**。
         //
         // MuJoCo 的 mj_step 是「先 mj_forward 算出 qacc，再积分」：步进结束后

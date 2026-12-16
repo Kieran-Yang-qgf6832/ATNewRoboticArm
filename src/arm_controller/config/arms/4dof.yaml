@@ -62,6 +62,7 @@ control:
         exp_state: reset
         allow_constrained_traj: true
         gravity_compensation: true
+
         torque_slew_rate: 300.0
         reset_joint_pos: [0.0, 0.0, 0.0, 0.0]
         reset_duration: 3.0
@@ -131,6 +132,7 @@ control:
         default_kp: [15.0, 20.0, 3.0, 3.0]
         default_kd: [1.2, 2.0, 0.1, 0.15]
         gravity_compensation_scale: 1.0
+
         test_torque_joint: 0
         test_torque_value: 0.0
         test_torque_duration: 0.0

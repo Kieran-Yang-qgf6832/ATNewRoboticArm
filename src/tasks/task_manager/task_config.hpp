@@ -18,6 +18,7 @@
 #include <robot_msgs/tool_axis.hpp>
 
 #include "context/task_targets.hpp"
+#include "task_manager/payload_types.hpp"
 #include "task_manager/step_types.hpp"
 
 /// 末端执行器语义名（tool 段）
@@ -82,6 +83,7 @@ struct TaskConfig {
     std::size_t joint_count{5};      ///< 关节数（由 TaskContext 的 joints 顺序决定）
     double max_drift_deg{10.0};      ///< pos_move 默认姿态漂移告警阈值（度）
     double axis_tolerance_deg{5.0};  ///< pos_move / box_move 工具轴通过容差（度）
+    std::map<std::string, PayloadSpec> payloads; ///< 命名负载库（payloads.yaml）
     std::map<std::string, TaskDefinition> tasks; ///< 任务名 -> 任务定义
 };
 

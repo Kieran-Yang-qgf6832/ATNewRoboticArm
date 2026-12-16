@@ -111,6 +111,62 @@ bool state_accepts_motion_ff(const std::string& state_name) {
            || state_name == "admittance";
 }
 
+/// 解析 payload 参数：[mass, lx, ly, lz, ox, oy, oz, yaw]；空数组 = 无负载。
+bool parse_payload_parameter(const std::vector<double>& values, PayloadParams* payload, std::string* reason) {
+    if (payload == nullptr) {
+        return false;
+    }
+    *payload = PayloadParams{};
+    if (values.empty()) {
+        return true;
+    }
+    if (values.size() != 8) {
+        if (reason != nullptr) {
+            *reason = "payload must contain 8 values [mass, lx, ly, lz, ox, oy, oz, yaw]";
+        }
+        return false;
+    }
+    for (const double value : values) {
+        if (!std::isfinite(value)) {
+            if (reason != nullptr) {
+                *reason = "payload contains a non-finite value";
+            }
+            return false;
+        }
+    }
+    if (values[0] < 0.0 || values[0] > 2.0) {
+        if (reason != nullptr) {
+            *reason = "payload mass must be within [0, 2] kg";
+        }
+        return false;
+    }
+    if (values[0] == 0.0) {
+        return true;
+    }
+    for (std::size_t i = 1; i <= 3; ++i) {
+        if (values[i] < 0.001 || values[i] > 0.5) {
+            if (reason != nullptr) {
+                *reason = "payload size entries must be within [0.001, 0.5] m";
+            }
+            return false;
+        }
+    }
+    for (std::size_t i = 4; i <= 6; ++i) {
+        if (std::fabs(values[i]) > 0.5) {
+            if (reason != nullptr) {
+                *reason = "payload offset entries must be within [-0.5, 0.5] m";
+            }
+            return false;
+        }
+    }
+    payload->mass   = values[0];
+    payload->size   = Eigen::Vector3d(values[1], values[2], values[3]);
+    payload->offset = Eigen::Vector3d(values[4], values[5], values[6]);
+    payload->yaw    = values[7];
+    payload->valid  = true;
+    return true;
+}
+
 } // namespace
 
 /**
@@ -173,6 +229,9 @@ controller_interface::CallbackReturn ArmController::on_init() {
     auto_declare<bool>("gravity_compensation", true);
     // 重力前馈缩放（0~1）。仿真默认 1.0 保持原行为；实机首启用小值逐步确认方向。
     auto_declare<double>("gravity_compensation_scale", 1.0);
+    // 末端负载：8 项 [mass, lx, ly, lz, ox, oy, oz, yaw]；空数组 = 无负载。
+    // 任务层在 tool.suck 成功后用 set_parameters 下发，release 成功后清空。
+    auto_declare<std::vector<double>>("payload", {});
     // 力矩前馈的斜率限制（N·m/s，O19）：0 = 关闭。保持路径与轨迹路径的力矩来源完全不同，
     // 交接处实机会看到 0 ↔ 数十 N·m 的单帧阶跃，固件又把这路力矩直接叠到速度环输出上。
     auto_declare<double>("torque_slew_rate", 300.0);
@@ -355,6 +414,20 @@ controller_interface::CallbackReturn ArmController::on_init() {
         // 模型加载或状态注册失败会导致实时路径不可用，直接判定初始化失败。
         RCLCPP_ERROR(node->get_logger(), "Failed to initialize arm controller FSM: %s", error.what());
         return controller_interface::CallbackReturn::ERROR;
+    }
+
+    {
+        std::vector<double> payload_values;
+        node->get_parameter("payload", payload_values);
+        PayloadParams payload;
+        std::string reason;
+        if (!parse_payload_parameter(payload_values, &payload, &reason)) {
+            RCLCPP_ERROR(node->get_logger(), "invalid payload parameter: %s", reason.c_str());
+            return controller_interface::CallbackReturn::ERROR;
+        }
+        double gravity_scale = 1.0;
+        node->get_parameter("gravity_compensation_scale", gravity_scale);
+        fsm_factory->payload_state_->set(payload, gravity_scale);
     }
 
     // 任务空间映射由 profile 决定：full_6dof / tool_axis_5d / xyz_q4 / xz_axis2d。
@@ -581,6 +654,10 @@ controller_interface::CallbackReturn ArmController::on_init() {
             bool idel_fallback = false;
             bool torque_slew_rate = false;
             double torque_slew_rate_value = 0.0;
+            bool payload = false;
+            std::vector<double> payload_values;
+            bool gravity_scale = false;
+            double gravity_scale_value = 1.0;
             bool test_torque_joint = false;
             int test_torque_joint_value = 0;
             std::int64_t test_torque_armed_ns = 0;
@@ -689,6 +766,18 @@ controller_interface::CallbackReturn ArmController::on_init() {
                     result.reason     = "gravity_compensation_scale must be within [0, 1]";
                     return result;
                 }
+                pending.gravity_scale       = true;
+                pending.gravity_scale_value = scale;
+            } else if (name == "payload") {
+                PayloadParams parsed;
+                std::string reason;
+                if (!parse_payload_parameter(param.as_double_array(), &parsed, &reason)) {
+                    result.successful = false;
+                    result.reason     = reason;
+                    return result;
+                }
+                pending.payload        = true;
+                pending.payload_values = param.as_double_array();
             } else if (name == "torque_slew_rate") {
                 // O19：力矩前馈斜率限制，允许 0（关闭）与正数；负值会反向斜坡。
                 // 就地生效：单个 double，实时线程每周期读一次，不需要重启控制器。
@@ -838,6 +927,22 @@ controller_interface::CallbackReturn ArmController::on_init() {
             }
             if (pending.torque_slew_rate) {
                 torque_slew_rate_ = pending.torque_slew_rate_value;
+            }
+            if (pending.gravity_scale && fsm_factory != nullptr) {
+                fsm_factory->payload_state_->set_gravity_scale(pending.gravity_scale_value);
+            }
+            if (pending.payload && fsm_factory != nullptr) {
+                PayloadParams parsed;
+                std::string reason;
+                if (parse_payload_parameter(pending.payload_values, &parsed, &reason)) {
+                    double gravity_scale = 1.0;
+                    if (pending.gravity_scale) {
+                        gravity_scale = pending.gravity_scale_value;
+                    } else {
+                        get_node()->get_parameter("gravity_compensation_scale", gravity_scale);
+                    }
+                    fsm_factory->payload_state_->set(parsed, gravity_scale);
+                }
             }
             if (fsm_factory != nullptr) {
                 if (pending.test_torque_joint) {
@@ -1019,6 +1124,7 @@ controller_interface::CallbackReturn ArmController::on_configure(const rclcpp_li
     // 按关节数为状态与命令缓存一次性预分配，保证实时路径零分配。
     fsm_factory->state_.resize(joints_name.size());
     fsm_factory->command_.resize(joints_name.size());
+    fsm_factory->payload_torque_buffer_.setZero(static_cast<Eigen::Index>(joints_name.size()));
     // 关节加速度缓存（docs/bugs.md O8）：从 state interface 读，供 measure 记录。
     fsm_factory->state_acceleration_.assign(joints_name.size(), 0.0);
 

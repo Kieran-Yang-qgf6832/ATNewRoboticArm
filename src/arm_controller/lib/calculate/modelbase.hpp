@@ -2,6 +2,8 @@
 
 #include <Eigen/Dense>
 
+#include "payload_types.hpp"
+
 class ModelBase{
 public:
     ModelBase() = default;
@@ -14,6 +16,18 @@ public:
                                  const Eigen::VectorXd& dq,
                                  const Eigen::VectorXd& ddq,
                                  Eigen::VectorXd* joint_torque) = 0;
+
+    /**
+     * @brief 末端负载作为刚体加入逆动力学
+     *
+     * 在 link6（end_effector_frame）上附加一个均匀长方体负载，按完整刚体计算
+     * 重力、平动惯性与转动惯量对关节力矩的贡献。q/dq/ddq 与 inverse_dynamic 同语义。
+     */
+    virtual bool payload_torque(const Eigen::VectorXd& q,
+                                const Eigen::VectorXd& dq,
+                                const Eigen::VectorXd& ddq,
+                                const PayloadParams& payload,
+                                Eigen::VectorXd* joint_torque) = 0;
 
     /**
      * @brief 基座运动引起的关节力矩前馈（固定基座模型 + 惯性耦合项）

@@ -2,4 +2,5 @@
 # task_dir 与 global_config 均相对本文件所在目录解析。
 arm_type: 4dof
 global_config: 4dof/global.yaml
+payloads_config: 4dof/payloads.yaml
 task_dir: ../tasks/4dof

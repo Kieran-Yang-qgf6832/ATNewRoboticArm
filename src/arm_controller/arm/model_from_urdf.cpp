@@ -16,6 +16,8 @@ ModelFromURDF::ModelFromURDF(const std::string& file_name, const std::string& en
     pinocchio::urdf::buildModel(urdf_file.string(), model_);
     data_ = pinocchio::Data(model_);
     base_motion_data_ = pinocchio::Data(model_);
+    payload_data_ = pinocchio::Data(model_);
+    payload_jacobian_.resize(6, model_.nv);
     if (!model_.existFrame(end_link_name)) {
         throw std::runtime_error("The URDF model does not contain the end-effector frame: " + std::string(end_link_name));
     }
@@ -74,6 +76,69 @@ bool ModelFromURDF::inverse_dynamic(const Eigen::VectorXd& q,
         return false;
     }
     *joint_torque = pinocchio::rnea(model_, data_, q, dq, ddq);
+    return joint_torque->allFinite();
+}
+
+bool ModelFromURDF::payload_torque(const Eigen::VectorXd& q,
+                                   const Eigen::VectorXd& dq,
+                                   const Eigen::VectorXd& ddq,
+                                   const PayloadParams& payload,
+                                   Eigen::VectorXd* joint_torque) {
+    if (joint_torque == nullptr) {
+        return false;
+    }
+    check_vector_dimension(q);
+    if (dq.size() != model_.nv || ddq.size() != model_.nv || joint_torque->size() != model_.nv) {
+        return false;
+    }
+    if (!payload.valid) {
+        joint_torque->setZero();
+        return true;
+    }
+
+    pinocchio::forwardKinematics(model_, payload_data_, q, dq, ddq);
+    pinocchio::computeJointJacobians(model_, payload_data_, q);
+    pinocchio::updateFramePlacements(model_, payload_data_);
+
+    const pinocchio::SE3& end_pose = payload_data_.oMf[end_effector_frame_id_];
+    const Eigen::Matrix3d rotation   = end_pose.rotation();
+    const Eigen::Vector3d arm        = rotation * payload.offset;
+
+    const pinocchio::Motion frame_velocity =
+        pinocchio::getFrameVelocity(model_, payload_data_, end_effector_frame_id_, pinocchio::LOCAL_WORLD_ALIGNED);
+    const pinocchio::Motion frame_acceleration = pinocchio::getFrameClassicalAcceleration(
+        model_, payload_data_, end_effector_frame_id_, pinocchio::LOCAL_WORLD_ALIGNED);
+    const Eigen::Vector3d omega = frame_velocity.angular();
+    const Eigen::Vector3d alpha = frame_acceleration.angular();
+    const Eigen::Vector3d com_acceleration =
+        frame_acceleration.linear() + alpha.cross(arm) + omega.cross(omega.cross(arm));
+
+    const Eigen::Vector3d gravity(0.0, 0.0, -9.81);
+    const Eigen::Vector3d force = payload.mass * (com_acceleration - gravity);
+
+    const double lx = payload.size.x();
+    const double ly = payload.size.y();
+    const double lz = payload.size.z();
+    const Eigen::Vector3d body_inertia(
+        payload.mass / 12.0 * (ly * ly + lz * lz),
+        payload.mass / 12.0 * (lx * lx + lz * lz),
+        payload.mass / 12.0 * (lx * lx + ly * ly));
+    const Eigen::Matrix3d yaw_rotation =
+        Eigen::AngleAxisd(payload.yaw, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+    const Eigen::Matrix3d load_rotation = rotation * yaw_rotation;
+    const Eigen::Matrix3d inertia_world =
+        load_rotation * body_inertia.asDiagonal() * load_rotation.transpose();
+    const Eigen::Vector3d moment = inertia_world * alpha + omega.cross(inertia_world * omega);
+
+    if (payload_jacobian_.rows() != 6 || payload_jacobian_.cols() != model_.nv) {
+        payload_jacobian_.resize(6, model_.nv);
+    }
+    pinocchio::getFrameJacobian(
+        model_, payload_data_, end_effector_frame_id_, pinocchio::LOCAL_WORLD_ALIGNED, payload_jacobian_);
+
+    joint_torque->noalias() =
+        payload_jacobian_.topRows(3).transpose() * force
+        + payload_jacobian_.bottomRows(3).transpose() * (arm.cross(force) + moment);
     return joint_torque->allFinite();
 }
 

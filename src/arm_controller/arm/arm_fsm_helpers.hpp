@@ -37,6 +37,10 @@ int model_dof_from_context(std::any ctx);
 bool compute_gravity_torque(
     FSMArmControlFactory* factory, std::size_t joint_count, Eigen::VectorXd* joint_pos, const Eigen::VectorXd& zero,
     Eigen::VectorXd* gravity_torque, const char* state_name);
+/// 把当前负载的完整刚体力矩累加到 joint_torque；sign=-1 用于 measure 扣除。
+bool accumulate_payload_torque(
+    FSMArmControlFactory* factory, const Eigen::VectorXd& q, const Eigen::VectorXd& dq, const Eigen::VectorXd& ddq,
+    Eigen::VectorXd* joint_torque, double sign = 1.0);
 void latch_joint_position(FSMArmControlFactory* factory, std::size_t joint_count, std::vector<float>* hold_position);
 void latch_command_position(
     FSMArmControlFactory* factory, std::size_t joint_count, std::vector<float>* hold_position, const char* state_name);

@@ -48,7 +48,7 @@ HandoverSelectHandler::HandoverSelectHandler(TaskContext& context, IConsoleInput
 
 const StepDescriptor& HandoverSelectHandler::descriptor() const {
     static const StepDescriptor kDescriptor{
-        true, "handover_select", false, false, nullptr, 0.0, {"duration", "tolerance"}};
+        true, "handover_select", false, false, nullptr, 0.0, {"duration", "tolerance", "payloads"}};
     return kDescriptor;
 }
 
@@ -75,7 +75,7 @@ bool HandoverSelectHandler::validate(Step* step, std::string* error) const {
 }
 
 StepResult HandoverSelectHandler::run(const Step& step) {
-    (void)step;
+
     if (console_input_factory_ == nullptr) {
         RCLCPP_ERROR(logger_, "handover_select: console input factory is unavailable");
         return StepResult::failure("handover_select: console input factory is unavailable");
@@ -118,7 +118,16 @@ StepResult HandoverSelectHandler::run(const Step& step) {
                     if (!is_big && done == 1) {
                         std::cout << "[handover] 注意：第二块天空块在远侧，若 IK 不可达本轮会失败并回到菜单。\n";
                     }
-                    context_.set_string(task_blackboard_keys::kHandoverCategory, is_big ? "big" : "sky");
+                    const std::string category = is_big ? "big" : "sky";
+                    const auto payload_it      = step.payloads.find(category);
+                    if (payload_it == step.payloads.end()) {
+                        RCLCPP_ERROR(
+                            logger_, "handover_select: category '%s' 没有配置负载参数（payloads）", category.c_str());
+                        return StepResult::failure(
+                            "handover_select: no payload configured for category '" + category + "'");
+                    }
+                    context_.set_payload(payload_it->second);
+                    context_.set_string(task_blackboard_keys::kHandoverCategory, category);
                     context_.set_string(
                         task_blackboard_keys::kHandoverTargetFrame,
                         is_big ? "target_face_big" : "target_face_sky");

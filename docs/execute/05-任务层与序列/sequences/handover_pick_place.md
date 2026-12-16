@@ -18,17 +18,19 @@ loop:
       - {type: idel}
       - {type: joint_move, to: ready, duration: 6.0, tolerance: 0.05}
 steps:
-  - handover_select
+  - handover_select（payloads: {big: big, sky: sky}）
   - box_pregrasp（frame: auto）
   - box_move（frame: auto, use_cached_snapshot: true）
-  - tool: suck
+  - tool: suck（继承 select 写入的负载）
   - wait 0.5 s
   - cart_move +Z 0.10 m
   - place_back
 ```
 
-- `handover_select`：终端 `1/2/q`，把 `handover.category`、`handover.target_frame`
-  和退出标志写入共享黑板；
+- `handover_select`：终端 `1/2/q`，把 `handover.category`、`handover.target_frame`、
+  退出标志和对应负载写入共享黑板（`payloads` 引用 `6dof/payloads.yaml` 的 big/sky）；
+- `tool: suck` 成功后把当前负载写入控制器的 `payload` 参数，`place_back` 的 release
+  成功后清零；负载前馈覆盖抓取后的 wait/cart/joint/place 全部运动；
 - `box_pregrasp` / `box_move`：`frame: auto` 从共享黑板读取当前目标帧；
   `box_move` 设置 `use_cached_snapshot: true`，直接复用 pregrasp 的视觉快照，
   避免目标被手臂遮挡后重新等待新帧；
@@ -45,7 +47,8 @@ steps:
 ```
 
 需要场景 `scene_vision_stereo_grasp.xml`、overlay
-`ros2_controller_vision_grasp_6dof.yaml` 与 `usb_stereo` 检测。
+`ros2_controller_vision_grasp_6dof.yaml` 与 `usb_stereo` 检测；负载参数见
+[13-负载配置与动力学补偿](../../13-负载配置与动力学补偿.md)。
 
 ## 命令
 

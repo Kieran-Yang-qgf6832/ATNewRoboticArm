@@ -106,6 +106,15 @@ public:
     /// 非阻塞处理一次回调
     void spin_some() { controller_.spin_some(); }
 
+    /// 当前任务负载（tool.suck 后到 release 前保持有效）
+    void set_payload(const PayloadSpec& payload) { blackboard_.payload = payload; }
+
+    void clear_payload() { blackboard_.payload = PayloadSpec{}; }
+
+    const PayloadSpec& payload() const { return blackboard_.payload; }
+
+    bool has_payload() const { return blackboard_.payload.valid; }
+
     bool wait_for_controller(double timeout_sec) const { return controller_.wait_for_service(timeout_sec); }
 
     bool wait_for_joint_states(double timeout_sec) { return joints_.wait_for_joint_states(timeout_sec); }

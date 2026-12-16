@@ -154,7 +154,8 @@ bool AdmittanceState::run(const rclcpp::Time& time) {
     joint_acceleration_.setZero();
 
     try {
-        if (!factory->model_->inverse_dynamic(joint_pos_, joint_velocity_, joint_acceleration_, &model_torque_)) {
+        if (!factory->model_->inverse_dynamic(joint_pos_, joint_velocity_, joint_acceleration_, &model_torque_)
+            || !accumulate_payload_torque(factory, joint_pos_, joint_velocity_, joint_acceleration_, &model_torque_)) {
             traj.stop();
             trajectory_active_ = false;
             set_fault_stage("Admittance inverse dynamics");

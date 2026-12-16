@@ -6,6 +6,14 @@
 > 只是臂型入口（`global_config` + `task_dir`），`tasks_config` 参数仍然指向入口文件。
 > 代码结构与新增步骤流程见 [08-开发约定](../08-开发约定.md) 的「任务层组件」。
 
+## 通用字段：payload
+
+所有 step 都可以写可选的 `payload`（质量、长方体尺寸、link6→质心偏移、yaw），
+`tool.suck` 成功后锁定、`tool.release` 成功后清零；未写的 step 继承当前负载，
+写了则覆盖。命名负载库在 `config/<arm>/payloads.yaml`，`handover_select` 用
+`payloads: {big: big, sky: sky}` 按 1/2 选择。完整字段、控制器参数与验收方法见
+[13-负载配置与动力学补偿](../13-负载配置与动力学补偿.md)。
+
 ## 手动启动
 
 [manual_run](manual_run.md)：先用 `ros2 launch` 起控制/视觉链路，再用 `ros2 run tasks task_runner`

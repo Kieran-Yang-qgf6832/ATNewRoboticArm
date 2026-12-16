@@ -53,6 +53,7 @@ StepRegistry make_registry() {
     add(StepDescriptor{true, "tool", false, false, nullptr, 0.0, {"duration", "tolerance", "action"}});
     add(StepDescriptor{true, "idel", false, false, "idel", 0.0, {"duration", "tolerance"}});
     add(StepDescriptor{true, "place_back", false, false, nullptr, 0.05, {"duration", "tolerance", "places"}});
+    add(StepDescriptor{true, "handover_select", false, false, nullptr, 0.0, {"duration", "tolerance", "payloads"}});
     return registry;
 }
 
@@ -226,4 +227,53 @@ TEST(TaskConfigLoader, RejectsDuplicateTaskNames) {
     std::string error;
     EXPECT_FALSE(loader.load_entry((dir.path() / "config/tasks.yaml").string(), make_registry(), &config, &error));
     EXPECT_NE(error.find("declares name 'a' but the file is named 'subdir_copy'"), std::string::npos) << error;
+}
+TEST(TaskConfigLoader, ResolvesNamedPayloadsAndHandoverMapping) {
+    TempDir dir;
+    dir.write("config/tasks.yaml",
+              "arm_type: test\n"
+              "global_config: global.yaml\n"
+              "payloads_config: payloads.yaml\n"
+              "task_dir: ../tasks\n");
+    dir.write("config/global.yaml", "tool: {name: suction, on: suck, off: release}\n");
+    dir.write("config/payloads.yaml",
+              "payloads:\n"
+              "  big: {mass: 0.3, size: [0.35, 0.35, 0.35], offset: [0.0, 0.0, -0.216]}\n"
+              "  sky: {mass: 0.2, size: [0.2, 0.2, 0.1], offset: [0.0, 0.0, -0.14]}\n");
+    dir.write("tasks/demo.yaml",
+              "name: demo\n"
+              "steps:\n"
+              "  - {type: handover_select, payloads: {big: big, sky: sky}}\n"
+              "  - {type: wait, duration: 1.0, payload: sky}\n");
+    TaskConfigLoader loader = make_loader();
+    TaskConfig config;
+    std::string error;
+    ASSERT_TRUE(loader.load_entry((dir.path() / "config/tasks.yaml").string(), make_registry(), &config, &error))
+        << error;
+    const TaskDefinition& task = config.tasks.at("demo");
+    ASSERT_EQ(task.steps.size(), 2U);
+    EXPECT_DOUBLE_EQ(task.steps[0].payloads.at("big").mass, 0.3);
+    EXPECT_DOUBLE_EQ(task.steps[0].payloads.at("sky").mass, 0.2);
+    EXPECT_TRUE(task.steps[1].has_payload);
+    EXPECT_DOUBLE_EQ(task.steps[1].payload.mass, 0.2);
+}
+
+TEST(TaskConfigLoader, RejectsUnknownPayloadReference) {
+    TempDir dir;
+    dir.write("config/tasks.yaml",
+              "arm_type: test\n"
+              "global_config: global.yaml\n"
+              "payloads_config: payloads.yaml\n"
+              "task_dir: ../tasks\n");
+    dir.write("config/global.yaml", "tool: {name: suction, on: suck, off: release}\n");
+    dir.write("config/payloads.yaml", "payloads: {}\n");
+    dir.write("tasks/demo.yaml",
+              "name: demo\n"
+              "steps:\n"
+              "  - {type: wait, duration: 1.0, payload: missing}\n");
+    TaskConfigLoader loader = make_loader();
+    TaskConfig config;
+    std::string error;
+    EXPECT_FALSE(loader.load_entry((dir.path() / "config/tasks.yaml").string(), make_registry(), &config, &error));
+    EXPECT_NE(error.find("unknown payload 'missing'"), std::string::npos) << error;
 }

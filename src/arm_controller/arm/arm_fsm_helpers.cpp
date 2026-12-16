@@ -70,6 +70,27 @@ bool compute_gravity_torque(
     return true;
 }
 
+bool accumulate_payload_torque(
+    FSMArmControlFactory* factory, const Eigen::VectorXd& q, const Eigen::VectorXd& dq, const Eigen::VectorXd& ddq,
+    Eigen::VectorXd* joint_torque, double sign) {
+    if (factory == nullptr || factory->model_ == nullptr || factory->payload_state_ == nullptr || joint_torque == nullptr) {
+        return false;
+    }
+    PayloadParams payload;
+    double scale = 1.0;
+    if (!factory->payload_state_->snapshot(&payload, &scale) || !payload.valid) {
+        return true;
+    }
+    if (factory->payload_torque_buffer_.size() != joint_torque->size()) {
+        return false;
+    }
+    if (!factory->model_->payload_torque(q, dq, ddq, payload, &factory->payload_torque_buffer_)) {
+        return false;
+    }
+    joint_torque->noalias() += factory->payload_torque_buffer_ * (sign * scale);
+    return true;
+}
+
 /**
  * @brief 锁存当前实测关节角，作为后续「保持」的位置指令
  *

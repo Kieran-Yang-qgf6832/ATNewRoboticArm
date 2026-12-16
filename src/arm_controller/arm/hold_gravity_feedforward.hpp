@@ -50,5 +50,7 @@ private:
     bool available_{false};     ///< 最近一次 refresh 是否成功
     Eigen::VectorXd joint_pos_; ///< 当前关节角，RNEA 输入
     Eigen::VectorXd zero_;      ///< 全零向量，充当 RNEA 的 dq / ddq
-    Eigen::VectorXd torque_;    ///< 重力补偿力矩，RNEA 输出
+    Eigen::VectorXd torque_;    ///< 空载重力补偿力矩，RNEA 输出
+    Eigen::VectorXd payload_torque_; ///< 末端负载重力力矩
+    double payload_scale_{1.0};      ///< 负载项缩放，与 gravity_compensation_scale 同步
 };

@@ -313,6 +313,59 @@ bool parse_joint_limits_section(const YAML::Node& root, const std::vector<std::s
     return true;
 }
 
+bool parse_payload_library(const YAML::Node& root, std::map<std::string, PayloadSpec>* payloads,
+                           std::string* error) {
+    if (!root["payloads"]) {
+        return true;
+    }
+    const YAML::Node& node = root["payloads"];
+    if (!node.IsMap()) {
+        return fail_message(error, "'payloads' must be a mapping of name -> payload");
+    }
+    for (const auto& entry : node) {
+        if (!entry.first.IsScalar() || !entry.second.IsMap()) {
+            return fail_message(error, "'payloads' entries must be name -> mapping");
+        }
+        const std::string name = entry.first.as<std::string>();
+        if (name.empty()) {
+            return fail_message(error, "'payloads' entry names must not be empty");
+        }
+        PayloadSpec spec;
+        if (!parse_payload_yaml(entry.second, "'payloads." + name + "'", &spec, error)) {
+            return false;
+        }
+        spec.name = name;
+        if (!payloads->emplace(name, std::move(spec)).second) {
+            return fail_message(error, "duplicate payload name '" + name + "'");
+        }
+    }
+    return true;
+}
+
+bool resolve_step_payload(Step* step, const std::map<std::string, PayloadSpec>& payload_library,
+                          std::string* error) {
+    if (step == nullptr) {
+        return fail_message(error, "internal error: null step");
+    }
+    if (!step->payload_ref.empty()) {
+        const auto it = payload_library.find(step->payload_ref);
+        if (it == payload_library.end()) {
+            return fail_message(error, "references unknown payload '" + step->payload_ref + "'");
+        }
+        step->payload     = it->second;
+        step->has_payload = true;
+        step->payload_ref.clear();
+    }
+    for (const auto& entry : step->payload_refs) {
+        const auto it = payload_library.find(entry.second);
+        if (it == payload_library.end()) {
+            return fail_message(error, "payloads." + entry.first + " references unknown payload '" + entry.second + "'");
+        }
+        step->payloads[entry.first] = it->second;
+    }
+    return true;
+}
+
 void merge_step_defaults(Step* step, const Step& defaults) {
     if (step->duration == 0.0) {
         step->duration = defaults.duration;
@@ -476,7 +529,17 @@ bool TaskConfigLoader::load_entry_globals(const std::string& entry_path, TaskCon
     if (!read_file(global_path.string(), &global, error)) {
         return false;
     }
-    return load_globals(global, config, error);
+    if (!load_globals(global, config, error)) {
+        return false;
+    }
+    if (entry["payloads_config"]) {
+        if (!entry["payloads_config"].IsScalar()) {
+            return fail_message(error, "task entry '" + entry_path + "' has a non-scalar 'payloads_config'");
+        }
+        const std::filesystem::path payloads_path = base_dir / entry["payloads_config"].as<std::string>();
+        return load_payloads(payloads_path.string(), config, error);
+    }
+    return true;
 }
 
 bool TaskConfigLoader::load_tasks(const std::string& entry_path, const StepRegistry& registry, TaskConfig* config,
@@ -515,7 +578,7 @@ bool TaskConfigLoader::load_tasks(const std::string& entry_path, const StepRegis
     for (const auto& file : files) {
         TaskDefinition task;
         std::string task_error;
-        if (!load_task_file(file.string(), registry, &task, &task_error)) {
+        if (!load_task_file(file.string(), registry, config->payloads, &task, &task_error)) {
             return fail_message(error, task_error);
         }
         if (!config->tasks.emplace(task.name, std::move(task)).second) {
@@ -537,6 +600,7 @@ bool TaskConfigLoader::load_entry(const std::string& entry_path, const StepRegis
 }
 
 bool TaskConfigLoader::load_task_file(const std::string& path, const StepRegistry& registry,
+                                      const std::map<std::string, PayloadSpec>& payload_library,
                                       TaskDefinition* task, std::string* error) const {
     if (task == nullptr) {
         return fail_message(error, "internal error: null TaskDefinition");
@@ -584,6 +648,9 @@ bool TaskConfigLoader::load_task_file(const std::string& path, const StepRegistr
             return fail_message(error, label + ": " + step_error);
         }
         if (!resolve_named_target(step, points, positions, &step_error)) {
+            return fail_message(error, label + ": " + step_error);
+        }
+        if (!resolve_step_payload(step, payload_library, &step_error)) {
             return fail_message(error, label + ": " + step_error);
         }
 
@@ -714,6 +781,24 @@ bool TaskConfigLoader::load_task_file(const std::string& path, const StepRegistr
         task->steps.push_back(std::move(step));
     }
     return true;
+}
+
+bool TaskConfigLoader::load_payloads(const std::string& path, TaskConfig* config, std::string* error) const {
+    if (config == nullptr) {
+        return fail_message(error, "internal error: null TaskConfig");
+    }
+    YAML::Node root;
+    if (!read_file(path, &root, error)) {
+        return false;
+    }
+    if (!root.IsMap()) {
+        return fail_message(error, "payload library '" + path + "' must be a mapping");
+    }
+    try {
+        return parse_payload_library(root, &config->payloads, error);
+    } catch (const std::exception& exception) {
+        return fail_message(error, "malformed payload library '" + path + "': " + exception.what());
+    }
 }
 
 bool TaskConfigLoader::load_step_defaults(const std::string& type, const StepRegistry& registry, Step* defaults,

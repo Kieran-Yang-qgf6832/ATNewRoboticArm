@@ -149,6 +149,7 @@ bool JointTrajState::run_waypoint_motion(const rclcpp::Time& time) {
 
     try {
         if (!factory->model_->inverse_dynamic(waypoint_pos_, waypoint_vel_, waypoint_acc_, &torque) || torque.size() != dof
+            || !accumulate_payload_torque(factory, waypoint_pos_, waypoint_vel_, waypoint_acc_, &torque)
             || !torque.allFinite()) {
             waypoint_active_ = false;
             state            = TrajPhase::STOP;
@@ -262,7 +263,9 @@ bool JointTrajState::run(const rclcpp::Time& time) {
 
         try {
             if (!factory->model_->inverse_dynamic(point.pos, point.vel, point.acc, &torque)
-                || torque.size() != static_cast<Eigen::Index>(joint_count_) || !torque.allFinite()) {
+                || torque.size() != static_cast<Eigen::Index>(joint_count_)
+                || !accumulate_payload_torque(factory, point.pos, point.vel, point.acc, &torque)
+                || !torque.allFinite()) {
                 state = TrajPhase::STOP;
                 traj.stop();
                 set_fault_stage("Joint trajectory inverse dynamics");

@@ -8,6 +8,8 @@
 #include <map>
 #include <string>
 
+#include "task_manager/payload_types.hpp"
+
 struct TaskBlackboard {
     bool failed{false};
     std::string failure_message;
@@ -16,4 +18,6 @@ struct TaskBlackboard {
     std::map<std::string, bool> bools;
     std::map<std::string, int> ints;
     std::map<std::string, std::string> strings;
+    /// 当前任务负载（tool.suck 后到 release 前保持有效）
+    PayloadSpec payload;
 };

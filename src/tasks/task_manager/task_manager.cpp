@@ -80,6 +80,9 @@ TaskManager::TaskManager(const rclcpp::Node::SharedPtr& node, TaskContext* ctx,
     , ctx_(ctx)
     , console_input_factory_(console_input_factory)
     , status_sink_(std::move(status_sink)) {
+    if (node_ != nullptr && ctx_ != nullptr) {
+        payload_client_ = std::make_unique<rclcpp::SyncParametersClient>(node_, ctx_->options().controller_node);
+    }
     if (node_ != nullptr) {
         step_timeout_    = node_->declare_parameter<double>("step_timeout", step_timeout_);
         idel_hold_       = node_->declare_parameter<double>("idel_hold", idel_hold_);
@@ -316,6 +319,70 @@ void TaskManager::fall_back_to_idel() {
     }
 }
 
+bool TaskManager::apply_payload_to_controller(const PayloadSpec& payload, std::string* error) {
+    const auto fail = [error](const std::string& message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+    if (!payload.valid) {
+        return fail("cannot apply an empty payload");
+    }
+    if (!payload_client_) {
+        return fail("payload parameter client is unavailable");
+    }
+    if (!payload_client_->wait_for_service(std::chrono::seconds(1))) {
+        return fail("timed out waiting for /arm_controller parameter service");
+    }
+    const std::vector<double> values = {
+        payload.mass, payload.size[0], payload.size[1], payload.size[2],
+        payload.offset[0], payload.offset[1], payload.offset[2], payload.yaw};
+    const auto results = payload_client_->set_parameters(
+        {rclcpp::Parameter("payload", values)}, std::chrono::seconds(1));
+    if (results.size() != 1 || !results.front().successful) {
+        return fail("controller rejected payload: "
+                    + (results.empty() ? std::string("no result") : results.front().reason));
+    }
+    RCLCPP_INFO(
+        node_->get_logger(), "payload -> mass=%.3f kg size=[%.3f %.3f %.3f] offset=[%.3f %.3f %.3f] yaw=%.3f",
+        payload.mass, payload.size[0], payload.size[1], payload.size[2], payload.offset[0],
+        payload.offset[1], payload.offset[2], payload.yaw);
+    return true;
+}
+
+bool TaskManager::clear_payload_in_controller(std::string* error) {
+    const auto fail = [error](const std::string& message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+    if (!payload_client_) {
+        return fail("payload parameter client is unavailable");
+    }
+    if (!payload_client_->wait_for_service(std::chrono::seconds(1))) {
+        return fail("timed out waiting for /arm_controller parameter service");
+    }
+    const std::vector<double> empty;
+    const auto results = payload_client_->set_parameters(
+        {rclcpp::Parameter("payload", empty)}, std::chrono::seconds(1));
+    if (results.size() != 1 || !results.front().successful) {
+        return fail("controller rejected clearing payload: "
+                    + (results.empty() ? std::string("no result") : results.front().reason));
+    }
+    RCLCPP_INFO(node_->get_logger(), "payload -> cleared");
+    return true;
+}
+
+void TaskManager::clear_payload_best_effort() {
+    ctx_->clear_payload();
+    std::string error;
+    if (!clear_payload_in_controller(&error)) {
+        RCLCPP_WARN(node_->get_logger(), "failed to clear controller payload: %s", error.c_str());
+    }
+}
+
 bool TaskManager::run_step(const Step& step, std::string* error) {
     const auto fail = [error](const std::string& message) {
         if (error != nullptr) {
@@ -328,9 +395,37 @@ bool TaskManager::run_step(const Step& step, std::string* error) {
     if (handler == nullptr) {
         return fail("step type '" + step.type + "' is not implemented yet");
     }
+
+    const bool is_tool = step.type == "tool";
+    const bool tool_on = is_tool && (step.action == config_.tool.on || step.action == "on");
+    const bool tool_off = is_tool && (step.action == config_.tool.off || step.action == "off");
+
+    if (!is_tool && step.has_payload) {
+        if (!apply_payload_to_controller(step.payload, error)) {
+            return false;
+        }
+        ctx_->set_payload(step.payload);
+    }
+
     const StepResult result = handler->run(step);
     if (!result.ok) {
         return fail(result.message);
+    }
+
+    if (tool_on) {
+        const PayloadSpec payload = step.has_payload ? step.payload : ctx_->payload();
+        if (!payload.valid) {
+            return fail("tool '" + step.action + "' requires a payload before grasping");
+        }
+        if (!apply_payload_to_controller(payload, error)) {
+            return false;
+        }
+        ctx_->set_payload(payload);
+    } else if (tool_off) {
+        if (!clear_payload_in_controller(error)) {
+            return false;
+        }
+        ctx_->clear_payload();
     }
     return true;
 }
@@ -392,13 +487,24 @@ bool TaskManager::run_task(const std::string& name) {
         box_target_store_->clear();
     }
 
+    std::string payload_error;
+    if (!clear_payload_in_controller(&payload_error)) {
+        RCLCPP_ERROR(
+            node_->get_logger(), "task '%s' cannot start: failed to clear payload: %s", name.c_str(),
+            payload_error.c_str());
+        return false;
+    }
+    ctx_->clear_payload();
+
     if (definition.loop.until_flag.empty()) {
         std::string error;
         if (run_step_list(name, definition.steps, "", &error) == StepListOutcome::kFailed) {
             RCLCPP_ERROR(node_->get_logger(), "%s", error.c_str());
+            clear_payload_best_effort();
             fall_back_to_idel();
             return false;
         }
+        clear_payload_best_effort();
         RCLCPP_INFO(node_->get_logger(), "task '%s' finished", name.c_str());
         return true;
     }
@@ -410,12 +516,14 @@ bool TaskManager::run_task(const std::string& name) {
         const StepListOutcome outcome =
             run_step_list(name, definition.steps, definition.loop.until_flag, &iteration_error);
         if (outcome == StepListOutcome::kStopped) {
+            clear_payload_best_effort();
             break;
         }
         if (outcome == StepListOutcome::kFailed) {
             ++failure_count;
             RCLCPP_ERROR(node_->get_logger(), "%s", iteration_error.c_str());
             if (!definition.loop.continue_on_error) {
+                clear_payload_best_effort();
                 fall_back_to_idel();
                 return false;
             }
@@ -425,10 +533,12 @@ bool TaskManager::run_task(const std::string& name) {
                     run_step_list(name + " (recovery)", definition.loop.recovery_steps, "", &recovery_error);
                 if (recovery == StepListOutcome::kFailed) {
                     RCLCPP_ERROR(node_->get_logger(), "recovery failed: %s", recovery_error.c_str());
+                    clear_payload_best_effort();
                     fall_back_to_idel();
                     return false;
                 }
             }
+            clear_payload_best_effort();
             RCLCPP_WARN(
                 node_->get_logger(), "task '%s' iteration failed; continuing after recovery", name.c_str());
             continue;
@@ -439,5 +549,6 @@ bool TaskManager::run_task(const std::string& name) {
     RCLCPP_INFO(
         node_->get_logger(), "task '%s' loop finished: %zu success, %zu failure", name.c_str(), success_count,
         failure_count);
+    clear_payload_best_effort();
     return true;
 }

@@ -17,7 +17,7 @@ loop:
       - {type: joint_move, to: ready, duration: 6.0, tolerance: 0.05}
 
 steps:
-- {type: handover_select}
+- {type: handover_select, payloads: {big: big, sky: sky}}
 - {type: box_pregrasp, frame: auto, tool_offset: 0.0, duration: 4.0, tolerance: 0.02}
 - {type: box_move, frame: auto, use_cached_snapshot: true, duration: 3.0, tolerance: 0.05}
 - {type: tool, action: suck}

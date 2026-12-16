@@ -24,6 +24,7 @@ void HoldGravityFeedforward::initialize(FSMArmControlFactory* factory, std::size
     joint_pos_.resize(dof);
     zero_.setZero(dof);
     torque_.resize(dof);
+    payload_torque_.setZero(dof);
     available_ = false;
 }
 
@@ -33,6 +34,20 @@ bool HoldGravityFeedforward::refresh(FSMArmControlFactory* factory, std::size_t 
         return false;
     }
     available_ = compute_gravity_torque(factory, joint_count, &joint_pos_, zero_, &torque_, state_name);
+    payload_torque_.setZero();
+    payload_scale_ = 1.0;
+    if (available_ && factory->payload_state_ != nullptr) {
+        PayloadParams payload;
+        double payload_scale = 1.0;
+        if (factory->payload_state_->snapshot(&payload, &payload_scale) && payload.valid) {
+            if (factory->payload_torque_buffer_.size() == static_cast<Eigen::Index>(joint_count)
+                && factory->model_->payload_torque(
+                    joint_pos_, zero_, zero_, payload, &factory->payload_torque_buffer_)) {
+                payload_torque_ = factory->payload_torque_buffer_;
+                payload_scale_  = payload_scale;
+            }
+        }
+    }
     return available_;
 }
 
@@ -40,5 +55,9 @@ float HoldGravityFeedforward::torque(std::size_t index) const {
     if (!available_ || index >= static_cast<std::size_t>(torque_.size())) {
         return 0.0f;
     }
-    return static_cast<float>(torque_(static_cast<Eigen::Index>(index)) * scale_);
+    const double value = torque_(static_cast<Eigen::Index>(index)) * scale_
+                         + (index < static_cast<std::size_t>(payload_torque_.size())
+                                ? payload_torque_(static_cast<Eigen::Index>(index)) * payload_scale_
+                                : 0.0);
+    return static_cast<float>(value);
 }

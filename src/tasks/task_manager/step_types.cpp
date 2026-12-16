@@ -13,7 +13,7 @@
 namespace {
 
 bool field_is_allowed(const StepDescriptor& descriptor, const std::string& key) {
-    if (key == "type") {
+    if (key == "type" || key == "payload") {
         return true;
     }
     return std::find(descriptor.allowed_fields.begin(), descriptor.allowed_fields.end(), key)
@@ -267,6 +267,42 @@ bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(
                     parsed.push_back(std::move(pose));
                 }
                 step->places[category] = std::move(parsed);
+            }
+        }
+        if (node["payload"]) {
+            const YAML::Node& payload = node["payload"];
+            if (payload.IsScalar()) {
+                step->payload_ref = payload.as<std::string>();
+                if (step->payload_ref.empty()) {
+                    return fail("'payload' reference must not be empty");
+                }
+            } else if (payload.IsMap()) {
+                PayloadSpec parsed;
+                std::string payload_error;
+                if (!parse_payload_yaml(payload, "'payload'", &parsed, &payload_error)) {
+                    return fail(payload_error);
+                }
+                step->payload     = parsed;
+                step->has_payload = true;
+            } else {
+                return fail("'payload' must be a name or a mapping with mass/size/offset/yaw");
+            }
+        }
+        if (node["payloads"]) {
+            const YAML::Node& payloads = node["payloads"];
+            if (!payloads.IsMap()) {
+                return fail("'payloads' must be a mapping of category -> payload name");
+            }
+            for (const auto& entry : payloads) {
+                if (!entry.first.IsScalar() || !entry.second.IsScalar()) {
+                    return fail("'payloads' must map category names to payload names");
+                }
+                const std::string category = entry.first.as<std::string>();
+                const std::string name     = entry.second.as<std::string>();
+                if (category.empty() || name.empty()) {
+                    return fail("'payloads' category and payload names must not be empty");
+                }
+                step->payload_refs[category] = name;
             }
         }
     } catch (const std::exception& exception) {

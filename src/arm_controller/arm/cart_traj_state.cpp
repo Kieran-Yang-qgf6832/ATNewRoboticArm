@@ -473,6 +473,7 @@ bool CartTrajState::run_waypoint_motion(const rclcpp::Time& time) {
 
     try {
         if (!factory->model_->inverse_dynamic(waypoint_pos_, waypoint_vel_, waypoint_acc_, &torque_) || torque_.size() != dof
+            || !accumulate_payload_torque(factory, waypoint_pos_, waypoint_vel_, waypoint_acc_, &torque_)
             || !torque_.allFinite()) {
             waypoint_active_ = false;
             state            = TrajPhase::STOP;

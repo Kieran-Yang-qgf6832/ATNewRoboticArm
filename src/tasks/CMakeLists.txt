@@ -83,6 +83,7 @@ add_library(tasks_core STATIC
   steps/wait/wait_handler.cpp
   task_manager/step_registry.cpp
   task_manager/step_types.cpp
+  task_manager/payload_types.cpp
   task_manager/task_config_loader.cpp
   task_manager/task_manager.cpp
   ui/joint_console/stdin_console_input.cpp
@@ -188,6 +189,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_motion_verifier tasks_core)
   ament_add_gtest(test_task_config_loader test/test_task_config_loader.cpp)
   target_link_libraries(test_task_config_loader tasks_core)
+  ament_add_gtest(test_payload_types test/test_payload_types.cpp)
+  target_link_libraries(test_payload_types tasks_core)
 endif()
 
 ament_package()

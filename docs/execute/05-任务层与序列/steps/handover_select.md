@@ -13,6 +13,7 @@
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `type` | string | 是 | 无 | 固定 `handover_select` |
+| `payloads` | map | 否 | 空 | 块种类 → 负载名；如 `{big: big, sky: sky}`，名称须在 `payloads.yaml` 中 |
 | `duration` | number ≥ 0 | 否 | 0 | 保留字段；本步骤不等待固定时长 |
 | `tolerance` | number ≥ 0 | 否 | 0 | 保留字段；本步骤无运动 |
 
@@ -23,6 +24,7 @@
 | `handover.category` | string | `big` / `sky` |
 | `handover.target_frame` | string | `target_face_big` / `target_face_sky` |
 | `handover.quit` | bool | 输入 `q`、`quit`、`exit` 或终端 EOF 时置 `true` |
+| 当前负载 | PayloadSpec | 选择 `1/2` 时按 `payloads[category]` 写入，供 `tool.suck` 继承 |
 
 同时读取 `handover.big_done` / `handover.sky_done`：某类达到 2 层后拒绝继续选择该类。
 层号由 `place_back` 在同一份共享数据中递增。

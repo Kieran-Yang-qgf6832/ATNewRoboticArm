@@ -71,8 +71,11 @@ public:
     bool load_globals(const YAML::Node& root, TaskConfig* config, std::string* error) const;
 
 private:
-    bool load_task_file(const std::string& path, const StepRegistry& registry, TaskDefinition* task,
+    bool load_task_file(const std::string& path, const StepRegistry& registry,
+                        const std::map<std::string, PayloadSpec>& payload_library, TaskDefinition* task,
                         std::string* error) const;
+
+    bool load_payloads(const std::string& path, TaskConfig* config, std::string* error) const;
 
     bool load_step_defaults(const std::string& type, const StepRegistry& registry, Step* defaults, bool* found,
                             std::string* error) const;

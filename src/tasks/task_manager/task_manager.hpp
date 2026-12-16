@@ -24,9 +24,11 @@
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
+#include <rclcpp/parameter_client.hpp>
 
 #include <robot_msgs/tool_axis.hpp>
 
+#include "task_manager/payload_types.hpp"
 #include "task_manager/task_config.hpp"
 #include "task_manager/step_registry.hpp"
 #include "task_manager/step_types.hpp"
@@ -128,6 +130,15 @@ private:
     /// 失败收尾：请求控制器切回 idel
     void fall_back_to_idel();
 
+    /// 把 step 的负载写入控制器（set_parameters 单参数原子更新）
+    bool apply_payload_to_controller(const PayloadSpec& payload, std::string* error);
+
+    /// 把控制器负载清零（空数组 = 无负载）
+    bool clear_payload_in_controller(std::string* error);
+
+    /// 任务结束/异常路径：清空任务上下文与控制器负载，失败只告警
+    void clear_payload_best_effort();
+
     rclcpp::Node::SharedPtr node_; ///< runner 节点
     TaskContext* ctx_{nullptr};    ///< 任务上下文（不持有所有权）
     IConsoleInputFactory* console_input_factory_{nullptr}; ///< joint_console 输入源工厂
@@ -180,6 +191,7 @@ private:
     std::unique_ptr<PregraspPlanner> pregrasp_planner_;
     std::unique_ptr<TimedStateMotion> timed_state_motion_;
     std::unique_ptr<ToolCommandPublisher> tool_publisher_;
+    std::unique_ptr<rclcpp::SyncParametersClient> payload_client_; ///< /arm_controller 参数客户端
 
     std::unique_ptr<JointConsoleMotion> joint_console_motion_;
     /// 注册表放在最后：handler 持有组件引用，必须比组件先析构

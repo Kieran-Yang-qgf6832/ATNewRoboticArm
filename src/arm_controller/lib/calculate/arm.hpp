@@ -1,13 +1,15 @@
 #pragma once
 
 #include "kinematic.hpp"
+#include "payload_types.hpp"
 #include <Eigen/Dense>
 #include <memory>
 #include <string>
 
 class ArmSolve {
 public:
-    ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping> task_mapping);
+    ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping> task_mapping,
+             std::shared_ptr<PayloadState> payload_state = nullptr);
 
     // 任务空间目标到关节空间解（阻尼最小二乘迭代）。
     // @param task_pos  任务空间目标位姿（6 维）
@@ -73,6 +75,7 @@ private:
         Eigen::VectorXd task_acc_rhs;
         Eigen::VectorXd joint_acc;
         Eigen::VectorXd task_force_torque;
+        Eigen::VectorXd payload_torque;
         Eigen::MatrixXd jacobian;
         Eigen::MatrixXd next_jacobian;
         Eigen::MatrixXd jacobian_delta;
@@ -83,6 +86,7 @@ private:
 
     std::shared_ptr<ModelBase> model_;
     std::shared_ptr<IKSolver> ik_solver_;
+    std::shared_ptr<PayloadState> payload_state_;
     int task_dim_{6}; ///< 当前任务空间维度，取自 TaskMapping
     Workspace workspace_;
 };

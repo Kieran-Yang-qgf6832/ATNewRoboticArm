@@ -27,6 +27,12 @@ TEST(HandoverSelect, WritesCategoryAndTargetFrame) {
     harness.console_input_factory.terminal_lines = {"1"};
 
     Step step = make_step("handover_select");
+    PayloadSpec big_payload;
+    big_payload.mass     = 0.3;
+    big_payload.size     = {0.35, 0.35, 0.35};
+    big_payload.offset   = {0.0, 0.0, -0.216};
+    big_payload.valid    = true;
+    step.payloads["big"] = big_payload;
     std::string error;
     ASSERT_TRUE(harness.handover_select.validate(&step, &error)) << error;
 

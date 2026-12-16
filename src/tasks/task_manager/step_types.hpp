@@ -17,6 +17,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include "task_manager/payload_types.hpp"
+
 /**
  * @brief place_back 的单个放置层配置：上方关节点 + 垂直下降距离
  */
@@ -56,6 +58,14 @@ struct Step {
     double pregrasp_search_step{0.0};
     /// place_back：块种类 -> 按层号索引的放置配置
     std::map<std::string, std::vector<PlacePose>> places;
+    /// 本 step 的负载：内联映射或命名库引用（加载期解析为 payload）
+    PayloadSpec payload;
+    bool has_payload{false};         ///< 是否显式写了负载
+    std::string payload_ref;         ///< payload 写成字符串时的命名库名称
+    /// handover_select：块种类 -> 命名负载库名称
+    std::map<std::string, std::string> payload_refs;
+    /// handover_select：块种类 -> 解析后的负载
+    std::map<std::string, PayloadSpec> payloads;
     int yaml_line{0};                ///< 在 YAML 中的行号（1 起），用于报错定位
 };
 

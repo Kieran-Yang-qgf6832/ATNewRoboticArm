@@ -12,8 +12,10 @@ bool fail_with_error(std::string* error, const char* message) {
 }
 }  // namespace
 
-ArmSolve::ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping> task_mapping)
-    : model_(model) {
+ArmSolve::ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping> task_mapping,
+                   std::shared_ptr<PayloadState> payload_state)
+    : model_(model)
+    , payload_state_(std::move(payload_state)) {
     ik_solver_ = std::make_shared<IKSolver>(model, task_mapping);
     task_dim_  = ik_solver_->task_dim();
     if (task_dim_ <= 0) {
@@ -28,6 +30,7 @@ ArmSolve::ArmSolve(std::shared_ptr<ModelBase> model, std::shared_ptr<TaskMapping
     workspace_.task_acc_rhs.resize(task_dim);
     workspace_.joint_acc.resize(joint_count);
     workspace_.task_force_torque.resize(joint_count);
+    workspace_.payload_torque.resize(joint_count);
     workspace_.jacobian.resize(task_dim, joint_count);
     workspace_.next_jacobian.resize(task_dim, joint_count);
     workspace_.jacobian_delta.resize(task_dim, joint_count);
@@ -186,6 +189,18 @@ bool ArmSolve::inverse_dynamic(
 
     if (!model_->inverse_dynamic(joint_pos, workspace_.joint_vel, workspace_.joint_acc, joint_torque)) {
         return false;
+    }
+
+    if (payload_state_ != nullptr) {
+        PayloadParams payload;
+        double payload_scale = 1.0;
+        if (payload_state_->snapshot(&payload, &payload_scale) && payload.valid) {
+            if (!model_->payload_torque(
+                    joint_pos, workspace_.joint_vel, workspace_.joint_acc, payload, &workspace_.payload_torque)) {
+                return false;
+            }
+            *joint_torque += workspace_.payload_torque * payload_scale;
+        }
     }
 
     workspace_.task_force_torque.noalias() = workspace_.jacobian.transpose() * task_force;

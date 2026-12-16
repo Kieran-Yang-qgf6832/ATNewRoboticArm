@@ -100,7 +100,7 @@ public:
             node->has_parameter("tool_axis") ? node->get_parameter("tool_axis").as_string() : "";
         task_map_  = make_task_mapping(task_mapping, tool_axis_name);
         task_dof_  = static_cast<std::size_t>(task_map_->task_dim());
-        arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_); // 加载机器人模型
+        arm_solve_ = std::make_shared<ArmSolve>(model_, task_map_, payload_state_); // 加载机器人模型
 
         // 基座状态只订阅一次，inertial_hold / idel / 运动态共用同一帧。
         // 参数由控制器在构造工厂之前 auto_declare；工具类若直接构造工厂而没有该参数，
@@ -138,6 +138,10 @@ public:
      * @note 由模型对象和任务空间映射对象构造
      * @see ArmSolve
      */
+    std::shared_ptr<PayloadState> payload_state_{std::make_shared<PayloadState>()}; ///< 末端负载实时快照
+    /// 负载力矩计算缓冲（on_configure 按关节数定容，实时路径复用）
+    Eigen::VectorXd payload_torque_buffer_;
+
     std::shared_ptr<ArmSolve> arm_solve_;
 
     /**

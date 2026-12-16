@@ -57,8 +57,13 @@ if(BUILD_TESTING)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+  find_package(ament_cmake_gtest REQUIRED)
   add_test(NAME waypoint_planner_test COMMAND waypoint_planner_test)
   add_test(NAME base_compensator_test COMMAND base_compensator_test)
+  ament_add_gtest(payload_dynamics_test tools/payload_dynamics_test.cpp)
+  target_link_libraries(payload_dynamics_test arm_controller)
+  target_compile_definitions(payload_dynamics_test PRIVATE
+    ARM_MODEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../arm_model/model")
 endif()
 
 pluginlib_export_plugin_description_file(controller_interface arm_ctrl_plugin.xml)
@@ -174,6 +179,7 @@ target_link_libraries(waypoint_planner_test arm_controller)
 # 基座位姿补偿的离线数值自检：解析速度/加速度 vs 中心差分，卡住坐标系与二阶项错误。同样不安装。
 add_executable(base_compensator_test tools/base_compensator_test.cpp)
 target_link_libraries(base_compensator_test arm_controller)
+
 
 install(
   FILES

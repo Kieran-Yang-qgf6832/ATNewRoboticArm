@@ -21,6 +21,7 @@ struct StepFieldUsage {
     bool position{false};
     bool max_drift{false};
     bool places{false};
+    bool payloads{false};
 
     explicit StepFieldUsage(const Step& step)
         : target(!step.target.empty())
@@ -35,11 +36,12 @@ struct StepFieldUsage {
         , ui(step.ui)
         , position(!step.position.empty())
         , max_drift(step.max_drift_deg > 0.0)
-        , places(!step.places.empty()) {}
+        , places(!step.places.empty())
+        , payloads(!step.payload_refs.empty()) {}
 
     /// @return 是否使用了任何可选字段
     bool any() const {
         return target || waypoints || to || offset || action || orientation || frame || use_cached_snapshot
-               || tool_offset || ui || position || max_drift || places;
+               || tool_offset || ui || position || max_drift || places || payloads;
     }
 };

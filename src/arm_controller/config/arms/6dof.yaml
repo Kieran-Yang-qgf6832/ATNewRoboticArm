@@ -68,6 +68,7 @@ control:
         allow_constrained_traj: true
         # 所有保持路径的重力前馈补偿（docs/bugs.md O6 / O7）。
         gravity_compensation: true
+
         torque_slew_rate: 300.0
         reset_joint_pos: [0.0, 0.0, 0.0, 0.0, 0.0]
         reset_duration: 3.0
@@ -156,6 +157,7 @@ control:
         default_kp: [40.0, 40.0, 40.0, 2.0, 2.0]
         default_kd: [1.6, 1.6, 1.6, 0.08, 0.04]
         gravity_compensation_scale: 1.0
+
         test_torque_joint: 0
         test_torque_value: 0.0
         test_torque_duration: 0.0
