@@ -1,0 +1,29 @@
+name: pick_back_place_front
+description: 六轴后抓前放：后方块顶吸，视觉定位前方大地块顶面，侧立放置后回全零直立
+points:
+  pick_above: [2.648324869, -0.500108368, 0.795893209, -1.788409082, -0.017139360]
+  pick_grasp: [2.648324869, -0.460457283, 1.059632164, -1.564321213, -0.017139360]
+  place_coarse: [0.544071035, 0.055575841, 1.367224805, -0.201965369, 0.526931675]
+steps:
+- {type: reset}
+- {type: box_look, frame: target_face_big}
+- {type: joint_move, to: pick_above, duration: 5.0, tolerance: 0.02}
+- {type: joint_move, to: pick_grasp, duration: 3.0, tolerance: 0.02}
+- {type: tool, action: suck, payload: big}
+- {type: wait, duration: 0.5}
+- {type: cart_move, offset: [0.0, 0.0, 0.10], duration: 2.0, tolerance: 0.01}
+- {type: joint_move, to: place_coarse, duration: 6.0, tolerance: 0.02}
+- type: box_move
+  frame: target_face_big
+  use_cached_snapshot: true
+  tool_offset: 0.039
+  offset: [-0.175, 0.1085, 0.275]
+  orientation: [0.0, -0.7071067811865476, 0.0, 0.7071067811865476]
+  duration: 2.0
+  tolerance: 0.01
+- {type: cart_move, offset: [0.0, 0.0, -0.095], duration: 2.0, tolerance: 0.01}
+- {type: tool, action: release}
+- {type: cart_move, offset: [-0.10, 0.0, 0.0], duration: 2.0, tolerance: 0.02}
+- {type: idel}
+- {type: reset}
+- {type: idel}
