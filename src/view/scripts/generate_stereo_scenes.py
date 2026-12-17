@@ -246,10 +246,11 @@ def _grasp_contact_xml(movable_names):
 
 def build_scene(name, blocks, zone, camera, title=None, movable_names=(),
                 arm_include='robotic_arm.xml', hold_targets=None, scenario_label=None,
-                ground_patch=None):
+                ground_patch=None, block_xml_fn=None):
     movable_names = tuple(movable_names)
+    render_block = block_xml_fn or _block_xml
     block_xml = '\n\n'.join(
-        _block_xml(block, zone, movable=block['name'] in movable_names)
+        render_block(block, zone, movable=block['name'] in movable_names)
         for block in blocks)
     zone_str = ' '.join('%.6f' % value for value in zone) + ' -0.001'
     equality_xml = _grasp_equality_xml(movable_names, hold_targets)

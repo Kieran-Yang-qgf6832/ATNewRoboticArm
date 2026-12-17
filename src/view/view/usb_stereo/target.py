@@ -69,6 +69,11 @@ def top_face(det, position_source: int) -> FacePose:
         position_source=position_source)
 
 
+def big_top_face(det, position_source: int) -> FacePose:
+    """大地块顶面：不论层数，始终发布顶面面心与顶面姿态（法线 +Z）。"""
+    return top_face(det, position_source)
+
+
 def frontal_face(det, camera_pos_world, position_source: int) -> FacePose:
     """大地块 frontal 模式：在六个面里选最正对相机的可见面，法线朝相机。"""
     size = np.asarray(det.size, dtype=np.float64)

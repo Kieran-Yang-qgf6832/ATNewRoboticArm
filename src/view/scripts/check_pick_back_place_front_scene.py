@@ -143,16 +143,19 @@ def _body_geom_ids(model, body_name):
             if int(model.geom_bodyid[geom_id]) == body_id]
 
 
-def _min_robot_distance(model, data, block_name):
+def _min_body_distance(model, data, body_a, body_b):
     minimum = float('inf')
-    block_geoms = _body_geom_ids(model, block_name)
-    for robot_body in ROBOT_BODIES:
-        for robot_geom in _body_geom_ids(model, robot_body):
-            for block_geom in block_geoms:
-                distance = float(mujoco.mj_geomDistance(
-                    model, data, robot_geom, block_geom, 0.10, None))
-                minimum = min(minimum, distance)
+    for geom_a in _body_geom_ids(model, body_a):
+        for geom_b in _body_geom_ids(model, body_b):
+            distance = float(mujoco.mj_geomDistance(
+                model, data, geom_a, geom_b, 0.10, None))
+            minimum = min(minimum, distance)
     return minimum
+
+
+def _min_robot_distance(model, data, block_name):
+    return min(_min_body_distance(model, data, block_name, robot_body)
+               for robot_body in ROBOT_BODIES)
 
 
 def _projection_margins(block, camera):
@@ -313,6 +316,14 @@ def main(argv=None):
         if clearance < 0.005:
             failures.append('块 %s 与机械臂初始几何重叠' % block['name'])
 
+    sky_name = truth.get('sky_block')
+    if sky_name and sky_name in blocks and truth['pick_block'] in blocks:
+        distance = _min_body_distance(model, data, sky_name, truth['pick_block'])
+        print('%s 与 %s 最小几何距离: %.4f m（要求 >= 0.005）'
+              % (sky_name, truth['pick_block'], distance))
+        if distance < 0.005:
+            failures.append('%s 与 %s 初始几何重叠' % (sky_name, truth['pick_block']))
+
     failures.extend(_check_ground_patch(model, data, truth, blocks))
 
     detection = _detection_result(model, data, camera, truth)
@@ -332,7 +343,10 @@ def main(argv=None):
     if margin < IMAGE_MARGIN_PX:
         failures.append('place_big 投影不完整')
 
-    for block_name in (truth['pick_block'], truth['place_block']):
+    ik_blocks = [truth['pick_block'], truth['place_block']]
+    if sky_name and sky_name in blocks:
+        ik_blocks.append(sky_name)
+    for block_name in ik_blocks:
         block = blocks[block_name]
         pregrasp = ik_top_face(block, URDF_PREGRASP)
         standard = ik_top_face(block, URDF_STANDARD)

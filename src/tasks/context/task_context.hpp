@@ -38,6 +38,8 @@ public:
         std::string ee_frame{"link6"};                     ///< 末端执行器坐标系
         std::string target_face_topic{robot_msgs::contracts::kTargetFaceTopic};      ///< 单目标链路
         std::string big_target_face_topic{robot_msgs::contracts::kTargetFaceBigTopic}; ///< 大地块目标面
+        std::string big_target_top_face_topic{           ///< 大地块顶面（堆塔放置）
+            robot_msgs::contracts::kTargetFaceBigTopTopic};
         std::string sky_target_face_topic{robot_msgs::contracts::kTargetFaceSkyTopic}; ///< 天空块目标面
         double controller_idle_timeout{0.5};               ///< 切入任务前等待 idel 的最长时间（秒）
     };

@@ -4,7 +4,8 @@
 仿真从两路 CameraInfo 与光学帧 TF 构造无畸变双目配置；实机可用 OpenCV
 双目标定 JSON 做去畸变/校正。天空块发布顶面；大地块按层选面：最底层（含
 单层）发布顶面，其余层发布最朝向机械臂基座的侧面；pose 的 +Z 一律指向箱内。
-原始多目标结果同时以 JSON 发到诊断话题。
+另有一路 `target_face_big_top`：对同一次识别选中的大地块始终发布顶面，
+供堆塔放置使用，与层数无关。原始多目标结果同时以 JSON 发到诊断话题。
 """
 
 from __future__ import annotations
@@ -91,8 +92,10 @@ class UsbStereoDetector(Node):
                 ('right_optical_frame', 'cam_right_optical_frame'),
                 ('world_frame', 'base_link'),
                 ('big_child_frame_id', 'target_face_big'),
+                ('big_top_child_frame_id', 'target_face_big_top'),
                 ('sky_child_frame_id', 'target_face_sky'),
                 ('big_target_topic', 'target_face_big'),
+                ('big_top_target_topic', 'target_face_big_top'),
                 ('sky_target_topic', 'target_face_sky'),
                 ('detection_topic', '/usb_stereo/detections'),
                 ('image_qos', 'reliable'),
@@ -122,8 +125,10 @@ class UsbStereoDetector(Node):
         self._right_frame = str(self.get_parameter('right_optical_frame').value)
         self._world_frame = str(self.get_parameter('world_frame').value)
         self._big_child_frame = str(self.get_parameter('big_child_frame_id').value)
+        self._big_top_child_frame = str(self.get_parameter('big_top_child_frame_id').value)
         self._sky_child_frame = str(self.get_parameter('sky_child_frame_id').value)
         self._big_topic = str(self.get_parameter('big_target_topic').value)
+        self._big_top_topic = str(self.get_parameter('big_top_target_topic').value)
         self._sky_topic = str(self.get_parameter('sky_target_topic').value)
         self._big_face_mode = str(self.get_parameter('big_face_mode').value).strip().lower()
         if self._big_face_mode not in target_module.BIG_FACE_MODES:
@@ -175,6 +180,7 @@ class UsbStereoDetector(Node):
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self._tf_broadcaster = TransformBroadcaster(self)
         self._big_pub = self.create_publisher(TargetFace, self._big_topic, 10)
+        self._big_top_pub = self.create_publisher(TargetFace, self._big_top_topic, 10)
         self._sky_pub = self.create_publisher(TargetFace, self._sky_topic, 10)
         self._detection_pub = self.create_publisher(
             String, str(self.get_parameter('detection_topic').value), 10)
@@ -188,9 +194,9 @@ class UsbStereoDetector(Node):
         self.create_subscription(Image, self._right_topic, self._on_right_image, qos)
         self.create_timer(self._period, self._on_detect_timer)
         self.get_logger().info(
-            'detector=usb_stereo 左右目=%s/%s 目标=%s|%s 标定=%s 大地块选面=%s'
+            'detector=usb_stereo 左右目=%s/%s 目标=%s|%s|%s 标定=%s 大地块选面=%s'
             % (self._left_topic, self._right_topic,
-               self._big_child_frame, self._sky_child_frame,
+               self._big_child_frame, self._big_top_child_frame, self._sky_child_frame,
                '文件' if self._calibration_path else 'CameraInfo+TF',
                self._big_face_mode))
 
@@ -460,6 +466,16 @@ class UsbStereoDetector(Node):
                         self._big_face_mode)
                     self._publish_target(pub, stamp, frame, child_frame,
                                          t_world_opt, face, chosen)
+            chosen_big = selected['big']
+            if chosen_big is None:
+                self._publish_invalid(self._big_top_pub, stamp, frame,
+                                      self._big_top_child_frame, issues)
+            else:
+                big_top = target_module.big_top_face(
+                    chosen_big, TargetFace.POS_BOX_TOP)
+                self._publish_target(self._big_top_pub, stamp, frame,
+                                     self._big_top_child_frame,
+                                     t_world_opt, big_top, chosen_big)
             self._show_detections(left, right, detections)
         except (CvBridgeError, OSError, ValueError, RuntimeError, TypeError) as exc:
             self.get_logger().warning('usb_stereo 处理失败: %s' % exc,
@@ -467,6 +483,7 @@ class UsbStereoDetector(Node):
             if not issues:
                 issues.add('calibration-error')
             for pub, child_frame in ((self._big_pub, self._big_child_frame),
+                                     (self._big_top_pub, self._big_top_child_frame),
                                      (self._sky_pub, self._sky_child_frame)):
                 self._publish_invalid(pub, stamp, frame, child_frame, issues)
         finally:

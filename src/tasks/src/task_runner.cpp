@@ -118,8 +118,9 @@ public:
  * - @c cart_traj_topic / @c joint_traj_topic / @c admittance_topic：轨迹话题；
  * - @c base_frame / @c ee_frame：末端位姿参考系与末端坐标系（默认 "base_link" / "link6"）；
  * - @c target_face_topic：单目标链路话题（默认 "target_face"，供 red_quad/r1_block）；
- * - @c big_target_face_topic / @c sky_target_face_topic：大地块/天空块目标面消息话题
- *   （默认 "target_face_big" / "target_face_sky"）；
+ * - @c big_target_face_topic / @c big_top_target_face_topic / @c sky_target_face_topic：
+ *   大地块 / 大地块顶面（堆塔） / 天空块目标面消息话题
+ *   （默认 "target_face_big" / "target_face_big_top" / "target_face_sky"）；
  * - @c startup_timeout：等待控制器与 /joint_states 就绪的超时（秒，默认 10）；
  * - @c exit_settle：序列结束后保持 idel 的时长（秒，默认 0.5）；
  * - @c controller_idle_timeout：切入任务前等待控制器进入 idel 的最长时间（秒，默认 0.5）；
@@ -145,6 +146,8 @@ public:
             "target_face_topic", robot_msgs::contracts::kTargetFaceTopic);
         big_target_face_topic_   = declare_parameter<std::string>(
             "big_target_face_topic", robot_msgs::contracts::kTargetFaceBigTopic);
+        big_top_target_face_topic_ = declare_parameter<std::string>(
+            "big_top_target_face_topic", robot_msgs::contracts::kTargetFaceBigTopTopic);
         sky_target_face_topic_   = declare_parameter<std::string>(
             "sky_target_face_topic", robot_msgs::contracts::kTargetFaceSkyTopic);
         tasks_config_            = declare_parameter<std::string>("tasks_config", default_tasks_config());
@@ -231,6 +234,7 @@ public:
         options.ee_frame                = ee_frame_;
         options.target_face_topic       = target_face_topic_;
         options.big_target_face_topic   = big_target_face_topic_;
+        options.big_target_top_face_topic = big_top_target_face_topic_;
         options.sky_target_face_topic   = sky_target_face_topic_;
         options.controller_idle_timeout = controller_idle_timeout_;
 
@@ -242,7 +246,8 @@ public:
         auto frame_provider = std::make_unique<FrameProvider>(
             shared_from_this(), base_frame_, ee_frame_, controller_node_);
         auto target_face_provider = std::make_unique<TargetFaceProvider>(
-            shared_from_this(), target_face_topic_, big_target_face_topic_, sky_target_face_topic_);
+            shared_from_this(), target_face_topic_, big_target_face_topic_,
+            big_top_target_face_topic_, sky_target_face_topic_);
         auto ctx = std::make_unique<TaskContext>(
             options, *controller_client, *joint_state_provider, *trajectory_sink, *frame_provider,
             *target_face_provider);
@@ -337,6 +342,7 @@ private:
     std::string ee_frame_;                   ///< 末端坐标系
     std::string target_face_topic_;          ///< 单目标视觉目标面话题
     std::string big_target_face_topic_;      ///< 大地块视觉目标面话题
+    std::string big_top_target_face_topic_;  ///< 大地块顶面（堆塔）目标面话题
     std::string sky_target_face_topic_;      ///< 天空块视觉目标面话题
     std::string tasks_config_;               ///< 任务配置文件路径
     std::string task_sequence_;              ///< 要执行的序列名

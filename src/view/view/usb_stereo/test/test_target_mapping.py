@@ -92,14 +92,40 @@ def test_face_from_detection_rejects_unknown_big_face_mode():
 
 
 def test_sky_uses_top_face_and_z_points_down():
-    det = FakeDetection('sky', [0.0, 0.0, 0.1], [0.2, 0.2, 0.2])
+    det = FakeDetection('sky', [0.0, 0.0, 0.05], [0.2, 0.2, 0.1])
     face = target.face_from_detection(
         det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2)
     assert face.category == 'sky'
     assert face.position_source == 3
-    assert np.allclose(face.center, [0.0, 0.0, 0.2])
+    assert np.allclose(face.center, [0.0, 0.0, 0.1])
     assert np.allclose(face.normal, [0.0, 0.0, 1.0])
     assert np.allclose(face.rotation[:, 2], [0.0, 0.0, -1.0])
+
+
+def test_middle_big_layered_side_but_big_top_always_top():
+    det = FakeDetection('big', [0.75, 0.20, 0.525], [0.35, 0.35, 0.35])
+
+    layered = target.face_from_detection(
+        det, [0.7, 0.0, 0.175], [0.0, 0.0, 0.0], 3, 2)
+    assert layered.position_source == 2
+    assert np.allclose(layered.normal, [-1.0, 0.0, 0.0])
+
+    top = target.big_top_face(det, 3)
+    assert top.position_source == 3
+    assert np.allclose(top.center, [0.75, 0.20, 0.70])
+    assert np.allclose(top.normal, [0.0, 0.0, 1.0])
+    assert np.allclose(top.rotation[:, 2], [0.0, 0.0, -1.0])
+
+
+def test_big_top_face_ignores_layer_for_three_layers():
+    bottom = FakeDetection('big', [0.75, 0.20, 0.175], [0.35, 0.35, 0.35])
+    middle = FakeDetection('big', [0.75, 0.20, 0.525], [0.35, 0.35, 0.35])
+    top = FakeDetection('big', [0.75, 0.20, 0.875], [0.35, 0.35, 0.35])
+    for det, center_z in ((bottom, 0.35), (middle, 0.70), (top, 1.05)):
+        face = target.big_top_face(det, 3)
+        assert face.position_source == 3
+        assert np.allclose(face.center, [0.75, 0.20, center_z])
+        assert np.allclose(face.normal, [0.0, 0.0, 1.0])
 
 
 ZONE = [0.65, 0.0, 0.0]

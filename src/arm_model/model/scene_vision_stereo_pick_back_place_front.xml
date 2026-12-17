@@ -1,6 +1,6 @@
 <mujoco model="robotic_arm_vision_stereo_pick_back_place_front">
   <!--
-    场景身份：6dof 双目场景矩阵，后抓前放演示：机械臂后方 pick_big 顶面抓取，前方 place_big 顶面放置；双可搬块（seed 20261216）；机械臂 base_link 保持在原点
+    场景身份：6dof 双目场景矩阵，后抓前放演示：机械臂后方 pick_big 顶面抓取，前方 place_big 顶面放置，后方 sky 二级堆塔；三可搬块（seed 20261216）；机械臂 base_link 保持在原点
     用途：usb_stereo 双目识别与 5D IK 离线验收（场景矩阵或专用检查脚本）
     状态：在用；由 view/scripts 下的场景生成脚本生成，改注释请同步脚本模板
   -->
@@ -49,14 +49,24 @@
       <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
       <geom name="place_big_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
+
+    <body name="sky" pos="-0.850000 -0.350000 0.100000" quat="1.000000 0.000000 0.000000 0.000000">
+      <joint type="free" name="sky_freejoint" damping="2.0" armature="0.01"/>
+      <inertial pos="0 0 0" mass="0.200" diaginertia="0.001333 0.001333 0.001333"/>
+      <geom name="sky_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+    </body>
     <body name="place_anchor_pick_big" pos="-0.6500 0.3000 0.1750"/>
     <body name="place_anchor_place_big" pos="0.7500 0.2000 0.1750"/>
+    <body name="place_anchor_sky" pos="-0.8500 -0.3500 0.1000"/>
   </worldbody>
   <equality>
     <weld name="suction_weld_pick_big" body1="link6" body2="pick_big" active="false" solref="0.02 1"/>
     <weld name="hold_weld_pick_big" body1="place_anchor_pick_big" body2="pick_big" active="false" solref="0.02 1"/>
     <weld name="suction_weld_place_big" body1="link6" body2="place_big" active="false" solref="0.02 1"/>
     <weld name="hold_weld_place_big" body1="place_anchor_place_big" body2="place_big" active="false" solref="0.02 1"/>
+    <weld name="suction_weld_sky" body1="link6" body2="sky" active="false" solref="0.02 1"/>
+    <weld name="hold_weld_sky" body1="place_anchor_sky" body2="sky" active="false" solref="0.02 1"/>
   </equality>
   <contact>
     <exclude body1="base_link" body2="pick_big"/>
@@ -73,5 +83,12 @@
     <exclude body1="link4" body2="place_big"/>
     <exclude body1="link5" body2="place_big"/>
     <exclude body1="link6" body2="place_big"/>
+    <exclude body1="base_link" body2="sky"/>
+    <exclude body1="link1" body2="sky"/>
+    <exclude body1="link2" body2="sky"/>
+    <exclude body1="link3" body2="sky"/>
+    <exclude body1="link4" body2="sky"/>
+    <exclude body1="link5" body2="sky"/>
+    <exclude body1="link6" body2="sky"/>
   </contact>
 </mujoco>

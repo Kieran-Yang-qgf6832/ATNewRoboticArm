@@ -3,11 +3,13 @@
 ## 用途
 
 `view/view/usb_stereo/` 下的双目检测器，由 `view/usb_view/` 整包复制件提供识别算法。
-订阅左右两路 RGB 图像，**同时**发布大地块与天空块两路 `robot_msgs/TargetFace`
-与同名 TF：`target_face_big`、`target_face_sky`。天空块发顶面；大地块按层选面：
-最底层（含单层）发顶面，其余层发最朝向机械臂基座的侧面（`big_face_mode:=frontal`
-可回退为最正对相机的可见面）。两者 `pose.orientation` 的 +Z 都指向块内。旧的
-单路 `target_face` 不再由 usb_stereo 发布（red_quad / r1_block 仍用同名话题）。
+订阅左右两路 RGB 图像，**同一次识别**发布三路 `robot_msgs/TargetFace`
+与同名 TF：`target_face_big`、`target_face_big_top`、`target_face_sky`。
+`target_face_big` 按层选面：最底层（含单层）发顶面，其余层发最朝向机械臂基座的
+侧面（`big_face_mode:=frontal` 可回退为最正对相机的可见面）；`target_face_big_top`
+对同一次选中的大地块**始终**发顶面（`POS_BOX_TOP`、法线 +Z），与层数无关，供堆塔
+放置使用；天空块发顶面。三路 `pose.orientation` 的 +Z 都指向块内。旧的单路
+`target_face` 不再由 usb_stereo 发布（red_quad / r1_block 仍用同名话题）。
 
 ## 六轴仿真（低 CPU 模式）
 
@@ -67,6 +69,12 @@ ros2 run view check_sim_vision --ros-args \
 - 选块顺序不变：先近组、组内 z 降序，所以默认仍先选最上层。两层层柱的上层发侧面，
   三层柱的中层/上层发侧面、最下层发顶面；单层柱发顶面；
 - `big_face_mode:=frontal` 回退旧行为：六个面中最正对相机的可见面。
+
+`target_face_big_top` 不受 layered 规则影响：同一帧识别中对 `selected['big']`
+直接取块体顶面（face 四元数 +Z 指向箱内），因此中层/上层大地块在
+`target_face_big` 下发侧面的同时，`target_face_big_top` 仍发顶面。话题名、
+TF 名与 `child_frame_id` 三者一致，参数为 `big_top_child_frame_id` /
+`big_top_target_topic`（默认均为 `target_face_big_top`）。
 
 当前相机下 baseline 4+2 选中上层大地块（排序标签 `big_0`，body `big_1`）和
 `sky_0`。换布局后先看 `/usb_stereo/detections` 的 `selected` 字段，再填真值。

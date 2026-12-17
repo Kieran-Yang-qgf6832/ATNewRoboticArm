@@ -75,17 +75,40 @@
         0.35,
         0.35
       ]
+    },
+    {
+      "name": "sky",
+      "category": "sky",
+      "position": [
+        -0.85,
+        -0.35,
+        0.1
+      ],
+      "yaw_deg": 0.0,
+      "size": [
+        0.2,
+        0.2,
+        0.2
+      ],
+      "red_top": true
     }
   ],
   "movable_blocks": [
     "pick_big",
-    "place_big"
+    "place_big",
+    "sky"
   ],
   "visible_blocks": [
     "place_big"
   ],
   "pick_block": "pick_big",
   "place_block": "place_big",
+  "sky_block": "sky",
+  "sky_initial_position": [
+    -0.85,
+    -0.35,
+    0.1
+  ],
   "yaw_seed": 20261216,
   "ground_patch": {
     "name": "ground_green",

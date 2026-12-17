@@ -9,6 +9,6 @@ payloads:
     yaw: 0.0
   sky:
     mass: 0.2
-    size: [0.2, 0.2, 0.1]
+    size: [0.2, 0.2, 0.2]
     offset: [0.0, 0.0, -0.140]
     yaw: 0.0

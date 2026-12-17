@@ -3,9 +3,11 @@
 
 场景语义：
 - 机械臂 base_link 固定在原点，面向 +x；
-- pick_big 在机械臂后方（-x）地面，作为顶面抓取源；
+- pick_big 在机械臂后方（-x）地面，作为一级顶面抓取源；
 - place_big 在机械臂前方（+x）地面，作为顶面放置基座，需完整出现在双目画面内；
-- 两块均为 0.35 m 立方体、可搬（freejoint），配 suction/hold weld 与专属控制器 overlay。
+- sky 在机械臂后方（-x）地面，作为二级堆塔顶块；初始位置自动选点：
+  顶面 IK 可达、与 pick_big/机械臂无几何干涉、初始静止稳定、不在双目视野内；
+- 三块均为可搬块（freejoint），配 suction/hold weld 与专属控制器 overlay。
 
 用法（在仓库根）：
     python3 src/view/scripts/generate_pick_back_place_front_scene.py
@@ -16,10 +18,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
+import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -27,6 +33,8 @@ sys.path.insert(0, str(ROOT / 'src' / 'view' / 'usb_view'))
 sys.path.insert(0, str(ROOT / 'src' / 'view' / 'scripts'))
 
 import generate_stereo_scenes as gen  # noqa: E402
+from usb_view import geometry  # noqa: E402
+
 
 SCENE_NAME = 'scene_vision_stereo_pick_back_place_front.xml'
 CASE_NAME = 'pick_back_place_front'
@@ -46,6 +54,32 @@ BLOCK_SIZE = [0.35, 0.35, 0.35]
 YAW_LIMIT_DEG = 10.0
 YAW_SEED = 20261216
 
+SKY_NAME = 'sky'
+SKY_SIZE = [0.2, 0.2, 0.2]
+SKY_YAW_DEG = 0.0
+SKY_CLEARANCE_M = 0.005
+# 天空块初始点搜索顺序：机械臂后方（-x）、picked big 的 -y 侧地面。
+SKY_CANDIDATES = [
+    (x, y)
+    for y in (-0.35, -0.30, -0.40, -0.25, -0.45)
+    for x in (-0.85, -0.80, -0.90, -0.75, -0.70, -0.65, -0.60)
+]
+
+TOOL_OFFSET = 0.039
+IK_POS_TOL = 0.005
+IK_AXIS_TOL_DEG = 5.0
+IK_SEEDS = [
+    [0.0] * 6,
+    [0.0, 0.3, -0.3, 0.0, 0.3, 0.0],
+    [-0.6, 0.5, -0.7, 0.2, 0.4, 0.0],
+    [0.8, 0.2, -0.5, -0.3, 0.3, 0.0],
+    [3.14159, 0.3, -0.3, 0.0, 0.0, 0.0],
+    [-3.14159, 0.3, -0.3, 0.0, 0.0, 0.0],
+    [3.14159, -0.3, 0.4, 0.0, 0.3, 0.0],
+    [-3.14159, -0.3, 0.4, 0.0, -0.3, 0.0],
+]
+ROBOT_BODIES = ('base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6')
+
 GROUND_PATCH = {
     'name': 'ground_green',
     'material': 'ground_green',
@@ -55,25 +89,118 @@ GROUND_PATCH = {
 }
 
 
-def _world_block(name, position, yaw_deg):
-    return {
+def _world_block(name, position, yaw_deg, size, category='big', red_top=None):
+    block = {
         'name': name,
-        'category': 'big',
+        'category': category,
         'position': [float(value) for value in position],
         'yaw_deg': float(yaw_deg),
-        'size': list(BLOCK_SIZE),
+        'size': list(size),
     }
+    if red_top is not None:
+        block['red_top'] = bool(red_top)
+    return block
 
 
-def build_payload():
-    rng = np.random.default_rng(YAW_SEED)
-    pick_yaw = float(rng.uniform(-YAW_LIMIT_DEG, YAW_LIMIT_DEG))
-    place_yaw = float(rng.uniform(-YAW_LIMIT_DEG, YAW_LIMIT_DEG))
-    world_blocks = [
-        _world_block('pick_big', PICK_POS, pick_yaw),
-        _world_block('place_big', PLACE_POS, place_yaw),
-    ]
-    local_blocks = [
+def _ik_environment():
+    result = subprocess.run(
+        ['bash', '-lc', 'source %s >/dev/null 2>&1 && env -0'
+         % (ROOT / 'install' / 'setup.bash')],
+        capture_output=True, text=True, timeout=30)
+    return {key: value for key, value in
+            (item.split('=', 1) for item in result.stdout.split('\0') if '=' in item)}
+
+
+def _tool_quat(normal, yaw_deg):
+    yaw = math.radians(float(yaw_deg))
+    axis_x = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+    into = -np.asarray(normal, dtype=float)
+    tool_x = axis_x - into * float(into @ axis_x)
+    tool_x /= np.linalg.norm(tool_x)
+    tool_y = np.cross(into, tool_x)
+    return geometry.matrix_to_quat_wxyz(np.column_stack([tool_x, tool_y, into]))
+
+
+def _rotvec(wxyz):
+    x, y, z, w = wxyz[1], wxyz[2], wxyz[3], wxyz[0]
+    angle = 2.0 * math.acos(max(-1.0, min(1.0, w)))
+    s = math.sqrt(max(0.0, 1.0 - w * w))
+    if s < 1e-8:
+        return [0.0, 0.0, 0.0]
+    return [angle * x / s, angle * y / s, angle * z / s]
+
+
+def _ik_top_face(block, urdf_path, env):
+    normal = np.array([0.0, 0.0, 1.0])
+    center = np.asarray(block['position'], dtype=float)
+    face_center = center + np.array([0.0, 0.0, block['size'][2] / 2.0])
+    target = face_center + TOOL_OFFSET * normal
+    values = ['%.9f' % value for value in target.tolist()
+              + _rotvec(_tool_quat(normal, block['yaw_deg']))]
+    for seed in IK_SEEDS:
+        args = [str(ROOT / 'build' / 'arm_controller' / 'ik_solve'), '--once',
+                '--axis', '--tool-axis', 'minus_z',
+                '--accept-axis', '%.3f' % IK_AXIS_TOL_DEG,
+                '--accept-position', '%.6f' % IK_POS_TOL, str(urdf_path)] + values \
+            + ['%.9f' % value for value in seed]
+        result = subprocess.run(args, capture_output=True, text=True,
+                                timeout=30, env=env)
+        if 'converged  = yes' in result.stdout:
+            return True
+    return False
+
+
+def _block_in_view(block, camera):
+    rotation = np.asarray(geometry.look_at_rotation(
+        camera['position'], camera['target']))
+    center = np.asarray(block['position'], dtype=float)
+    yaw = math.radians(float(block['yaw_deg']))
+    rotation_z = np.array([
+        [math.cos(yaw), -math.sin(yaw), 0.0],
+        [math.sin(yaw), math.cos(yaw), 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    corners = geometry.cube_corners(block['size']) @ rotation_z.T + center
+    cx = camera['image_width'] / 2.0
+    cy = camera['image_height'] / 2.0
+    focal = (camera['image_height'] / 2.0) / math.tan(
+        math.radians(camera['fovy_deg']) / 2.0)
+    for position in (camera['left_position'], camera['right_position']):
+        uv, depth = geometry.project_points(
+            corners, rotation, np.asarray(position), cx, cy, focal)
+        inside = (
+            (uv[:, 0] >= 0.0) & (uv[:, 0] <= camera['image_width'])
+            & (uv[:, 1] >= 0.0) & (uv[:, 1] <= camera['image_height'])
+            & (depth > 0.05)
+        )
+        if np.any(inside):
+            return True
+    return False
+
+
+def _body_geom_ids(model, body_name):
+    body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, body_name)
+    if body_id < 0:
+        return []
+    return [geom_id for geom_id in range(model.ngeom)
+            if int(model.geom_bodyid[geom_id]) == body_id]
+
+
+def _min_body_distance(model, data, body_a, body_b):
+    minimum = float('inf')
+    for geom_a in _body_geom_ids(model, body_a):
+        for geom_b in _body_geom_ids(model, body_b):
+            distance = float(mujoco.mj_geomDistance(
+                model, data, geom_a, geom_b, 0.10, None))
+            minimum = min(minimum, distance)
+    return minimum
+
+
+
+def _scene_blocks(world_blocks, local_shift=True):
+    if not local_shift:
+        return [dict(block) for block in world_blocks]
+    return [
         dict(block, position=[
             block['position'][0] - ZONE[0],
             block['position'][1] - ZONE[1],
@@ -81,14 +208,75 @@ def build_payload():
         ])
         for block in world_blocks
     ]
-    camera = gen._camera_config(
-        CAMERA_POS, CAMERA_TARGET, CAMERA_BASELINE,
-        CAMERA_FOVY, CAMERA_WIDTH, CAMERA_HEIGHT)
-    hold_targets = {
-        'pick_big': tuple(PICK_POS),
-        'place_big': tuple(PLACE_POS),
-    }
-    return local_blocks, world_blocks, camera, hold_targets
+
+
+def _build_scene_text(world_blocks, camera, title_suffix=''):
+    local_blocks = _scene_blocks(world_blocks)
+    movables = tuple(block['name'] for block in world_blocks)
+    hold_targets = {block['name']: tuple(block['position']) for block in world_blocks}
+    return gen.build_scene(
+        CASE_NAME, local_blocks, ZONE, camera,
+        title='robotic_arm_vision_stereo_pick_back_place_front%s' % title_suffix,
+        movable_names=movables,
+        arm_include='robotic_arm_sim_pregrasp.xml',
+        hold_targets=hold_targets,
+        ground_patch=GROUND_PATCH,
+
+        scenario_label=(
+            '后抓前放演示：机械臂后方 pick_big 顶面抓取，'
+            '前方 place_big 顶面放置，后方 sky 二级堆塔；三可搬块（seed %d）' % YAW_SEED),
+    )
+
+
+def _select_sky_position(base_blocks, camera, out_dir):
+    """在机械臂后方地面自动选一个满足可达/无干涉/静止/不可见约束的天空块位置。"""
+    env = _ik_environment()
+    urdf_path = ROOT / 'src' / 'arm_model' / 'model' / 'robotic_arm_sim_pregrasp.urdf'
+    if not (ROOT / 'build' / 'arm_controller' / 'ik_solve').is_file():
+        raise RuntimeError('缺少 build/arm_controller/ik_solve，请先用 ./build.sh 构建')
+    temp_scene = out_dir / '_sky_search_scene.xml'
+    for x, y in SKY_CANDIDATES:
+        block = _world_block(
+            SKY_NAME, [x, y, SKY_SIZE[2] / 2.0], SKY_YAW_DEG, SKY_SIZE, 'sky',
+            red_top=True)
+        world_blocks = list(base_blocks) + [block]
+        temp_scene.write_text(_build_scene_text(world_blocks, camera), encoding='utf-8')
+        try:
+            model = mujoco.MjModel.from_xml_path(str(temp_scene))
+            data = mujoco.MjData(model)
+            mujoco.mj_step(model, data, nstep=300)
+            body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, SKY_NAME)
+            position_error = float(np.linalg.norm(
+                data.xpos[body_id] - np.asarray(block['position'])))
+            if position_error > 0.01:
+                continue
+            if _min_body_distance(model, data, SKY_NAME, 'pick_big') < SKY_CLEARANCE_M:
+                continue
+            if any(_min_body_distance(model, data, SKY_NAME, body) < SKY_CLEARANCE_M
+                   for body in ROBOT_BODIES):
+                continue
+            if _block_in_view(block, camera):
+                continue
+            if not _ik_top_face(block, urdf_path, env):
+                continue
+            return block
+        finally:
+            temp_scene.unlink(missing_ok=True)
+    raise RuntimeError('机械臂后方找不到满足条件的天空块初始点')
+
+
+def build_payload(sky_position=None):
+    rng = np.random.default_rng(YAW_SEED)
+    pick_yaw = float(rng.uniform(-YAW_LIMIT_DEG, YAW_LIMIT_DEG))
+    place_yaw = float(rng.uniform(-YAW_LIMIT_DEG, YAW_LIMIT_DEG))
+    world_blocks = [
+        _world_block('pick_big', PICK_POS, pick_yaw, BLOCK_SIZE),
+        _world_block('place_big', PLACE_POS, place_yaw, BLOCK_SIZE),
+    ]
+    if sky_position is not None:
+        world_blocks.append(_world_block(
+            SKY_NAME, sky_position, SKY_YAW_DEG, SKY_SIZE, 'sky'))
+    return world_blocks
 
 
 def main(argv=None):
@@ -109,22 +297,16 @@ def main(argv=None):
     for filename in ('red_noise.png', 'blue_noise.png'):
         shutil.copyfile(source_textures / filename, texture_dir / filename)
 
-    local_blocks, world_blocks, camera, hold_targets = build_payload()
+    camera = gen._camera_config(
+        CAMERA_POS, CAMERA_TARGET, CAMERA_BASELINE,
+        CAMERA_FOVY, CAMERA_WIDTH, CAMERA_HEIGHT)
+    base_blocks = build_payload()
+    sky_block = _select_sky_position(base_blocks, camera, out_dir)
+    world_blocks = base_blocks + [sky_block]
+    sky_position = sky_block['position']
+
     scene_path = out_dir / SCENE_NAME
-    scene_path.write_text(
-        gen.build_scene(
-            CASE_NAME, local_blocks, ZONE, camera,
-            title='robotic_arm_vision_stereo_pick_back_place_front',
-            movable_names=('pick_big', 'place_big'),
-            arm_include='robotic_arm_sim_pregrasp.xml',
-            hold_targets=hold_targets,
-            ground_patch=GROUND_PATCH,
-            scenario_label=(
-                '后抓前放演示：机械臂后方 pick_big 顶面抓取，'
-                '前方 place_big 顶面放置；双可搬块（seed %d）' % YAW_SEED),
-        ),
-        encoding='utf-8',
-    )
+    scene_path.write_text(_build_scene_text(world_blocks, camera), encoding='utf-8')
 
     payload = {
         'case': CASE_NAME,
@@ -132,10 +314,12 @@ def main(argv=None):
         'zone_center': ZONE,
         'camera': camera,
         'blocks': world_blocks,
-        'movable_blocks': ['pick_big', 'place_big'],
+        'movable_blocks': ['pick_big', 'place_big', SKY_NAME],
         'visible_blocks': ['place_big'],
         'pick_block': 'pick_big',
         'place_block': 'place_big',
+        'sky_block': SKY_NAME,
+        'sky_initial_position': sky_position,
         'yaw_seed': YAW_SEED,
         'ground_patch': {
             'name': GROUND_PATCH['name'],
