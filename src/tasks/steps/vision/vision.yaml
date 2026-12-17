@@ -1,0 +1,3 @@
+# vision 步骤默认参数；mode / action 由任务步骤给出
+type: vision
+timeout: 5.0

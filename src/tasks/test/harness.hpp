@@ -36,6 +36,7 @@
 #include "steps/reset/reset_handler.hpp"
 #include "steps/teach/teach_handler.hpp"
 #include "steps/tool/tool_handler.hpp"
+#include "steps/vision/vision_handler.hpp"
 #include "steps/wait/wait_handler.hpp"
 #include "steps/common/timed_state_motion.hpp"
 
@@ -115,6 +116,9 @@ struct Harness {
     BoxPregraspHandler box_pregrasp{target_resolver, target_store, pregrasp_planner, joint_motion, controller, frames,
                                     config, true, robot_msgs::tool_axis::ToolAxis::PlusZ, context, logger};
     BoxLookHandler box_look{target_resolver, target_store, config, logger};
+    FakeDetectionModeClient detection_mode_client;
+    VisionHandler vision{targets, clock, detection_mode_client, target_store, logger,
+                         "target_face_ground", "target_face_big_top", "target_face_big"};
     HandoverSelectHandler handover_select{context, &console_input_factory, clock, logger};
     PlaceBackHandler place_back{context, joint_motion, cart_motion, tool_sink, config, clock, logger};
     ToolHandler tool_handler{tool_sink, config.tool, logger};

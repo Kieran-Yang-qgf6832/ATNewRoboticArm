@@ -19,9 +19,9 @@
 [manual_run](manual_run.md)：先用 `ros2 launch` 起控制/视觉链路，再用 `ros2 run tasks task_runner`
 单独启动任务层；含六轴/四轴、仿真/实机的完整命令与常用序列清单。
 
-## 步骤类型参数卡（18 类）
+## 步骤类型参数卡（19 类）
 
-[wait](steps/wait.md) · [idel](steps/idel.md) · [reset](steps/reset.md) · [joint_move](steps/joint_move.md) · [joint_waypoints](steps/joint_waypoints.md) · [joint_console](steps/joint_console.md) · [cart_move](steps/cart_move.md) · [cart_waypoints](steps/cart_waypoints.md) · [pos_move](steps/pos_move.md) · [box_move](steps/box_move.md) · [box_pregrasp](steps/box_pregrasp.md) · [box_look](steps/box_look.md) · [handover_select](steps/handover_select.md) · [place_back](steps/place_back.md) · [admittance_move](steps/admittance_move.md) · [tool](steps/tool.md) · [teach](steps/teach.md) · [measure](steps/measure.md)
+[wait](steps/wait.md) · [idel](steps/idel.md) · [reset](steps/reset.md) · [joint_move](steps/joint_move.md) · [joint_waypoints](steps/joint_waypoints.md) · [joint_console](steps/joint_console.md) · [cart_move](steps/cart_move.md) · [cart_waypoints](steps/cart_waypoints.md) · [pos_move](steps/pos_move.md) · [box_move](steps/box_move.md) · [box_pregrasp](steps/box_pregrasp.md) · [box_look](steps/box_look.md) · [vision](steps/vision.md) · [handover_select](steps/handover_select.md) · [place_back](steps/place_back.md) · [admittance_move](steps/admittance_move.md) · [tool](steps/tool.md) · [teach](steps/teach.md) · [measure](steps/measure.md)
 
 ## 对外序列命令卡
 

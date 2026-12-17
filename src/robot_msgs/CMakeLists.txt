@@ -26,6 +26,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/IdelStatus.msg"
   "msg/CartTrajStatus.msg"
   "srv/SolveIK.srv"
+  "srv/SetDetectionMode.srv"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs sensor_msgs
 )
 # include/ 下已经是 robot_msgs/，DESTINATION 再拼 ${PROJECT_NAME} 会得到

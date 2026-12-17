@@ -1,0 +1,48 @@
+/goal 在 scene_vision_stereo_pick_back_place_front.xml 场景实现“绿色中心视觉引导的三块同轴堆塔”：两个大地块在机械臂后方沿 y 轴并排摆放（不堆叠），天空块由脚本在后方选点；usb_stereo 新增绿色中心检测与检测模式服务；任务分三次把 place_big（第一层，顶抓顶放）、pick_big（第二层，顶抓侧放）、sky（第三层，顶抓侧放）堆到绿色区域中心，结束回零。
+
+任务流程（逐层）：
+  第一层 place_big：vision start(ground) → box_look 缓存绿色中心 → 固定关节角抓 place_big（place_above/place_grasp，工具 -z）→ 抬升 0.10 m → 绿色区域上方粗定位 → box_move 到绿色中心上方 0.10 m（工具 -z）→ cart_move -z 0.10 m / 4 s → release → 抬离
+  第二层 pick_big：vision switch(big_top) → box_look 缓存第一层 place_big 顶面 → 固定关节角抓 pick_big（pick_above/pick_grasp，工具 -z）→ 抬升 0.10 m → 第一层上方粗定位 → box_move 到第一层顶面上方 0.10 m（工具水平）→ cart_move -z 0.10 m / 4 s → release → 抬离
+  第三层 sky：box_look 缓存第二层 pick_big 顶面 → 固定关节角抓 sky（sky_above/sky_grasp，工具 -z）→ 抬升 0.10 m → 第二层上方粗定位 → box_move 到第二层顶面上方 0.10 m（工具水平）→ cart_move -z 0.10 m / 4 s → release → 抬升 → vision stop → idel/reset/idel
+
+First action: 读取 src/view/scripts/generate_pick_back_place_front_scene.py、src/view/view/usb_stereo/detector.py、src/view/view/usb_stereo/target.py、src/view/config/usb_stereo/detector.yaml、src/tasks/tasks/6dof/pick_back_place_front.yaml、src/tasks/src/task_runner.cpp、src/tasks/task_manager/task_manager.cpp、src/tasks/task_manager/step_types.hpp，报告当前 place_big/pick_big/sky 初始位置、现有三路话题与 child_frame_id、box_look/box_move 的 frame 解析链路、step 注册位置与 Step 字段结构；报告后继续实施。
+
+Scope:
+  - 场景生成与真值：src/view/scripts/generate_pick_back_place_front_scene.py、src/arm_model/model/scene_vision_stereo_pick_back_place_front.xml、src/arm_model/model/stereo_truth/scene_vision_stereo_pick_back_place_front.json、src/view/scripts/check_pick_back_place_front_scene.py
+  - usb_stereo 视觉：src/view/view/usb_stereo/detector.py、src/view/view/usb_stereo/target.py、src/view/config/usb_stereo/detector.yaml，以及 usb_view 新增绿色区域识别模块（src/view/usb_view/usb_view/vision/ground.py）
+  - 消息与服务契约：src/robot_msgs/msg/TargetFace.msg、src/robot_msgs/srv/SetDetectionMode.srv（新增）、src/robot_msgs/CMakeLists.txt、src/robot_msgs/include/robot_msgs/contracts.hpp、src/robot_msgs/contracts.yaml
+  - 任务 step：src/tasks/steps/vision/vision_handler.{hpp,cpp}（新增）、src/tasks/task_manager/task_manager.cpp（注册）、src/tasks/task_manager/step_types.hpp / step_fields.hpp / task_config_loader.cpp、src/tasks/CMakeLists.txt、src/tasks/tasks/6dof/pick_back_place_front.yaml
+  - 视觉适配：src/tasks/adapters/controller/target_face_provider.{hpp,cpp}、src/tasks/src/task_runner.cpp（新增 target_face_ground 话题与 vision 服务参数）
+  - launch：src/launch_pack/launch/pick_back_place_front_sim.launch.py（仅当需要透传新话题/服务参数时）
+  - 文档：docs/execute/六轴后抓前放场景.md、docs/adr/2026-12-17/、docs/changelog/2026-12-17/
+
+Constraints:
+  - 场景 XML 必须由 generate_pick_back_place_front_scene.py 重新生成，禁止手改；place_big 与 pick_big 在机械臂后方沿 y 轴并排（同一 x、y 分列、间距 ≥0.05 m），sky 随新布局重新选点；三块均需满足顶面 IK 可达、与机械臂/其他块最小几何距离 ≥5 mm、初始 300 步静止误差 ≤10 mm、不在 cam_left/cam_right 视野内
+  - 绿色区域保持中心 (0.75, 0.20)、0.5 m × 0.5 m、z=0 平面，不改尺寸与位置；绿色区域初始为空
+  - 绿色中心检测必须来自真实图像：绿色 HSV 掩码 + 轮廓质心 + 相机 TF/地面平面 z=0 反投影（双目深度仅校验），发布 target_face_ground（child_frame_id 同名，position_source 新增 POS_GROUND_CENTER=4）；禁止用固定坐标冒充视觉结果
+  - 保持现有三路视觉语义不变：target_face_big（layered）、target_face_big_top、target_face_sky；红蓝检测的精度与速度不得回退
+  - vision step 为单一 step：action=start|switch|stop，mode=ground|big_top|all|idle；start/switch 调用 detector 的 set_detection_mode 服务后等待目标连续 3 帧有效（timeout 默认 5 s），stop 切 idle 并清空任务侧缓存；detector 默认模式 all，其他场景不受影响
+  - 任务塔形：place_big 底层、pick_big 中层、sky 顶层；三层都用固定关节角抓取；第一层工具 -z 顶放，第二、三层工具水平侧放，沿用已验证的 orientation [0.0, -0.7071067811865476, 0.0, 0.7071067811865476]；每层抓块前先 box_look 缓存，box_move 用 use_cached_snapshot: true；放置先到目标上方 0.10 m，再 cart_move -z 0.10 m / 4 s
+  - 进程管理：测试时同一时间只允许一套 pick_back_place_front_sim 仿真（1 个 MuJoCo + 1 个 usb_stereo_detector + 1 个 task_runner），禁止同时启动多套仿真或额外检测进程；每轮测试结束 kill 全部相关进程并用 pgrep -f 'mujoco|usb_stereo_detector|task_runner' 复核无残留；仿真统一使用 ROS_DOMAIN_ID=77
+  - 遵守 CLAUDE.md 硬规则：ArmController::update() 与 FSM 的 enter/run/check_switch/exit 禁止 ROS 参数读写与动态内存分配；新增参数必须 auto_declare；idel / Paramter 不得重命名；统一用 ./build.sh 构建
+  - 不改控制器接口、URDF <ros2_control> 接口标签与插件 XML；不改其他场景 XML 与其他任务 YAML（handover_pick_place 等）
+  - 不得修改既有测试断言来“修复”失败；只允许新增测试
+
+Done when:
+  1. `python3 src/view/scripts/generate_pick_back_place_front_scene.py` 退出码 0；truth JSON 中 place_big/pick_big/sky 三项初始位置均 x<0，两个大地块同一 x、y 分列且间距 ≥0.05 m，绿色区域无块；`python3 src/view/scripts/check_pick_back_place_front_scene.py` 输出 PASS
+  2. detector.yaml 新增 ground_child_frame_id / ground_target_topic（默认 target_face_ground）与 detection_mode（默认 all）；SetDetectionMode 服务定义与 contracts 更新；绿色检测新增单元测试通过
+  3. vision step 单元测试通过：action/mode 校验、start/switch 等待连续 3 帧、超时失败、stop 进 idle；task 层既有测试无回归
+  4. `./build.sh --packages-select robot_msgs arm_controller arm_model launch_pack view tasks` 退出码 0；`python3 -m pytest src/view/view/usb_stereo/test -q` 无回归
+  5. pick_back_place_front.yaml 按“任务流程（逐层）”生成：第一层 vision start(ground)+box_look target_face_ground，第二层 vision switch(big_top)+box_look target_face_big_top，第三层复用 big_top 仅 box_look target_face_big_top，最后 vision stop；每层抓块前缓存、放置前上方 0.10 m、下移 0.10 m/4 s
+  6. `ROS_DOMAIN_ID=77 ros2 launch launch_pack pick_back_place_front_sim.launch.py headless:=true exit_when_idle:=true` 无人工干预跑完：三次 box_move 均成功、无目标超时；`/target_face_ground` 实测 valid=true、position_source=POS_GROUND_CENTER，位置与真值 (0.75, 0.20, 0) 水平误差 ≤0.02 m
+  7. `/grasp_block_state/free_joint_states` 最终 place_big ≈ (0.75, 0.20, 0.175) 水平偏差 ≤0.02 m、pick_big ≈ (0.75, 0.20, 0.525) ≤0.03 m、sky ≈ (0.75, 0.20, 0.80) ≤0.03 m，各块高度 ±0.01 m，塔形稳定无穿插
+  8. 测试结束后 pgrep 复核无 mujoco / usb_stereo_detector / task_runner 残留；文档同步（execute 场景篇、ADR、changelog 及索引），`python3 docs/tools/check_docs.py` 退出码 0
+
+Stop if:
+  - `./build.sh` 连续两次失败且无法定位到本改动文件
+  - 仿真启动后 60 s 内 /target_face_ground 持续 valid=false，或第一个 box_move 超时
+  - 任何既有 usb_stereo 场景或既有测试出现回归（不得通过修改既有测试断言规避）
+  - 完成目标需要修改控制器接口、URDF <ros2_control> 标签、插件 XML 或实机标定文件
+  - 场景脚本找不到满足约束的 place_big/pick_big 并排位置或 sky 位置（不得退回前方布局或放宽约束）
+  - 实现中发现只能用固定坐标替代绿色视觉才能跑通（停止并汇报，不得绕过）
+  - 发现多套仿真/检测进程并发或测试结束仍有残留且无法清理（先清理再继续；无法清理则停止汇报）

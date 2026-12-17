@@ -150,6 +150,10 @@ public:
             "big_top_target_face_topic", robot_msgs::contracts::kTargetFaceBigTopTopic);
         sky_target_face_topic_   = declare_parameter<std::string>(
             "sky_target_face_topic", robot_msgs::contracts::kTargetFaceSkyTopic);
+        ground_target_face_topic_ = declare_parameter<std::string>(
+            "ground_target_face_topic", robot_msgs::contracts::kTargetFaceGroundTopic);
+        detection_mode_service_  = declare_parameter<std::string>(
+            "detection_mode_service", robot_msgs::contracts::kDetectionModeService);
         tasks_config_            = declare_parameter<std::string>("tasks_config", default_tasks_config());
         task_sequence_           = declare_parameter<std::string>("task_sequence", "");
         startup_timeout_         = declare_parameter<double>("startup_timeout", 10.0);
@@ -236,6 +240,8 @@ public:
         options.big_target_face_topic   = big_target_face_topic_;
         options.big_target_top_face_topic = big_top_target_face_topic_;
         options.sky_target_face_topic   = sky_target_face_topic_;
+        options.ground_target_face_topic = ground_target_face_topic_;
+        options.detection_mode_service  = detection_mode_service_;
         options.controller_idle_timeout = controller_idle_timeout_;
 
         auto controller_client = std::make_unique<ControllerStateClient>(
@@ -247,7 +253,7 @@ public:
             shared_from_this(), base_frame_, ee_frame_, controller_node_);
         auto target_face_provider = std::make_unique<TargetFaceProvider>(
             shared_from_this(), target_face_topic_, big_target_face_topic_,
-            big_top_target_face_topic_, sky_target_face_topic_);
+            big_top_target_face_topic_, sky_target_face_topic_, ground_target_face_topic_);
         auto ctx = std::make_unique<TaskContext>(
             options, *controller_client, *joint_state_provider, *trajectory_sink, *frame_provider,
             *target_face_provider);
@@ -344,6 +350,8 @@ private:
     std::string big_target_face_topic_;      ///< 大地块视觉目标面话题
     std::string big_top_target_face_topic_;  ///< 大地块顶面（堆塔）目标面话题
     std::string sky_target_face_topic_;      ///< 天空块视觉目标面话题
+    std::string ground_target_face_topic_;   ///< 绿色区域中心目标面话题
+    std::string detection_mode_service_;     ///< 检测模式服务名
     std::string tasks_config_;               ///< 任务配置文件路径
     std::string task_sequence_;              ///< 要执行的序列名
     std::string task_status_topic_;          ///< 任务状态话题名

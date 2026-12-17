@@ -29,7 +29,8 @@ bool JointMoveHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.offset || usage.action || usage.orientation || usage.frame || usage.tool_offset || usage.ui
+    if (usage.offset || usage.action || usage.mode || usage.timeout || usage.orientation || usage.frame
+        || usage.tool_offset || usage.ui
         || usage.waypoints) {
         return fail("joint_move accepts only 'to' or 'target'");
     }

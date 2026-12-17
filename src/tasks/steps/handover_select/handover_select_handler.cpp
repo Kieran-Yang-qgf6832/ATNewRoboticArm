@@ -63,7 +63,8 @@ bool HandoverSelectHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.offset || usage.action || usage.orientation || usage.frame
+    if (usage.to || usage.target || usage.offset || usage.action || usage.mode || usage.timeout
+        || usage.orientation || usage.frame
         || usage.tool_offset || usage.ui || usage.position || usage.max_drift || usage.waypoints
         || usage.places) {
         return fail("handover_select accepts only 'duration' / 'tolerance'");

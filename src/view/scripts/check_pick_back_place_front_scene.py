@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""后抓前放六轴双目场景验收。
+"""绿色中心三块堆塔六轴双目场景验收。
 
 检查项：
-1. MJCF 能被 MuJoCo 加载，块初始位姿与 truth 一致；
-2. 绿色地面为 0.5m×0.5m、不参与碰撞，place_big 完整在框内，base_link 在框外；
-3. 双目识别只检出前方 place_big，位置误差在 20 mm 内；
-4. place_big 八个角点完整投影在左右目画面内且留边 >= 10 px；
-5. 放宽模型下 pick_big 顶面抓取、place_big 顶面放置的 5D IK 可达；
-   标准限位模型结果单独打印，不作为通过门槛；
-6. 抓取/放置 IK 位姿下，base~link5 与目标块无几何碰撞。
+1. MJCF 能被 MuJoCo 加载，三块初始位姿与 truth 一致，初始静止误差 <= 10 mm；
+2. 两个大地块均在机械臂后方（x<0）、同一 x、沿 y 分列且边缘间距 >= 0.05 m；
+3. 三块均不在双目视野内，且与机械臂初始几何距离 >= 5 mm；
+4. 绿色区域中心 (0.75, 0.20)、0.5 m × 0.5 m、不参与碰撞，区域内无块；
+5. 双目识别不检出后方块；绿色区域中心检测（RGB HSV + 地面反投影）误差 <= 20 mm；
+6. 三块顶面抓取（放宽模型）5D IK 可达。
 
 用法（在仓库根）：
     python3 src/view/scripts/check_pick_back_place_front_scene.py
@@ -32,7 +31,8 @@ sys.path.insert(0, str(ROOT / 'src' / 'view' / 'usb_view'))
 
 import mujoco  # noqa: E402
 from usb_view import geometry  # noqa: E402
-from usb_view.vision import StereoRig, recognize  # noqa: E402
+from usb_view.vision import StereoRig, compute_disparity, recognize  # noqa: E402
+from usb_view.vision import ground  # noqa: E402
 
 MODEL_DIR = ROOT / 'src' / 'arm_model' / 'model'
 TRUTH = MODEL_DIR / 'stereo_truth' / 'scene_vision_stereo_pick_back_place_front.json'
@@ -44,6 +44,8 @@ POS_TOL = 0.005
 AXIS_TOL_DEG = 5.0
 IMAGE_MARGIN_PX = 10.0
 DETECTION_TOL_M = 0.02
+GROUND_TOL_M = 0.02
+BIG_GAP_MIN_M = 0.05
 SGBM = {'num_disparities': 48, 'block_size': 7}
 ROBOT_BODIES = ('base_link', 'link1', 'link2', 'link3', 'link4', 'link5')
 
@@ -72,12 +74,11 @@ ENV = _ik_environment()
 
 
 def _tool_quat(normal, yaw_deg):
+    """构造 link6 姿态：+Z = 面外法线（工具 -Z 指向块内），+X 按 yaw 取向。"""
     yaw = math.radians(float(yaw_deg))
     axis_x = np.array([math.cos(yaw), math.sin(yaw), 0.0])
-    axis_z = np.array([0.0, 0.0, 1.0])
-    into = -np.asarray(normal, dtype=float)
-    tool_x = axis_x.copy() if abs(float(into[2])) > 0.9 else axis_z.copy()
-    tool_x = tool_x - into * float(into @ tool_x)
+    into = np.asarray(normal, dtype=float)
+    tool_x = axis_x - into * float(into @ axis_x)
     tool_x /= np.linalg.norm(tool_x)
     tool_y = np.cross(into, tool_x)
     return geometry.matrix_to_quat_wxyz(np.column_stack([tool_x, tool_y, into]))
@@ -97,25 +98,26 @@ def ik_top_face(block, urdf_path):
     center = np.asarray(block['position'], dtype=float)
     face_center = center + np.array([0.0, 0.0, block['size'][2] / 2.0])
     target = face_center + TOOL_OFFSET * normal
-    values = ['%.9f' % value for value in target.tolist()
-              + _rotvec(_tool_quat(normal, block['yaw_deg']))]
-    for seed in SEEDS:
-        args = [str(IK_BIN), '--once', '--axis', '--tool-axis', 'minus_z',
-                '--accept-axis', '%.3f' % AXIS_TOL_DEG,
-                '--accept-position', '%.6f' % POS_TOL, str(urdf_path)] + values \
-            + ['%.9f' % value for value in seed]
-        result = subprocess.run(args, capture_output=True, text=True,
-                                timeout=30, env=ENV)
-        if 'converged  = yes' not in result.stdout:
-            continue
-        match = re.search(r'solution\s*=\s*\[([^\]]+)\]', result.stdout)
-        if not match:
-            continue
-        return {
-            'reachable': True,
-            'solution': [float(value) for value in match.group(1).split(',')],
-            'seed': seed,
-        }
+    for roll_deg in range(-180, 180, 15):
+        values = ['%.9f' % value for value in target.tolist()
+                  + _rotvec(_tool_quat(normal, roll_deg))]
+        for seed in SEEDS:
+            args = [str(IK_BIN), '--once', '--axis', '--tool-axis', 'minus_z',
+                    '--accept-axis', '%.3f' % AXIS_TOL_DEG,
+                    '--accept-position', '%.6f' % POS_TOL, str(urdf_path)] + values \
+                + ['%.9f' % value for value in seed]
+            result = subprocess.run(args, capture_output=True, text=True,
+                                    timeout=30, env=ENV)
+            if 'converged  = yes' not in result.stdout:
+                continue
+            match = re.search(r'solution\s*=\s*\[([^\]]+)\]', result.stdout)
+            if not match:
+                continue
+            return {
+                'reachable': True,
+                'solution': [float(value) for value in match.group(1).split(',')],
+                'seed': seed,
+            }
     return {'reachable': False, 'solution': None, 'seed': None}
 
 
@@ -158,7 +160,59 @@ def _min_robot_distance(model, data, block_name):
                for robot_body in ROBOT_BODIES)
 
 
-def _projection_margins(block, camera):
+def _rotated_footprint(block):
+    half = np.asarray(block['size'], dtype=float)[:2] / 2.0
+    yaw = math.radians(float(block['yaw_deg']))
+    rotation = np.array([
+        [math.cos(yaw), -math.sin(yaw)],
+        [math.sin(yaw), math.cos(yaw)],
+    ])
+    corners = []
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            corners.append(rotation @ np.array([sx * half[0], sy * half[1]])
+                           + np.asarray(block['position'][:2], dtype=float))
+    corners = np.asarray(corners)
+    return corners[:, 0].min(), corners[:, 0].max(), corners[:, 1].min(), corners[:, 1].max()
+
+
+def _planar_distance(block, center, size):
+    xmin, xmax, ymin, ymax = _rotated_footprint(block)
+    gxmin = center[0] - size[0] / 2.0
+    gxmax = center[0] + size[0] / 2.0
+    gymin = center[1] - size[1] / 2.0
+    gymax = center[1] + size[1] / 2.0
+    dx = max(gxmin - xmax, xmin - gxmax, 0.0)
+    dy = max(gymin - ymax, ymin - gymax, 0.0)
+    return float(math.hypot(dx, dy))
+
+
+def _projection_margin_rect(center, size, camera):
+    half = np.asarray(size, dtype=float)[:2] / 2.0
+    corners = np.array([
+        [center[0] + sx * half[0], center[1] + sy * half[1], 0.0]
+        for sx in (-1.0, 1.0)
+        for sy in (-1.0, 1.0)
+    ])
+    rotation = np.asarray(geometry.look_at_rotation(
+        camera['position'], camera['target']))
+    cx = camera['image_width'] / 2.0
+    cy = camera['image_height'] / 2.0
+    focal = (camera['image_height'] / 2.0) / math.tan(
+        math.radians(camera['fovy_deg']) / 2.0)
+    margins = []
+    for position in (camera['left_position'], camera['right_position']):
+        uv, depth = geometry.project_points(
+            corners, rotation, np.asarray(position), cx, cy, focal)
+        if np.any(depth <= 0.05):
+            return -1.0
+        margins.append(min(
+            uv[:, 0].min(), camera['image_width'] - uv[:, 0].max(),
+            uv[:, 1].min(), camera['image_height'] - uv[:, 1].max()))
+    return float(min(margins))
+
+
+def _block_in_view(block, camera):
     rotation = np.asarray(geometry.look_at_rotation(
         camera['position'], camera['target']))
     center = np.asarray(block['position'], dtype=float)
@@ -173,19 +227,47 @@ def _projection_margins(block, camera):
     cy = camera['image_height'] / 2.0
     focal = (camera['image_height'] / 2.0) / math.tan(
         math.radians(camera['fovy_deg']) / 2.0)
-    left_uv, left_depth = geometry.project_points(
-        corners, rotation, np.asarray(camera['left_position']), cx, cy, focal)
-    right_rotation = rotation
-    right_uv, right_depth = geometry.project_points(
-        corners, right_rotation, np.asarray(camera['right_position']), cx, cy, focal)
-    margins = []
-    for uv, depth in ((left_uv, left_depth), (right_uv, right_depth)):
-        if np.any(depth <= 0.05):
-            return -1.0
-        margins.append(min(
-            uv[:, 0].min(), camera['image_width'] - uv[:, 0].max(),
-            uv[:, 1].min(), camera['image_height'] - uv[:, 1].max()))
-    return float(min(margins))
+    for position in (camera['left_position'], camera['right_position']):
+        uv, depth = geometry.project_points(
+            corners, rotation, np.asarray(position), cx, cy, focal)
+        inside = (
+            (uv[:, 0] >= 0.0) & (uv[:, 0] <= camera['image_width'])
+            & (uv[:, 1] >= 0.0) & (uv[:, 1] <= camera['image_height'])
+            & (depth > 0.05)
+        )
+        if np.any(inside):
+            return True
+    return False
+
+
+def _check_layout(truth, blocks):
+    failures = []
+    if 'stack_order' not in truth:
+        failures.append('truth 缺少 stack_order')
+        return failures
+    names = truth['stack_order']
+    for name in names:
+        block = blocks[name]
+        print('布局 %s: x=%.3f（要求 < 0）' % (name, block['position'][0]))
+        if block['position'][0] >= 0.0:
+            failures.append('%s 不在机械臂后方' % name)
+    if len(names) < 2:
+        return failures
+    first = blocks[names[0]]
+    second = blocks[names[1]]
+    same_x = abs(float(first['position'][0]) - float(second['position'][0])) <= 1e-6
+    gap = abs(float(first['position'][1]) - float(second['position'][1])) \
+        - 0.5 * (float(first['size'][1]) + float(second['size'][1]))
+    print('两个大地块: 同一 x=%s, y=%.3f/%.3f, 边缘间距 %.4f m（要求 >= %.2f）'
+          % (same_x, first['position'][1], second['position'][1], gap, BIG_GAP_MIN_M))
+    if not same_x:
+        failures.append('两个大地块不在同一 x')
+    if gap < BIG_GAP_MIN_M - 1e-6:
+        failures.append('两个大地块边缘间距不足 0.05 m')
+    for name in names:
+        if _block_in_view(blocks[name], truth['camera']):
+            failures.append('%s 出现在双目视野内' % name)
+    return failures
 
 
 def _check_ground_patch(model, data, truth, blocks):
@@ -210,31 +292,20 @@ def _check_ground_patch(model, data, truth, blocks):
         failures.append('绿色地面尺寸与 truth 不一致')
     if int(model.geom_contype[gid]) != 0 or int(model.geom_conaffinity[gid]) != 0:
         failures.append('绿色地面不应参与碰撞')
+    if abs(expected_position[0] - 0.75) > 1e-6 or abs(expected_position[1] - 0.20) > 1e-6:
+        failures.append('绿色区域中心不是 (0.75, 0.20)')
 
-    place = blocks[truth['place_block']]
-    half = np.asarray(place['size'], dtype=float) / 2.0
-    yaw = math.radians(float(place['yaw_deg']))
-    rotation = np.array([
-        [math.cos(yaw), -math.sin(yaw)],
-        [math.sin(yaw), math.cos(yaw)],
-    ])
-    corners = []
-    for sx in (-1.0, 1.0):
-        for sy in (-1.0, 1.0):
-            corners.append((rotation @ np.array([sx * half[0], sy * half[1]])
-                            + np.asarray(place['position'][:2], dtype=float)))
-    corners = np.asarray(corners)
-    xmin = position[0] - size[0]
-    xmax = position[0] + size[0]
-    ymin = position[1] - size[1]
-    ymax = position[1] + size[1]
-    margin = float(min(corners[:, 0].min() - xmin, xmax - corners[:, 0].max(),
-                       corners[:, 1].min() - ymin, ymax - corners[:, 1].max()))
-    print('place_big 入框最小边距: %.4f m（要求 >= 0.01）' % margin)
-    if margin < 0.01:
-        failures.append('place_big 未完整位于绿色地面内')
+    for name, block in blocks.items():
+        distance = _planar_distance(block, expected_position[:2], patch['size'][:2])
+        print('%s 与绿色区域平面距离: %.4f m（要求 > 0）' % (name, distance))
+        if distance <= 0.0:
+            failures.append('绿色区域内存在块 %s' % name)
 
     base = np.array([0.0, 0.0])
+    xmin = expected_position[0] - expected_half[0]
+    xmax = expected_position[0] + expected_half[0]
+    ymin = expected_position[1] - expected_half[1]
+    ymax = expected_position[1] + expected_half[1]
     nearest = np.array([
         np.clip(base[0], xmin, xmax),
         np.clip(base[1], ymin, ymax),
@@ -254,39 +325,33 @@ def _detection_result(model, data, camera, truth):
             params={'zone_center': truth['zone_center'], 'sgbm': SGBM})
     finally:
         rig.close()
-    visible_blocks = [block for block in truth['blocks']
-                      if block['name'] in truth.get('visible_blocks', [])]
-    matched = []
-    for block in visible_blocks:
-        candidates = [det for det in detections
-                      if det.category == block['category']]
-        if not candidates:
-            matched.append((block['name'], None))
-            continue
-        det = min(candidates, key=lambda item: float(np.linalg.norm(
-            np.asarray(item.position) - np.asarray(block['position']))))
-        error = float(np.linalg.norm(
-            np.asarray(det.position) - np.asarray(block['position'])))
-        matched.append((block['name'], error))
-    unexpected = []
-    for det in detections:
-        nearest = min(truth['blocks'], key=lambda block: float(np.linalg.norm(
-            np.asarray(det.position) - np.asarray(block['position']))))
-        if nearest['name'] not in truth.get('visible_blocks', []):
-            unexpected.append(nearest['name'])
     return {
         'detections': [
             {'category': det.category,
              'position': np.asarray(det.position, dtype=float).tolist(),
              'visible_pixels': int(det.visible_pixels)}
             for det in detections],
-        'matched': matched,
-        'unexpected': sorted(set(unexpected)),
     }
 
 
+def _ground_detection_result(model, data, camera, truth):
+    rig = StereoRig(camera)
+    try:
+        left, right = rig.render(model, data)
+        disparity = compute_disparity(left, right, SGBM['num_disparities'],
+                                      SGBM['block_size'])
+        result = ground.detect_ground_center(left, rig, disparity)
+    finally:
+        rig.close()
+    if result is None:
+        return None, float('inf')
+    expected = np.asarray(truth['ground_patch']['center'][:2], dtype=float)
+    error = float(np.linalg.norm(np.asarray(result.center[:2]) - expected))
+    return result, error
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='后抓前放场景验收')
+    parser = argparse.ArgumentParser(description='绿色中心三块堆塔场景验收')
     parser.add_argument('--truth', default=str(TRUTH))
     args = parser.parse_args(argv)
     truth = json.loads(Path(args.truth).read_text(encoding='utf-8'))
@@ -316,36 +381,44 @@ def main(argv=None):
         if clearance < 0.005:
             failures.append('块 %s 与机械臂初始几何重叠' % block['name'])
 
+    failures.extend(_check_layout(truth, blocks))
+
     sky_name = truth.get('sky_block')
-    if sky_name and sky_name in blocks and truth['pick_block'] in blocks:
-        distance = _min_body_distance(model, data, sky_name, truth['pick_block'])
-        print('%s 与 %s 最小几何距离: %.4f m（要求 >= 0.005）'
-              % (sky_name, truth['pick_block'], distance))
-        if distance < 0.005:
-            failures.append('%s 与 %s 初始几何重叠' % (sky_name, truth['pick_block']))
+    if sky_name and sky_name in blocks:
+        for other in truth.get('stack_order', []):
+            if other == sky_name:
+                continue
+            distance = _min_body_distance(model, data, sky_name, other)
+            print('%s 与 %s 最小几何距离: %.4f m（要求 >= 0.005）'
+                  % (sky_name, other, distance))
+            if distance < 0.005:
+                failures.append('%s 与 %s 初始几何重叠' % (sky_name, other))
 
     failures.extend(_check_ground_patch(model, data, truth, blocks))
 
-    detection = _detection_result(model, data, camera, truth)
-    print('检测结果: %s' % detection['detections'])
-    for name, error in detection['matched']:
-        print('检测匹配 %s: %s' % (
-            name, '未检出' if error is None else 'error=%.2f mm' % (error * 1000.0)))
-        if error is None or error > DETECTION_TOL_M:
-            failures.append('可见块 %s 检测失败' % name)
-    if detection['unexpected']:
-        failures.append('检出了视野外块: %s' % detection['unexpected'])
-
-    place_block = blocks[truth['place_block']]
-    margin = _projection_margins(place_block, camera)
-    print('place_big 双目投影最小边距: %.1f px（要求 >= %.0f）'
+    margin = _projection_margin_rect(
+        truth['ground_patch']['center'][:2], truth['ground_patch']['size'][:2], camera)
+    print('绿色区域双目投影最小边距: %.1f px（要求 >= %.0f）'
           % (margin, IMAGE_MARGIN_PX))
     if margin < IMAGE_MARGIN_PX:
-        failures.append('place_big 投影不完整')
+        failures.append('绿色区域投影不完整')
 
-    ik_blocks = [truth['pick_block'], truth['place_block']]
-    if sky_name and sky_name in blocks:
-        ik_blocks.append(sky_name)
+    detection = _detection_result(model, data, camera, truth)
+    print('红蓝检测结果: %s' % detection['detections'])
+    if detection['detections']:
+        failures.append('后方块不应出现在双目视野内')
+
+    ground_result, ground_error = _ground_detection_result(model, data, camera, truth)
+    if ground_result is None:
+        failures.append('绿色区域中心检测失败')
+    else:
+        print('绿色中心检测: center=%s error=%.2f mm（要求 <= %.0f mm）'
+              % (np.round(ground_result.center, 4).tolist(),
+                 ground_error * 1000.0, GROUND_TOL_M * 1000.0))
+        if ground_error > GROUND_TOL_M:
+            failures.append('绿色区域中心检测误差超限')
+
+    ik_blocks = truth.get('stack_order', list(blocks))
     for block_name in ik_blocks:
         block = blocks[block_name]
         pregrasp = ik_top_face(block, URDF_PREGRASP)

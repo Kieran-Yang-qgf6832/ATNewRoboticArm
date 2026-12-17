@@ -99,6 +99,15 @@ public:
     virtual bool latest_target_face(const std::string& frame, robot_msgs::msg::TargetFace* msg) const = 0;
 };
 
+/// 检测器输出模式切换（usb_stereo 的 set_detection_mode 服务）
+class IDetectionModeClient {
+public:
+    virtual ~IDetectionModeClient() = default;
+
+    /// 切换检测模式：all / ground / big_top / idle
+    virtual bool set_detection_mode(const std::string& mode, std::string* error) = 0;
+};
+
 class IToolSink {
 public:
     virtual ~IToolSink() = default;

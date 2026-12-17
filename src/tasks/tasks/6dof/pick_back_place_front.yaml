@@ -1,30 +1,53 @@
 name: pick_back_place_front
-description: 六轴后抓前放两级堆塔：pick_big 顶吸放到 place_big 顶面，sky 顶吸放到 pick_big 顶面，回全零直立
+description: 绿色中心视觉引导三块堆塔：place_big 底层顶抓顶放，pick_big 中层顶抓侧放，sky 顶层顶抓侧放，结束回全零直立
 points:
+  place_above: [0.301886844, 0.385229945, -0.951755638, 1.860413495, -0.017175355]
+  place_grasp: [0.302012998, 0.355855751, -1.197164120, 1.644313386, -0.017795704]
   pick_above: [2.648324869, -0.500108368, 0.795893209, -1.788409082, -0.017139360]
   pick_grasp: [2.648324869, -0.460457283, 1.059632164, -1.564321213, -0.017139360]
   place_coarse: [0.544071035, 0.055575841, 1.367224805, -0.201965369, 0.526931675]
-  sky_above: [-2.799000, -1.088000, 0.178000, -1.818000, -0.018000]
-  sky_grasp: [-2.799000, -1.008000, 0.455000, -1.621000, -0.019000]
+  place_coarse_top: [0.305000000, -0.167300000, 1.001800000, -1.915400000, -0.017900000]
+  home: [0.0, 0.0, 0.0, 0.0, 0.0]
+  sky_above: [0.634583023, 1.076548543, -0.094108492, 2.004939990, -0.028339249]
+  sky_grasp: [0.632395891, 0.962948283, -0.515820544, 1.717599243, -0.010800883]
   sky_place_coarse: [-2.678300, 0.216200, -0.787200, 0.624500, -0.480400]
 steps:
 - {type: reset}
-- {type: box_look, frame: target_face_big}
-- {type: joint_move, to: pick_above, duration: 5.0, tolerance: 0.02}
+- {type: vision, action: start, mode: ground, timeout: 5.0}
+- {type: box_look, frame: target_face_ground}
+- {type: joint_move, to: place_above, duration: 5.0, tolerance: 0.02}
+- {type: joint_move, to: place_grasp, duration: 3.0, tolerance: 0.02}
+- {type: tool, action: suck, payload: big}
+- {type: wait, duration: 0.5}
+- {type: cart_move, offset: [0.0, 0.0, 0.10], duration: 2.0, tolerance: 0.01}
+- {type: joint_move, to: place_coarse_top, duration: 6.0, tolerance: 0.02}
+- type: box_move
+  frame: target_face_ground
+  use_cached_snapshot: true
+  tool_offset: 0.039
+  offset: [0.0, 0.0, 0.45]
+  duration: 4.0
+  tolerance: 0.01
+- {type: cart_move, offset: [0.0, 0.0, -0.10], duration: 4.0, tolerance: 0.01}
+- {type: tool, action: release}
+- {type: cart_move, offset: [0.0, 0.0, 0.10], duration: 2.0, tolerance: 0.02}
+- {type: vision, action: switch, mode: big_top, timeout: 5.0}
+- {type: box_look, frame: target_face_big_top}
+- {type: joint_move, to: pick_above, duration: 6.0, tolerance: 0.02}
 - {type: joint_move, to: pick_grasp, duration: 3.0, tolerance: 0.02}
 - {type: tool, action: suck, payload: big}
 - {type: wait, duration: 0.5}
 - {type: cart_move, offset: [0.0, 0.0, 0.10], duration: 2.0, tolerance: 0.01}
 - {type: joint_move, to: place_coarse, duration: 6.0, tolerance: 0.02}
 - type: box_move
-  frame: target_face_big
+  frame: target_face_big_top
   use_cached_snapshot: true
   tool_offset: 0.039
-  offset: [-0.175, 0.1085, 0.275]
+  offset: [-0.183, -0.006, 0.275]
   orientation: [0.0, -0.7071067811865476, 0.0, 0.7071067811865476]
-  duration: 2.0
-  tolerance: 0.01
-- {type: cart_move, offset: [0.0, 0.0, -0.095], duration: 2.0, tolerance: 0.01}
+  duration: 4.0
+  tolerance: 0.02
+- {type: cart_move, offset: [0.0, 0.0, -0.10], duration: 2.0, tolerance: 0.01}
 - {type: tool, action: release}
 - {type: cart_move, offset: [-0.10, 0.0, 0.0], duration: 2.0, tolerance: 0.02}
 - {type: box_look, frame: target_face_big_top}
@@ -39,13 +62,14 @@ steps:
   frame: target_face_big_top
   use_cached_snapshot: true
   tool_offset: 0.039
-  offset: [-0.10, -0.045, 0.150]
+  offset: [-0.100, 0.015, 0.150]
   orientation: [0.0, -0.7071067811865476, 0.0, 0.7071067811865476]
   duration: 4.0
-  tolerance: 0.01
-- {type: cart_move, offset: [0.0, 0.0, -0.05], duration: 2.0, tolerance: 0.01}
+  tolerance: 0.02
+# - {type: cart_move, offset: [0.0, 0.0, 0.10], duration: 2.0, tolerance: 0.01}
+- {type: cart_move, offset: [0.0, 0.0, -0.045], duration: 4.0, tolerance: 0.01}
 - {type: tool, action: release}
-- {type: cart_move, offset: [0.0, 0.0, 0.05], duration: 2.0, tolerance: 0.02}
+- {type: vision, action: stop}
 - {type: idel}
 - {type: reset}
 - {type: idel}

@@ -31,7 +31,8 @@ bool BoxLookHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.action || usage.orientation || usage.position || usage.max_drift
+    if (usage.to || usage.target || usage.action || usage.mode || usage.timeout || usage.orientation
+        || usage.position || usage.max_drift
         || usage.ui || usage.waypoints || usage.offset || usage.tool_offset || usage.use_cached_snapshot
         || usage.places || usage.payloads) {
         return fail("box_look accepts only 'duration' / 'tolerance' / 'frame'");

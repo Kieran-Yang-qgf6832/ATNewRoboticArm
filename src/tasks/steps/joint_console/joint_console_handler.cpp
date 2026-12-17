@@ -25,7 +25,8 @@ bool JointConsoleHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.offset || usage.action || usage.orientation || usage.frame
+    if (usage.to || usage.target || usage.offset || usage.action || usage.mode || usage.timeout
+        || usage.orientation || usage.frame
         || usage.tool_offset || usage.waypoints) {
         return fail("joint_console accepts only 'duration' (the default motion time) and 'tolerance'");
     }

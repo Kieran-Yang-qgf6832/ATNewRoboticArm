@@ -1,6 +1,6 @@
 <mujoco model="robotic_arm_vision_stereo_pick_back_place_front">
   <!--
-    场景身份：6dof 双目场景矩阵，后抓前放演示：机械臂后方 pick_big 顶面抓取，前方 place_big 顶面放置，后方 sky 二级堆塔；三可搬块（seed 20261216）；机械臂 base_link 保持在原点
+    场景身份：6dof 双目场景矩阵，绿色中心三块堆塔：机械臂后方 place_big/pick_big 沿 y 并排，sky 后方自动选点；绿色区域中心 (0.75, 0.20) 为放置目标（seed 20261216）；机械臂 base_link 保持在原点
     用途：usb_stereo 双目识别与 5D IK 离线验收（场景矩阵或专用检查脚本）
     状态：在用；由 view/scripts 下的场景生成脚本生成，改注释请同步脚本模板
   -->
@@ -35,30 +35,30 @@
     <!-- 放置保持 weld 的静态锚点；无几何、不参与碰撞。 -->
 
 
-    <camera name="cam_left" pos="-0.049581 0.328132 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
-    <camera name="cam_right" pos="-0.070419 0.271868 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
+    <camera name="cam_left" pos="-0.056324 0.329774 0.150000" xyaxes="-0.122527 -0.992465 0.000000 -0.301252 0.037192 0.952819" fovy="90.0" resolution="800 462"/>
+    <camera name="cam_right" pos="-0.063676 0.270226 0.150000" xyaxes="-0.122527 -0.992465 0.000000 -0.301252 0.037192 0.952819" fovy="90.0" resolution="800 462"/>
 
-    <body name="pick_big" pos="-0.650000 0.300000 0.175000" quat="0.999979 0.000000 0.000000 0.006516">
+    <body name="pick_big" pos="-0.650000 0.300000 0.175000" quat="0.969744 0.000000 0.000000 -0.244123">
       <joint type="free" name="pick_big_freejoint" damping="2.0" armature="0.01"/>
       <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
       <geom name="pick_big_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
 
-    <body name="place_big" pos="0.750000 0.200000 0.175000" quat="0.996877 0.000000 0.000000 -0.078966">
+    <body name="place_big" pos="-0.650000 -0.160000 0.175000" quat="0.992546 0.000000 0.000000 0.121869">
       <joint type="free" name="place_big_freejoint" damping="2.0" armature="0.01"/>
       <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
       <geom name="place_big_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
 
-    <body name="sky" pos="-0.850000 -0.350000 0.100000" quat="1.000000 0.000000 0.000000 0.000000">
+    <body name="sky" pos="-0.750000 -0.500000 0.100000" quat="0.970296 0.000000 0.000000 0.241922">
       <joint type="free" name="sky_freejoint" damping="2.0" armature="0.01"/>
       <inertial pos="0 0 0" mass="0.200" diaginertia="0.001333 0.001333 0.001333"/>
       <geom name="sky_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
       <geom name="sky_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
     <body name="place_anchor_pick_big" pos="-0.6500 0.3000 0.1750"/>
-    <body name="place_anchor_place_big" pos="0.7500 0.2000 0.1750"/>
-    <body name="place_anchor_sky" pos="-0.8500 -0.3500 0.1000"/>
+    <body name="place_anchor_place_big" pos="-0.6500 -0.1600 0.1750"/>
+    <body name="place_anchor_sky" pos="-0.7500 -0.5000 0.1000"/>
   </worldbody>
   <equality>
     <weld name="suction_weld_pick_big" body1="link6" body2="pick_big" active="false" solref="0.02 1"/>

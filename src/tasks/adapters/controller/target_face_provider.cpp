@@ -5,7 +5,8 @@
 TargetFaceProvider::TargetFaceProvider(rclcpp::Node::SharedPtr node, std::string target_face_topic,
                                        std::string big_target_face_topic,
                                        std::string big_top_target_face_topic,
-                                       std::string sky_target_face_topic)
+                                       std::string sky_target_face_topic,
+                                       std::string ground_target_face_topic)
     : node_(std::move(node)) {
     if (node_) {
         target_face_sub_ = node_->create_subscription<robot_msgs::msg::TargetFace>(
@@ -19,6 +20,9 @@ TargetFaceProvider::TargetFaceProvider(rclcpp::Node::SharedPtr node, std::string
             [this](const robot_msgs::msg::TargetFace::SharedPtr msg) { on_target_face(msg); });
         sky_target_face_sub_ = node_->create_subscription<robot_msgs::msg::TargetFace>(
             sky_target_face_topic, rclcpp::QoS(10),
+            [this](const robot_msgs::msg::TargetFace::SharedPtr msg) { on_target_face(msg); });
+        ground_target_face_sub_ = node_->create_subscription<robot_msgs::msg::TargetFace>(
+            ground_target_face_topic, rclcpp::QoS(10),
             [this](const robot_msgs::msg::TargetFace::SharedPtr msg) { on_target_face(msg); });
     }
 }

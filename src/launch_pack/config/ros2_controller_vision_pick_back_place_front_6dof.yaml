@@ -21,6 +21,8 @@ arm_controller:
           - "hold_weld_pick_big"
           - "hold_weld_place_big"
           - "hold_weld_sky"
+        # 堆塔场景：release 时按当前位姿激活 hold weld，避免侧放后的滑移翻倒。
+        activate_hold_on_release: true
         tool_cmd_topic: "/tool_cmd"
       grasp_block_state:
         type: "mujoco_ros2_control_plugins/FreeJointStatePublisherPlugin"

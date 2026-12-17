@@ -234,6 +234,11 @@ public:
 class FakeTargetFaces : public ITargetFaceProvider {
 public:
     bool latest_target_face(const std::string&, robot_msgs::msg::TargetFace* msg) const override {
+        if (!sequence.empty()) {
+            *msg = sequence.front();
+            sequence.pop_front();
+            return true;
+        }
         if (!have) {
             return false;
         }
@@ -241,8 +246,27 @@ public:
         return true;
     }
 
+    mutable std::deque<robot_msgs::msg::TargetFace> sequence;
     bool have{true};
     robot_msgs::msg::TargetFace target;
+};
+
+class FakeDetectionModeClient : public IDetectionModeClient {
+public:
+    bool set_detection_mode(const std::string& mode, std::string* error) override {
+        modes.push_back(mode);
+        if (!result) {
+            if (error != nullptr) {
+                *error = fail_message;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    std::vector<std::string> modes;
+    bool result{true};
+    std::string fail_message{"detector unavailable"};
 };
 
 class FakeToolSink : public IToolSink {

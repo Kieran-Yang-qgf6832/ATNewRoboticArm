@@ -30,7 +30,8 @@ bool BoxMoveHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.action || usage.position || usage.max_drift || usage.ui || usage.waypoints) {
+    if (usage.to || usage.target || usage.action || usage.mode || usage.timeout || usage.position
+        || usage.max_drift || usage.ui || usage.waypoints) {
         return fail(
             "box_move accepts only 'duration' / 'tolerance' / 'frame' / 'tool_offset' / 'offset' / 'orientation'");
     }

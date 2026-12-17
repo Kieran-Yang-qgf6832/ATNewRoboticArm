@@ -46,6 +46,7 @@ class BoxMotion;
 class BoxTargetResolver;
 class BoxTargetStore;
 class CartMotion;
+class DetectionModeClient;
 class JointConsoleMotion;
 class JointMotion;
 class PositionMotion;
@@ -191,6 +192,7 @@ private:
     std::unique_ptr<PregraspPlanner> pregrasp_planner_;
     std::unique_ptr<TimedStateMotion> timed_state_motion_;
     std::unique_ptr<ToolCommandPublisher> tool_publisher_;
+    std::unique_ptr<DetectionModeClient> detection_mode_client_;
     std::unique_ptr<rclcpp::SyncParametersClient> payload_client_; ///< /arm_controller 参数客户端
 
     std::unique_ptr<JointConsoleMotion> joint_console_motion_;

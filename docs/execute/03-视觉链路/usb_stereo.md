@@ -3,13 +3,16 @@
 ## 用途
 
 `view/view/usb_stereo/` 下的双目检测器，由 `view/usb_view/` 整包复制件提供识别算法。
-订阅左右两路 RGB 图像，**同一次识别**发布三路 `robot_msgs/TargetFace`
-与同名 TF：`target_face_big`、`target_face_big_top`、`target_face_sky`。
+订阅左右两路 RGB 图像，**同一次识别**发布四路 `robot_msgs/TargetFace`
+与同名 TF：`target_face_big`、`target_face_big_top`、`target_face_sky`、
+`target_face_ground`。
 `target_face_big` 按层选面：最底层（含单层）发顶面，其余层发最朝向机械臂基座的
 侧面（`big_face_mode:=frontal` 可回退为最正对相机的可见面）；`target_face_big_top`
 对同一次选中的大地块**始终**发顶面（`POS_BOX_TOP`、法线 +Z），与层数无关，供堆塔
-放置使用；天空块发顶面。三路 `pose.orientation` 的 +Z 都指向块内。旧的单路
-`target_face` 不再由 usb_stereo 发布（red_quad / r1_block 仍用同名话题）。
+放置使用；天空块发顶面；绿色区域中心发 `POS_GROUND_CENTER`。前三路
+`pose.orientation` 的 +Z 都指向块内，green 的 +Z 指向地面下方（工具 -z 对齐地面
+法线）。旧的单路 `target_face` 不再由 usb_stereo 发布（red_quad / r1_block 仍用同名
+话题）。四路发布可由 `detection_mode` 参数/服务切换（`all/ground/big_top/idle`）。
 
 ## 六轴仿真（低 CPU 模式）
 
@@ -80,6 +83,27 @@ TF 名与 `child_frame_id` 三者一致，参数为 `big_top_child_frame_id` /
 `sky_0`。换布局后先看 `/usb_stereo/detections` 的 `selected` 字段，再填真值。
 注意 tf 帧名与话题同名，`check_sim_vision` 的 `target_topic` 必须显式指定，
 不能再用默认的 `target_face`。
+
+### 绿色区域中心与检测模式
+
+`usb_view/vision/ground.py` 从同一帧左目图像检测绿色区域中心：
+
+- OpenCV HSV 绿色掩码（默认 `[[[55,105,90],[85,255,180]]]`，`green_ranges` 可覆盖），
+  3×3 开/闭滤波；
+- 最大轮廓面积需 ≥`ground_min_area_px`（默认 500）；
+- 轮廓内像素经相机 TF 与地面平面 z=0 反投影，取世界坐标包围盒 1%/99% 中心；
+- SGBM 视差只在绿色掩码内做粗校验（误差 >0.30 m 才判无效，有效样本 <5 跳过）；
+- 发布 `target_face_ground`：`valid=true`、`mode=SINGLE`、
+  `position_source=POS_GROUND_CENTER`（4）、`has_box=false`、TF 同名；
+  无绿色区域时发 `valid=false`。
+
+检测模式参数/服务：
+
+- `detection_mode`（默认 `all`）：初始模式；`all` 四路都发，`ground` 只发绿心，
+  `big_top` 只发大地块顶面，`idle` 四路全 invalid；
+- 服务 `~/set_detection_mode`（默认 `/usb_stereo_detector/set_detection_mode`）；
+  请求 `mode` 为 `all/ground/big_top/idle`，响应 `success/message`；
+- 模式只控制发布，不改变红蓝识别算法；`all` 模式与既有场景行为一致。
 
 进程管理：同一时刻只允许一个检测器；结束按顺序 Ctrl-C 终端 2、终端 1，确认
 `ps -eo pid,args | grep usb_stereo_detector` 无残留。检测循环只保留左右目最新帧，
@@ -257,18 +281,26 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 | `blue_ranges` | S 下限 100 | 蓝色 HSV 覆盖；默认值 S 下限 70 会把仿真相机背景当蓝色，`merge_blue_groups` 单帧拖到约 2 s |
 | `big_target_topic` | `target_face_big` | 大地块 TargetFace 话题 |
 | `sky_target_topic` | `target_face_sky` | 天空块 TargetFace 话题 |
+| `ground_target_topic` | `target_face_ground` | 绿色区域中心 TargetFace 话题 |
 | `big_child_frame_id` | `target_face_big` | 大地块 TF 子帧 |
 | `sky_child_frame_id` | `target_face_sky` | 天空块 TF 子帧 |
+| `ground_child_frame_id` | `target_face_ground` | 绿色区域中心 TF 子帧 |
 | `big_face_mode` | `layered` | 大地块选面：`layered`=最底层（含单层）顶面、其余层朝基座侧面；`frontal`=最正对相机可见面 |
+| `detection_mode` | `all` | 发布模式：`all`/`ground`/`big_top`/`idle` |
+| `green_ranges` | 空 | 绿色 HSV 覆盖；空 = `usb_view.vision.ground` 默认值 |
+| `ground_min_area_px` | 500 | 绿色区域最小轮廓面积（像素） |
 | `calibration_file` | 空 | 双目标定 JSON；`view_sim` 默认指向仿真标定 |
-| `detection_topic` | `/usb_stereo/detections` | JSON 诊断，含 `selected`、类别、`frame_age_s`、`dropped_pairs`、`process_ms` |
+| `detection_topic` | `/usb_stereo/detections` | JSON 诊断，含 `selected`、`ground`、类别、`frame_age_s`、`dropped_pairs`、`process_ms` |
 
 ## 通过判据
 
 - 原版：`usb_view` pytest 57 项通过；`view/usb_stereo/test` 21 项通过
   （含新增 `test_latest_pair` 6 项；`test_scene` 依赖 MuJoCo 渲染环境，
   其 6dof 场景断言为历史遗留失败，HEAD 复跑同样失败）。
-- ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°。
+  绿色中心检测 `test_ground.py` 6 项通过（掩码、反投影回环、合成正方形中心、
+  小区域拒绝、深度一致/尖峰拒绝）。
+- ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°；
+  绿色中心 TF 与真值水平误差 ≤20mm（离线实测 5.12mm）。
 - 离线矩阵视觉：召回 ≥90%、位置均值 ≤20mm、yaw 均值 ≤10°（大块与天空块
   均按 90° 旋转对称比较）。
 - 离线 5D 抓取：顶面 + 四个侧面、每面 3×3 接触偏移；5D tool_axis 位置残差

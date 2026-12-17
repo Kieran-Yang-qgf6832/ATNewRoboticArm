@@ -27,7 +27,8 @@ bool TaskSpaceMoveHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.action || usage.orientation || usage.frame || usage.tool_offset || usage.ui
+    if (usage.to || usage.target || usage.action || usage.mode || usage.timeout || usage.orientation
+        || usage.frame || usage.tool_offset || usage.ui
         || usage.waypoints) {
         return fail(descriptor_.type + " accepts only 'offset'");
     }

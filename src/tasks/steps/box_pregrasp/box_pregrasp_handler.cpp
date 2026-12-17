@@ -49,7 +49,8 @@ bool BoxPregraspHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.action || usage.orientation || usage.position || usage.max_drift
+    if (usage.to || usage.target || usage.action || usage.mode || usage.timeout || usage.orientation
+        || usage.position || usage.max_drift
         || usage.ui || usage.waypoints) {
         return fail(
             "box_pregrasp accepts only 'duration' / 'tolerance' / 'frame' / 'tool_offset' / 'offset' "

@@ -391,6 +391,13 @@ void merge_step_defaults(Step* step, const Step& defaults) {
     if (step->action.empty()) {
         step->action = defaults.action;
     }
+    if (step->mode.empty()) {
+        step->mode = defaults.mode;
+    }
+    if (!step->has_timeout && defaults.has_timeout) {
+        step->timeout     = defaults.timeout;
+        step->has_timeout = true;
+    }
     if (step->to.empty()) {
         step->to = defaults.to;
     }

@@ -36,7 +36,8 @@ bool PosMoveHandler::validate(Step* step, std::string* error) const {
     if (!usage.to && !usage.position && step->position.empty()) {
         return fail("pos_move requires either 'to' (a position name) or 'position' ([x, y, z])");
     }
-    if (usage.offset || usage.target || usage.action || usage.frame || usage.tool_offset || usage.ui
+    if (usage.offset || usage.target || usage.action || usage.mode || usage.timeout || usage.frame
+        || usage.tool_offset || usage.ui
         || usage.waypoints) {
         return fail("pos_move accepts only 'to' / 'position' / 'orientation' / 'max_drift_deg'");
     }

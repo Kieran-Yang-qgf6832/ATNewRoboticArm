@@ -13,6 +13,8 @@ struct StepFieldUsage {
     bool to{false};
     bool offset{false};
     bool action{false};
+    bool mode{false};
+    bool timeout{false};
     bool orientation{false};
     bool frame{false};
     bool use_cached_snapshot{false};
@@ -29,6 +31,8 @@ struct StepFieldUsage {
         , to(!step.to.empty())
         , offset(!step.offset.empty())
         , action(!step.action.empty())
+        , mode(!step.mode.empty())
+        , timeout(step.has_timeout)
         , orientation(!step.orientation.empty())
         , frame(!step.frame.empty())
         , use_cached_snapshot(step.use_cached_snapshot)
@@ -41,7 +45,7 @@ struct StepFieldUsage {
 
     /// @return 是否使用了任何可选字段
     bool any() const {
-        return target || waypoints || to || offset || action || orientation || frame || use_cached_snapshot
-               || tool_offset || ui || position || max_drift || places || payloads;
+        return target || waypoints || to || offset || action || mode || timeout || orientation || frame
+               || use_cached_snapshot || tool_offset || ui || position || max_drift || places || payloads;
     }
 };

@@ -31,6 +31,9 @@ uint8 POS_DEPTH_CLOUD=2
 # 不是顶面本身的测量；双面时箱体来自深度分面，单面时由已知边长反推。
 # 此时 mode 仍填 single/dual/triple，box_center/box_size 一并给出。
 uint8 POS_BOX_TOP=3
+# 绿色区域中心：由绿色 HSV 掩码 + 轮廓/角点 + 相机 TF 与地面平面 z=0 反投影得到，
+# 不是箱体面；通常 has_box=false，size 为绿色区域平面尺寸。
+uint8 POS_GROUND_CENTER=4
 uint8 position_source
 # 新候选面连续占优的帧数，0 表示当前锁定稳定
 uint8 hysteresis_count

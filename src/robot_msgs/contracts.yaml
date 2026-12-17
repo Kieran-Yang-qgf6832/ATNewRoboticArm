@@ -13,11 +13,15 @@ topics:
   target_face_big: target_face_big
   target_face_big_top: target_face_big_top
   target_face_sky: target_face_sky
+  target_face_ground: target_face_ground
   joint_states: /joint_states
   controller_state_local: ~/state
   controller_state_absolute: /arm_controller/state
   cart_traj_status_local: ~/cart_traj_status
   cart_traj_status_absolute: /arm_controller/cart_traj_status
+
+services:
+  detection_mode: /usb_stereo_detector/set_detection_mode
 
 params:
   exp_state: exp_state

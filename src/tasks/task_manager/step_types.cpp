@@ -138,6 +138,22 @@ bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(
             }
             step->action = node["action"].as<std::string>();
         }
+        if (node["mode"]) {
+            if (!node["mode"].IsScalar()) {
+                return fail("'mode' must be a string");
+            }
+            step->mode = node["mode"].as<std::string>();
+        }
+        if (node["timeout"]) {
+            if (!node["timeout"].IsScalar()) {
+                return fail("'timeout' must be a number");
+            }
+            step->timeout     = node["timeout"].as<double>();
+            step->has_timeout = true;
+            if (step->timeout < 0.0) {
+                return fail("'timeout' must be non-negative");
+            }
+        }
         if (node["position"]) {
             if (!node["position"].IsSequence()) {
                 return fail("'position' must be a list of 3 coordinates");

@@ -70,6 +70,13 @@ from usb_view.vision.common import (
     big_layer_ranges,
 )
 from usb_view.vision.detection import Detection, build_detection, suppress_duplicates
+from usb_view.vision.ground import (
+    DEFAULT_GREEN_RANGES,
+    GroundCenter,
+    detect_ground_center,
+    green_mask,
+    pixel_to_ground,
+)
 # io 依赖 mujoco，ROS 检测节点只走 pipeline/stereo，按需加载避免系统 Python
 # 必须为纯图像检测也安装 mujoco。用法 ``from usb_view.vision import truth_states``
 # 仍保持原接口。

@@ -32,7 +32,8 @@ bool ToolHandler::validate(Step* step, std::string* error) const {
         return fail("internal error: null step");
     }
     const StepFieldUsage usage(*step);
-    if (usage.to || usage.target || usage.offset || usage.orientation || usage.frame || usage.tool_offset || usage.ui
+    if (usage.to || usage.target || usage.offset || usage.mode || usage.timeout || usage.orientation
+        || usage.frame || usage.tool_offset || usage.ui
         || usage.waypoints) {
         return fail("tool accepts only 'action'");
     }

@@ -45,6 +45,7 @@ find_package(Qt5 REQUIRED COMPONENTS Widgets)
 #   ui/           —— joint_console 输入实现（Qt 部分单独在 tasks_console_ui）
 add_library(tasks_core STATIC
   adapters/controller/controller_state_client.cpp
+  adapters/controller/detection_mode_client.cpp
   adapters/controller/frame_provider.cpp
   adapters/controller/ik_client.cpp
   adapters/controller/joint_state_provider.cpp
@@ -81,6 +82,7 @@ add_library(tasks_core STATIC
   steps/reset/reset_handler.cpp
   steps/teach/teach_handler.cpp
   steps/tool/tool_handler.cpp
+  steps/vision/vision_handler.cpp
   steps/wait/wait_handler.cpp
   task_manager/step_registry.cpp
   task_manager/step_types.cpp
@@ -190,6 +192,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_motion_verifier tasks_core)
   ament_add_gtest(test_task_config_loader test/test_task_config_loader.cpp)
   target_link_libraries(test_task_config_loader tasks_core)
+  ament_add_gtest(test_vision_handler test/test_vision_handler.cpp)
+  target_link_libraries(test_vision_handler tasks_core)
   ament_add_gtest(test_payload_types test/test_payload_types.cpp)
   target_link_libraries(test_payload_types tasks_core)
 endif()

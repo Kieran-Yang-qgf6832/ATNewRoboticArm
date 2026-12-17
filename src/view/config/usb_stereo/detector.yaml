@@ -10,11 +10,17 @@ usb_stereo_detector:
     big_child_frame_id: 'target_face_big'
     big_top_child_frame_id: 'target_face_big_top'
     sky_child_frame_id: 'target_face_sky'
+    ground_child_frame_id: 'target_face_ground'
     big_target_topic: 'target_face_big'
     big_top_target_topic: 'target_face_big_top'
     sky_target_topic: 'target_face_sky'
+    ground_target_topic: 'target_face_ground'
     detection_topic: '/usb_stereo/detections'
     image_qos: 'reliable'
+    # 检测输出模式：all=全部目标（默认，兼容既有场景）；ground=只发绿色区域中心；
+    # big_top=只发大地块顶面；idle=全部 invalid。运行时可经
+    # /usb_stereo_detector/set_detection_mode 服务切换。
+    detection_mode: 'all'
     # 大地块选面：layered=最底层（含单层）发顶面，其余层发最朝向机械臂基座的
     # 侧面；frontal=旧的六面中选最正对相机的可见面。
     big_face_mode: 'layered'
@@ -29,6 +35,10 @@ usb_stereo_detector:
     detection_rate_hz: 5.0
     calibration_file: ''
     red_ranges: ''
+    # 绿色区域 HSV 范围；空 = 使用 usb_view.vision.ground 默认值。
+    green_ranges: ''
+    # 绿色区域最小轮廓面积（像素）；过滤小块噪声。
+    ground_min_area_px: 500
     # 默认蓝色 HSV 下限 (100,70,40) 会把仿真相机背景（S≈73）也算成蓝色，
     # 产生约 3 万个背景点，merge_blue_groups 的 KDTree 查询会拖到约 2 s/帧。
     # 提升 S 下限到 100 后当前场景识别结果不变，单帧回到约 0.06 s。

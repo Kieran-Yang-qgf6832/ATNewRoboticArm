@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""生成“后抓前放”六轴双目场景 MJCF 与真值 JSON。
+"""生成“绿色中心三块堆塔”六轴双目场景 MJCF 与真值 JSON。
 
 场景语义：
 - 机械臂 base_link 固定在原点，面向 +x；
-- pick_big 在机械臂后方（-x）地面，作为一级顶面抓取源；
-- place_big 在机械臂前方（+x）地面，作为顶面放置基座，需完整出现在双目画面内；
-- sky 在机械臂后方（-x）地面，作为二级堆塔顶块；初始位置自动选点：
-  顶面 IK 可达、与 pick_big/机械臂无几何干涉、初始静止稳定、不在双目视野内；
+- place_big（第一层）与 pick_big（第二层）在机械臂后方（-x）沿 y 轴并排，
+  同一 x、y 分列且边缘间距 >= 0.05 m，不堆叠；
+- sky（第三层）在机械臂后方地面，初始位置自动选点：
+  顶面 IK 可达、与两个大地块/机械臂无几何干涉、初始静止稳定、不在双目视野内；
+- 绿色区域中心 (0.75, 0.20)、0.5 m × 0.5 m、z=0 平面，初始为空，是视觉引导
+  堆塔的目标中心；
 - 三块均为可搬块（freejoint），配 suction/hold weld 与专属控制器 overlay。
 
 用法（在仓库根）：
@@ -40,34 +42,40 @@ SCENE_NAME = 'scene_vision_stereo_pick_back_place_front.xml'
 CASE_NAME = 'pick_back_place_front'
 TRUTH_NAME = 'scene_vision_stereo_pick_back_place_front.json'
 
-ZONE = [0.75, 0.0]
+ZONE = [0.75, 0.20]
 CAMERA_POS = [-0.06, 0.30, 0.15]
-CAMERA_TARGET = [0.75, 0.0, 0.41]
+CAMERA_TARGET = [0.75, 0.20, 0.41]
 CAMERA_BASELINE = 0.06
 CAMERA_FOVY = 90.0
 CAMERA_WIDTH = 800
 CAMERA_HEIGHT = 462
 
+# 两个大地块均在机械臂后方沿 y 轴并排：同一 x=-0.65，y=+0.30 / -0.12，
+# 中心距 0.42 m，35 cm 块边缘间隙 0.07 m。
 PICK_POS = [-0.65, 0.30, 0.175]
-PLACE_POS = [0.75, 0.20, 0.175]
+PLACE_POS = [-0.65, -0.16, 0.175]
 BLOCK_SIZE = [0.35, 0.35, 0.35]
-YAW_LIMIT_DEG = 10.0
+PICK_YAW_DEG = -28.26
+PLACE_YAW_DEG = 14.0
 YAW_SEED = 20261216
 
 SKY_NAME = 'sky'
 SKY_SIZE = [0.2, 0.2, 0.2]
-SKY_YAW_DEG = 0.0
+SKY_YAW_DEG = 28.0
 SKY_CLEARANCE_M = 0.005
-# 天空块初始点搜索顺序：机械臂后方（-x）、picked big 的 -y 侧地面。
+# 天空块初始点搜索顺序：机械臂后方（-x）空位，避开两个大地块与机械臂；
+# 同时要求顶面抓取位与上方 0.10 m 抬升位都 IK 可达。
 SKY_CANDIDATES = [
     (x, y)
-    for y in (-0.35, -0.30, -0.40, -0.25, -0.45)
-    for x in (-0.85, -0.80, -0.90, -0.75, -0.70, -0.65, -0.60)
+    for y in (-0.45, -0.50, -0.40, -0.55, -0.35)
+    for x in (-0.75, -0.70, -0.65, -0.80, -0.85, -0.60)
 ]
 
 TOOL_OFFSET = 0.039
 IK_POS_TOL = 0.005
 IK_AXIS_TOL_DEG = 5.0
+# 竖直顶抓时绕工具轴滚转自由：逐个尝试，避免 IK 卡在单一滚转角。
+ROLL_CANDIDATES_DEG = tuple(range(-180, 180, 15))
 IK_SEEDS = [
     [0.0] * 6,
     [0.0, 0.3, -0.3, 0.0, 0.3, 0.0],
@@ -112,9 +120,10 @@ def _ik_environment():
 
 
 def _tool_quat(normal, yaw_deg):
+    """构造 link6 姿态：+Z = 面外法线（工具 -Z 指向块内），+X 按 yaw 取向。"""
     yaw = math.radians(float(yaw_deg))
     axis_x = np.array([math.cos(yaw), math.sin(yaw), 0.0])
-    into = -np.asarray(normal, dtype=float)
+    into = np.asarray(normal, dtype=float)
     tool_x = axis_x - into * float(into @ axis_x)
     tool_x /= np.linalg.norm(tool_x)
     tool_y = np.cross(into, tool_x)
@@ -135,18 +144,19 @@ def _ik_top_face(block, urdf_path, env):
     center = np.asarray(block['position'], dtype=float)
     face_center = center + np.array([0.0, 0.0, block['size'][2] / 2.0])
     target = face_center + TOOL_OFFSET * normal
-    values = ['%.9f' % value for value in target.tolist()
-              + _rotvec(_tool_quat(normal, block['yaw_deg']))]
-    for seed in IK_SEEDS:
-        args = [str(ROOT / 'build' / 'arm_controller' / 'ik_solve'), '--once',
-                '--axis', '--tool-axis', 'minus_z',
-                '--accept-axis', '%.3f' % IK_AXIS_TOL_DEG,
-                '--accept-position', '%.6f' % IK_POS_TOL, str(urdf_path)] + values \
-            + ['%.9f' % value for value in seed]
-        result = subprocess.run(args, capture_output=True, text=True,
-                                timeout=30, env=env)
-        if 'converged  = yes' in result.stdout:
-            return True
+    for roll_deg in ROLL_CANDIDATES_DEG:
+        values = ['%.9f' % value for value in target.tolist()
+                  + _rotvec(_tool_quat(normal, roll_deg))]
+        for seed in IK_SEEDS:
+            args = [str(ROOT / 'build' / 'arm_controller' / 'ik_solve'), '--once',
+                    '--axis', '--tool-axis', 'minus_z',
+                    '--accept-axis', '%.3f' % IK_AXIS_TOL_DEG,
+                    '--accept-position', '%.6f' % IK_POS_TOL, str(urdf_path)] + values \
+                + ['%.9f' % value for value in seed]
+            result = subprocess.run(args, capture_output=True, text=True,
+                                    timeout=30, env=env)
+            if 'converged  = yes' in result.stdout:
+                return True
     return False
 
 
@@ -223,8 +233,8 @@ def _build_scene_text(world_blocks, camera, title_suffix=''):
         ground_patch=GROUND_PATCH,
 
         scenario_label=(
-            '后抓前放演示：机械臂后方 pick_big 顶面抓取，'
-            '前方 place_big 顶面放置，后方 sky 二级堆塔；三可搬块（seed %d）' % YAW_SEED),
+            '绿色中心三块堆塔：机械臂后方 place_big/pick_big 沿 y 并排，'
+            'sky 后方自动选点；绿色区域中心 (0.75, 0.20) 为放置目标（seed %d）' % YAW_SEED),
     )
 
 
@@ -250,7 +260,8 @@ def _select_sky_position(base_blocks, camera, out_dir):
                 data.xpos[body_id] - np.asarray(block['position'])))
             if position_error > 0.01:
                 continue
-            if _min_body_distance(model, data, SKY_NAME, 'pick_big') < SKY_CLEARANCE_M:
+            if any(_min_body_distance(model, data, SKY_NAME, other['name']) < SKY_CLEARANCE_M
+                   for other in base_blocks):
                 continue
             if any(_min_body_distance(model, data, SKY_NAME, body) < SKY_CLEARANCE_M
                    for body in ROBOT_BODIES):
@@ -259,6 +270,11 @@ def _select_sky_position(base_blocks, camera, out_dir):
                 continue
             if not _ik_top_face(block, urdf_path, env):
                 continue
+            lifted = dict(block)
+            lifted['position'] = [block['position'][0], block['position'][1],
+                                  block['position'][2] + 0.10]
+            if not _ik_top_face(lifted, urdf_path, env):
+                continue
             return block
         finally:
             temp_scene.unlink(missing_ok=True)
@@ -266,12 +282,9 @@ def _select_sky_position(base_blocks, camera, out_dir):
 
 
 def build_payload(sky_position=None):
-    rng = np.random.default_rng(YAW_SEED)
-    pick_yaw = float(rng.uniform(-YAW_LIMIT_DEG, YAW_LIMIT_DEG))
-    place_yaw = float(rng.uniform(-YAW_LIMIT_DEG, YAW_LIMIT_DEG))
     world_blocks = [
-        _world_block('pick_big', PICK_POS, pick_yaw, BLOCK_SIZE),
-        _world_block('place_big', PLACE_POS, place_yaw, BLOCK_SIZE),
+        _world_block('pick_big', PICK_POS, PICK_YAW_DEG, BLOCK_SIZE),
+        _world_block('place_big', PLACE_POS, PLACE_YAW_DEG, BLOCK_SIZE),
     ]
     if sky_position is not None:
         world_blocks.append(_world_block(
@@ -314,8 +327,9 @@ def main(argv=None):
         'zone_center': ZONE,
         'camera': camera,
         'blocks': world_blocks,
-        'movable_blocks': ['pick_big', 'place_big', SKY_NAME],
-        'visible_blocks': ['place_big'],
+        'movable_blocks': ['place_big', 'pick_big', SKY_NAME],
+        'visible_blocks': [],
+        'stack_order': ['place_big', 'pick_big', SKY_NAME],
         'pick_block': 'pick_big',
         'place_block': 'place_big',
         'sky_block': SKY_NAME,

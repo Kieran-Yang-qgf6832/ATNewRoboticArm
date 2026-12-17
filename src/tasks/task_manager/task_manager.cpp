@@ -20,6 +20,7 @@
 #include "steps/common/clock.hpp"
 #include "task_manager/task_config_loader.hpp"
 #include "adapters/controller/tool_command_publisher.hpp"
+#include "adapters/controller/detection_mode_client.hpp"
 #include "ui/joint_console/console_input_factory.hpp"
 #include "adapters/controller/ik_client.hpp"
 #include "steps/common/joint_console_motion.hpp"
@@ -30,6 +31,7 @@
 #include "steps/box_move/box_move_handler.hpp"
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/box_look/box_look_handler.hpp"
+#include "steps/vision/vision_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
 #include "steps/handover_select/handover_select_handler.hpp"
@@ -233,6 +235,8 @@ bool TaskManager::build_components(std::string* error) {
 
     timed_state_motion_ = std::make_unique<TimedStateMotion>(*state_waiter_, *clock_, node_->get_logger());
     tool_publisher_     = std::make_unique<ToolCommandPublisher>(node_, tool_cmd_topic_);
+    detection_mode_client_ = std::make_unique<DetectionModeClient>(
+        node_, ctx_->options().detection_mode_service, 5.0, 1.0);
 
 
     JointConsoleConfig console_config;
@@ -294,6 +298,12 @@ bool TaskManager::build_components(std::string* error) {
     }
     if (!add(std::make_unique<BoxLookHandler>(
             *pregrasp_target_resolver_, *box_target_store_, config_, node_->get_logger()))) {
+        return false;
+    }
+    if (!add(std::make_unique<VisionHandler>(
+            ctx_->target_faces(), *clock_, *detection_mode_client_, *box_target_store_, node_->get_logger(),
+            robot_msgs::contracts::kTargetFaceGroundTopic, robot_msgs::contracts::kTargetFaceBigTopTopic,
+            robot_msgs::contracts::kTargetFaceBigTopic))) {
         return false;
     }
     if (!add(std::make_unique<HandoverSelectHandler>(
