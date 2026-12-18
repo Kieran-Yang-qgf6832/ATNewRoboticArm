@@ -1,8 +1,8 @@
 <mujoco model="robotic_arm_vision_stereo_sky_edge">
   <!--
     场景身份：6dof 双目场景矩阵，天空块靠边布局，4 大块 + 3 天空块（seed 3）；机械臂 base_link 保持在原点
-    用途：usb_stereo 双目识别与 5D IK 离线验收（check_stereo_scenes.py）
-    状态：在用；由 view/scripts/generate_stereo_scenes.py 生成，改注释请同步脚本模板
+    用途：usb_stereo 双目识别与 5D IK 离线验收（场景矩阵或专用检查脚本）
+    状态：在用；由 view/scripts 下的场景生成脚本生成，改注释请同步脚本模板
   -->
   <option timestep="0.002" gravity="0 0 -9.81"/>
   <include file="robotic_arm.xml"/>
@@ -22,6 +22,8 @@
     <material name="stereo_blue" texture="stereo_blue_noise" texuniform="true"
               texrepeat="3 3" specular="0.2" shininess="0.3"/>
     <material name="handover_yellow" rgba="0.95 0.8 0.05 1" specular="0.15"/>
+
+
   </asset>
 
   <worldbody>
@@ -30,39 +32,98 @@
     <geom name="handover" type="box" pos="0.750000 0.000000 -0.001" size="0.5 0.5 0.001"
           material="handover_yellow" contype="0" conaffinity="0"/>
     <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
+    <!-- 放置保持 weld 的静态锚点；无几何、不参与碰撞。 -->
+
 
     <camera name="cam_left" pos="-0.049581 0.328132 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
     <camera name="cam_right" pos="-0.070419 0.271868 0.150000" xyaxes="-0.347314 -0.937749 0.000000 -0.270289 0.100107 0.957561" fovy="90.0" resolution="800 462"/>
 
     <body name="big_0" pos="0.500000 0.200000 0.175000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="big_0_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+      <geom name="big_0_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="big_0_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_0_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_0_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_0_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_0_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
+      <geom name="big_0_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
     </body>
 
     <body name="big_1" pos="0.500000 0.200000 0.525000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="big_1_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+      <geom name="big_1_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="big_1_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_1_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_1_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_1_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_1_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
+      <geom name="big_1_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
     </body>
 
     <body name="sky_0" pos="0.500000 -0.400000 0.100000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="sky_0_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0"/>
-      <geom name="sky_0_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0"/>
+      <geom name="sky_0_visual_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 -0.050000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
+      <geom name="sky_0_visual_top" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 0.050000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="sky_0_bottom" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 -0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_top" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_front_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_front_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_back_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_back_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_left_lower" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_left_upper" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_right_lower" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_0_right_upper" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
     </body>
 
     <body name="sky_1" pos="0.500000 -0.400000 0.300000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="sky_1_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_blue" group="0"/>
-      <geom name="sky_1_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_red" group="0"/>
+      <geom name="sky_1_visual_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 -0.050000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="sky_1_visual_top" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 0.050000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
+      <geom name="sky_1_bottom" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 -0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_top" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_front_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_front_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_back_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_back_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_left_lower" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_left_upper" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_right_lower" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_1_right_upper" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
     </body>
 
     <body name="big_2" pos="1.000000 0.200000 0.175000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="big_2_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+      <geom name="big_2_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="big_2_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_2_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_2_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_2_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_2_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
+      <geom name="big_2_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
     </body>
 
     <body name="big_3" pos="1.000000 0.200000 0.525000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="big_3_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0"/>
+      <geom name="big_3_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="big_3_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_3_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="big_3_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_3_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="big_3_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
+      <geom name="big_3_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
     </body>
 
     <body name="sky_2" pos="1.000000 -0.400000 0.100000" quat="1.000000 0.000000 0.000000 -0.000000">
-      <geom name="sky_2_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_blue" group="0"/>
-      <geom name="sky_2_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_red" group="0"/>
+      <geom name="sky_2_visual_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 -0.050000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="sky_2_visual_top" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 0.050000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
+      <geom name="sky_2_bottom" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 -0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_top" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_front_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_front_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_back_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_back_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_left_lower" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_left_upper" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_right_lower" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
+      <geom name="sky_2_right_upper" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0"/>
     </body>
+
   </worldbody>
+
+
 </mujoco>

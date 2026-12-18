@@ -40,21 +40,40 @@
 
     <body name="pick_big" pos="-0.650000 0.300000 0.175000" quat="0.969744 0.000000 0.000000 -0.244123">
       <joint type="free" name="pick_big_freejoint" damping="2.0" armature="0.01"/>
-      <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
-      <geom name="pick_big_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="pick_big_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="pick_big_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="pick_big_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="pick_big_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="pick_big_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="pick_big_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="pick_big_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
 
     <body name="place_big" pos="-0.650000 -0.160000 0.175000" quat="0.992546 0.000000 0.000000 0.121869">
       <joint type="free" name="place_big_freejoint" damping="2.0" armature="0.01"/>
-      <inertial pos="0 0 0" mass="0.300" diaginertia="0.006125 0.006125 0.006125"/>
-      <geom name="place_big_geom" type="box" size="0.175000 0.175000 0.175000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="place_big_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="place_big_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="place_big_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="place_big_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="place_big_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="place_big_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="place_big_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
 
     <body name="sky" pos="-0.750000 -0.500000 0.100000" quat="0.970296 0.000000 0.000000 0.241922">
       <joint type="free" name="sky_freejoint" damping="2.0" armature="0.01"/>
-      <inertial pos="0 0 0" mass="0.200" diaginertia="0.001333 0.001333 0.001333"/>
-      <geom name="sky_top" type="box" size="0.100000 0.100000 0.050000" pos="0 0 0.050000" material="stereo_red" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
-      <geom name="sky_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0 0 -0.050000" material="stereo_blue" group="0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_visual_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 -0.050000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
+      <geom name="sky_visual_top" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 0.050000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="sky_bottom" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 -0.096000" mass="0.036148" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_top" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 0.096000" mass="0.036148" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_front_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_front_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_back_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_back_upper" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 0.096000 0.046000" mass="0.016628" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_left_lower" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_left_upper" type="box" size="0.004000 0.092000 0.046000" pos="-0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_right_lower" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 -0.046000" mass="0.015298" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
+      <geom name="sky_right_upper" type="box" size="0.004000 0.092000 0.046000" pos="0.096000 0.000000 0.046000" mass="0.015298" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
     <body name="place_anchor_pick_big" pos="-0.6500 0.3000 0.1750"/>
     <body name="place_anchor_place_big" pos="-0.6500 -0.1600 0.1750"/>

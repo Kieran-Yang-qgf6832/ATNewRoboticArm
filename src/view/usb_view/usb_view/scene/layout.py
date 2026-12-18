@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from usb_view.constants import BIG_HALF, SKY_HALF
+from usb_view.constants import BIG_HALF, BIG_MASS, SKY_HALF, SKY_MASS
 
 DEFAULT_SEED = 42
 HANDOVER_HALF = 0.5
@@ -29,14 +29,14 @@ def z_quat(angle):
 def make_entries(big_count=4, sky_count=2):
     entries = []
     for i in range(int(big_count)):
-        entries.append({"kind": "big", "idx": i, "half": BIG_HALF, "mass": 1.0})
+        entries.append({"kind": "big", "idx": i, "half": BIG_HALF, "mass": BIG_MASS})
     for i in range(int(sky_count)):
         entries.append(
             {
                 "kind": "sky",
                 "idx": i,
                 "half": SKY_HALF,
-                "mass": 0.5,
+                "mass": SKY_MASS,
                 "red_top": None,
             }
         )

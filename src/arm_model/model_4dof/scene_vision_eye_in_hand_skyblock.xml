@@ -52,11 +52,18 @@
          画面左半的机械臂本体自遮挡区。 -->
     <body name="red_box" pos="-0.75 0 0.1" quat="1 0 0 0">
       <freejoint name="red_box_freejoint"/>
-      <inertial pos="0 0 0" mass="1.0" diaginertia="0.0067 0.0067 0.0067"/>
-      <geom name="sky_box_lower" type="box" size="0.1005 0.1005 0.035"
-            pos="0 0 -0.065" rgba="0 0 1 1" group="0"/>
-      <geom name="sky_box_upper" type="box" size="0.1 0.1 0.065"
-            pos="0 0 0.035" rgba="1 0 0 1" group="0"/>
+      <geom name="red_box_visual_bottom" type="box" size="0.100500 0.100500 0.035000" pos="0.000000 0.000000 -0.065000" mass="0.000000" group="0" rgba="0 0 1 1" contype="0" conaffinity="0"/>
+      <geom name="red_box_visual_top" type="box" size="0.100000 0.100000 0.065000" pos="0.000000 0.000000 0.035000" mass="0.000000" group="0" rgba="1 0 0 1" contype="0" conaffinity="0"/>
+      <geom name="red_box_bottom" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 -0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_top" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 0.096000" mass="0.036148" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_front_lower" type="box" size="0.100000 0.004000 0.031000" pos="0.000000 -0.096000 -0.061000" mass="0.011206" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_front_upper" type="box" size="0.100000 0.004000 0.061000" pos="0.000000 -0.096000 0.031000" mass="0.022050" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_back_lower" type="box" size="0.100000 0.004000 0.031000" pos="0.000000 0.096000 -0.061000" mass="0.011206" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_back_upper" type="box" size="0.100000 0.004000 0.061000" pos="0.000000 0.096000 0.031000" mass="0.022050" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_left_lower" type="box" size="0.004000 0.092000 0.031000" pos="-0.096000 0.000000 -0.061000" mass="0.010309" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_left_upper" type="box" size="0.004000 0.092000 0.061000" pos="-0.096000 0.000000 0.031000" mass="0.020286" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_right_lower" type="box" size="0.004000 0.092000 0.031000" pos="0.096000 0.000000 -0.061000" mass="0.010309" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_right_upper" type="box" size="0.004000 0.092000 0.061000" pos="0.096000 0.000000 0.031000" mass="0.020286" group="0" rgba="0 0 0 0"/>
     </body>
   </worldbody>
 

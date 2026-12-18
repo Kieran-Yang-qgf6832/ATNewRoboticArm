@@ -3,7 +3,7 @@
 # 负载几何中心的向量（link6 系，米）；yaw 是绕 link6 z 轴的安装偏航（rad）。
 payloads:
   big:
-    mass: 0.3
+    mass: 0.6
     size: [0.35, 0.35, 0.35]
     offset: [0.0, 0.0, -0.216]
     yaw: 0.0

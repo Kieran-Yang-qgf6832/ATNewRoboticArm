@@ -30,7 +30,8 @@ sys.path.insert(0, str(ROOT / 'src' / 'view'))
 sys.path.insert(0, str(ROOT / 'src' / 'view' / 'usb_view'))
 
 from usb_view import geometry  # noqa: E402
-from usb_view.constants import BIG_HALF, SKY_HALF, SKY_HALF_Z  # noqa: E402
+from usb_view.constants import BIG_HALF, BIG_MASS, SKY_HALF, SKY_HALF_Z, SKY_MASS  # noqa: E402
+from usb_view.scene.box import geoms_xml  # noqa: E402
 from usb_view.scene.layout import place_blocks_near_far, z_quat  # noqa: E402
 
 BASELINE_NAME = 'scene_vision_stereo.xml'
@@ -179,26 +180,19 @@ def _block_xml(block, zone, movable=False):
     body = ['    <body name="%s" pos="%s" quat="%s">'
             % (block['name'], ' '.join('%.6f' % value for value in pos), quat_str)]
     if movable:
-        half = BIG_HALF if block['category'] == 'big' else SKY_HALF
-        # 演示用轻量块：六轴腕部 joint5 增益较低，1 kg 大块在顶面抓取搬运时
-        # 会产生 0.4 rad 级跟踪偏差；降到 0.3 kg 后关节跟得上，落点才可控。
-        mass = 0.3 if block['category'] == 'big' else 0.2
-        inertia = mass * (2.0 * half) ** 2 / 6.0
         body.append('      <joint type="free" name="%s_freejoint" damping="2.0" armature="0.01"/>' % block['name'])
-        body.append('      <inertial pos="0 0 0" mass="%.3f" diaginertia="%.6f %.6f %.6f"/>'
-                    % (mass, inertia, inertia, inertia))
-    friction = ' friction="0.20 0.005 0.0001" solref="0.05 1"' if movable else ''
+    friction = '0.20 0.005 0.0001' if movable else None
+    solref = '0.05 1' if movable else None
     if block['category'] == 'big':
-        half = BIG_HALF
-        body.append('      <geom name="%s_geom" type="box" size="%.6f %.6f %.6f"'
-                    ' material="stereo_red" group="0"%s/>' % (block['name'], half, half, half, friction))
+        body.append(geoms_xml(
+            block['name'], BIG_HALF, mass=BIG_MASS, top_material='stereo_red',
+            friction=friction, solref=solref, group=0))
     else:
         top, bottom = ('stereo_red', 'stereo_blue') if block['red_top'] else ('stereo_blue', 'stereo_red')
-        for mat, z in ((top, SKY_HALF_Z), (bottom, -SKY_HALF_Z)):
-            body.append('      <geom name="%s_%s" type="box" size="%.6f %.6f %.6f"'
-                        ' pos="0 0 %.6f" material="%s" group="0"%s/>'
-                        % (block['name'], 'top' if z > 0 else 'bottom',
-                           SKY_HALF, SKY_HALF, SKY_HALF_Z, z, mat, friction))
+        body.append(geoms_xml(
+            block['name'], SKY_HALF, mass=SKY_MASS, split_ratio=0.5,
+            top_material=top, bottom_material=bottom,
+            friction=friction, solref=solref, group=0))
     body.append('    </body>')
     return '\n'.join(body)
 

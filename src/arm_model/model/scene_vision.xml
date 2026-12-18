@@ -59,8 +59,14 @@
       7.7° 超过 tracker 的 5° 换面门槛，锁定面确定、不会周期性翻转。
       group="0" 是显式指定，避免落到上面 default 里的 group 2。
     -->
-    <geom name="red_box" type="box" size="0.175 0.175 0.175"
-          pos="0.8 0 0.175" quat="0.963630 0 0 0.267238"
-          rgba="1 0 0 1" group="0"/>
+    <body name="red_box" pos="0.8 0 0.175" quat="0.963630 0 0 0.267238">
+      <geom name="red_box_visual" type="box" size="0.175000 0.175000 0.175000" pos="0.000000 0.000000 0.000000" mass="0.000000" group="0" rgba="1 0 0 1" contype="0" conaffinity="0"/>
+      <geom name="red_box_bottom" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 -0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_top" type="box" size="0.175000 0.175000 0.004000" pos="0.000000 0.000000 0.171000" mass="0.104714" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_front" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 -0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_back" type="box" size="0.175000 0.004000 0.167000" pos="0.000000 0.171000 0.000000" mass="0.099927" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_left" type="box" size="0.004000 0.167000 0.167000" pos="-0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
+      <geom name="red_box_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0"/>
+    </body>
   </worldbody>
 </mujoco>

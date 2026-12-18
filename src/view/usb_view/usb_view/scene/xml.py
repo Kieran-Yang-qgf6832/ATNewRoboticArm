@@ -8,7 +8,8 @@ from PIL import Image
 
 from usb_view import geometry
 from usb_view.config import TEXTURES_DIR, TEXTURED_SCENE_PATH, load_camera_config
-from usb_view.constants import BIG_HALF, SKY_HALF, SKY_HALF_Z
+from usb_view.constants import BIG_HALF, BIG_MASS, SKY_HALF, SKY_MASS
+from usb_view.scene.box import geoms_xml
 from usb_view.scene.layout import DEFAULT_SEED, HANDOVER_HALF, place_blocks, z_quat
 
 GROUND_PLANE_Z = -0.002
@@ -28,21 +29,15 @@ def block_xml(e, x, y, z, ang, red_top):
         f' quat="{quat}">\n      <freejoint/>\n'
     )
     if e["kind"] == "big":
-        half = e["half"]
-        geom = (
-            f'      <geom type="box" size="{half} {half} {half}"'
-            f' material="red" mass="{e["mass"]}" friction="1.5 0.005 0.0001"/>\n'
-        )
+        geom = geoms_xml(
+            name, e["half"], mass=BIG_MASS, top_material="red",
+            friction="1.5 0.005 0.0001") + "\n"
     else:
         top_mat, bot_mat = ("red", "blue") if red_top else ("blue", "red")
-        geom = (
-            f'      <geom type="box" size="{SKY_HALF} {SKY_HALF} {SKY_HALF_Z}"'
-            f' pos="0 0 {SKY_HALF_Z}" material="{top_mat}" mass="{e["mass"] / 2.0}"'
-            f' friction="1.5 0.005 0.0001"/>\n'
-            f'      <geom type="box" size="{SKY_HALF} {SKY_HALF} {SKY_HALF_Z}"'
-            f' pos="0 0 {-SKY_HALF_Z}" material="{bot_mat}" mass="{e["mass"] / 2.0}"'
-            f' friction="1.5 0.005 0.0001"/>\n'
-        )
+        geom = geoms_xml(
+            name, SKY_HALF, mass=SKY_MASS, split_ratio=0.5,
+            top_material=top_mat, bottom_material=bot_mat,
+            friction="1.5 0.005 0.0001") + "\n"
     return head + geom + "    </body>"
 
 
