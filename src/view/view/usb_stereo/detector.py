@@ -2,10 +2,17 @@
 """usb_stereo 检测器：两路 RGB 图像 -> usb_view 双目识别 -> TargetFace/TF。
 
 仿真从两路 CameraInfo 与光学帧 TF 构造无畸变双目配置；实机可用 OpenCV
-双目标定 JSON 做去畸变/校正。天空块发布顶面；大地块按层选面：最底层（含
-单层）发布顶面，其余层发布最朝向机械臂基座的侧面；pose 的 +Z 一律指向箱内。
-另有一路 `target_face_big_top`：对同一次识别选中的大地块始终发布顶面，
-供堆塔放置使用，与层数无关。原始多目标结果同时以 JSON 发到诊断话题。
+双目标定 JSON 做去畸变/校正。检测模式分两类：
+
+- 交接区 ``handover``：只发 ``target_face_big`` + ``target_face_sky``；大地块
+  固定 layered（底层顶面、上层朝基座侧面），天空块发顶面。
+- 堆塔 ``stack``：只发 ``target_face_stack``。绿色 0.5m 方形为塔区，塔成员按
+  z 降序取最高：最高是天空块发 invalid + ``stack-full``；是大地块发它的顶面；
+  没有成员发绿色中心。绿心不可见时回退最近一次有效中心（TTL 2s）。
+- 旧的 ``all`` / ``ground`` / ``big_top`` / ``idle`` 保留：``all`` 四路全发，
+  其中 ``target_face_big_top`` 对同一次选中的大地块始终发顶面。
+
+原始多目标结果同时以 JSON 发到诊断话题。
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ from view.usb_stereo import rig as rig_module
 from view.usb_stereo import target as target_module
 from view.usb_stereo.latest_pair import LatestStereoPairBuffer, StereoPair
 
-DETECTION_MODES = ('all', 'ground', 'big_top', 'idle')
+DETECTION_MODES = ('all', 'ground', 'big_top', 'idle', 'handover', 'stack')
 
 ISSUE_TEXT = {
     'no-pair': '还没收到时间对齐的左右目图像',
@@ -46,6 +53,9 @@ ISSUE_TEXT = {
     'tf-missing': '找不到 base_link 到相机光学帧的 TF',
     'no-target': '双目没有识别到目标',
     'calibration-error': '双目标定文件不可用',
+    'no-ground': '堆塔模式下没有可用的绿色区域中心',
+    'stack-full': '堆塔区最高处是天空块，已无位置',
+    'stack-overflow': '堆塔区大地块超过两层，场景异常',
 }
 
 
@@ -99,10 +109,12 @@ class UsbStereoDetector(Node):
                 ('big_top_child_frame_id', 'target_face_big_top'),
                 ('sky_child_frame_id', 'target_face_sky'),
                 ('ground_child_frame_id', 'target_face_ground'),
+                ('stack_child_frame_id', 'target_face_stack'),
                 ('big_target_topic', 'target_face_big'),
                 ('big_top_target_topic', 'target_face_big_top'),
                 ('sky_target_topic', 'target_face_sky'),
                 ('ground_target_topic', 'target_face_ground'),
+                ('stack_target_topic', 'target_face_stack'),
                 ('detection_topic', '/usb_stereo/detections'),
                 ('image_qos', 'reliable'),
                 ('big_face_mode', 'layered'),
@@ -119,7 +131,10 @@ class UsbStereoDetector(Node):
                 ('zone_center_x', 0.75),
                 ('zone_center_y', 0.0),
                 ('sgbm_num_disparities', 48),
-                ('sgbm_block_size', 7)):
+                ('sgbm_block_size', 7),
+                ('ground_center_ttl_s', 2.0),
+                ('stack_area_half_size', 0.25),
+                ('stack_max_big_layers', 2)):
             self.declare_parameter(name, default)
         self.declare_parameter('publish_target', True)
         self.declare_parameter('publish_detections', True)
@@ -137,10 +152,12 @@ class UsbStereoDetector(Node):
         self._big_top_child_frame = str(self.get_parameter('big_top_child_frame_id').value)
         self._sky_child_frame = str(self.get_parameter('sky_child_frame_id').value)
         self._ground_child_frame = str(self.get_parameter('ground_child_frame_id').value)
+        self._stack_child_frame = str(self.get_parameter('stack_child_frame_id').value)
         self._big_topic = str(self.get_parameter('big_target_topic').value)
         self._big_top_topic = str(self.get_parameter('big_top_target_topic').value)
         self._sky_topic = str(self.get_parameter('sky_target_topic').value)
         self._ground_topic = str(self.get_parameter('ground_target_topic').value)
+        self._stack_topic = str(self.get_parameter('stack_target_topic').value)
         self._big_face_mode = str(self.get_parameter('big_face_mode').value).strip().lower()
         if self._big_face_mode not in target_module.BIG_FACE_MODES:
             raise ValueError('big_face_mode 只支持 %s（收到 %r）'
@@ -162,6 +179,11 @@ class UsbStereoDetector(Node):
         self._tf_timeout = Duration(seconds=float(self.get_parameter('tf_timeout_s').value))
         self._skew = float(self.get_parameter('max_frame_skew_ms').value) / 1000.0
         self._calibration_path = str(self.get_parameter('calibration_file').value).strip()
+        self._ground_ttl = float(self.get_parameter('ground_center_ttl_s').value)
+        self._stack_half = float(self.get_parameter('stack_area_half_size').value)
+        self._stack_max_layers = int(self.get_parameter('stack_max_big_layers').value)
+        self._ground_cache = None
+        self._ground_cache_time = 0.0
         self._issues: set[str] = set()
         self._previous_issues: set[str] = set()
         self._calibration = None
@@ -204,6 +226,7 @@ class UsbStereoDetector(Node):
         self._big_top_pub = self.create_publisher(TargetFace, self._big_top_topic, 10)
         self._sky_pub = self.create_publisher(TargetFace, self._sky_topic, 10)
         self._ground_pub = self.create_publisher(TargetFace, self._ground_topic, 10)
+        self._stack_pub = self.create_publisher(TargetFace, self._stack_topic, 10)
         self._detection_pub = self.create_publisher(
             String, str(self.get_parameter('detection_topic').value), 10)
         self._mode_service = self.create_service(
@@ -218,10 +241,10 @@ class UsbStereoDetector(Node):
         self.create_subscription(Image, self._right_topic, self._on_right_image, qos)
         self.create_timer(self._period, self._on_detect_timer)
         self.get_logger().info(
-            'detector=usb_stereo 左右目=%s/%s 目标=%s|%s|%s|%s 标定=%s 大地块选面=%s 模式=%s'
+            'detector=usb_stereo 左右目=%s/%s 目标=%s|%s|%s|%s|%s 标定=%s 大地块选面=%s 模式=%s'
             % (self._left_topic, self._right_topic,
                self._big_child_frame, self._big_top_child_frame, self._sky_child_frame,
-               self._ground_child_frame,
+               self._ground_child_frame, self._stack_child_frame,
                '文件' if self._calibration_path else 'CameraInfo+TF',
                self._big_face_mode, self._detection_mode))
 
@@ -295,7 +318,8 @@ class UsbStereoDetector(Node):
 
     def _publish_detections(self, stamp, frame: str, detections, issues,
                             selected: dict, pair: StereoPair, process_ms: float,
-                            timings: dict | None = None, ground_center=None) -> None:
+                            timings: dict | None = None, ground_center=None,
+                            stack_state=None) -> None:
         if not self._publish_detections_enabled:
             return
         timings = timings or {}
@@ -327,6 +351,7 @@ class UsbStereoDetector(Node):
                 'area_px': ground_center.area_px,
                 'depth_error_m': ground_center.depth_error_m,
             },
+            'stack': stack_state,
             'detections': [{
                 'category': item.category,
                 'position': np.asarray(item.position, dtype=float).tolist(),
@@ -352,10 +377,13 @@ class UsbStereoDetector(Node):
         msg.issues = sorted(issues)
         pub.publish(msg)
 
-    def _publish_ground_target(self, stamp, frame: str, t_world_opt, ground_center) -> None:
-        """发布绿色区域中心：pose 为相机光学系，TF 子帧名 target_face_ground。"""
+    def _publish_ground_target(self, stamp, frame: str, t_world_opt, ground_center,
+                               pub=None, child_frame: str | None = None) -> None:
+        """发布绿色区域中心：pose 为相机光学系，TF 子帧名默认 target_face_ground。"""
         if not self._publish_target_enabled:
             return
+        pub = self._ground_pub if pub is None else pub
+        child_frame = self._ground_child_frame if child_frame is None else child_frame
         t_opt_world = np.linalg.inv(t_world_opt)
         r_opt_world = t_opt_world[:3, :3]
         center = (r_opt_world @ np.asarray(ground_center.center, dtype=np.float64)
@@ -371,7 +399,7 @@ class UsbStereoDetector(Node):
         msg = TargetFace()
         msg.header.stamp = stamp
         msg.header.frame_id = frame
-        msg.child_frame_id = self._ground_child_frame
+        msg.child_frame_id = child_frame
         msg.valid = True
         msg.mode = TargetFace.MODE_SINGLE
         msg.pose.position = Point(x=float(center[0]), y=float(center[1]),
@@ -386,7 +414,7 @@ class UsbStereoDetector(Node):
         msg.hysteresis_count = 0
         msg.incidence_deg = 0.0
         msg.has_box = False
-        self._ground_pub.publish(msg)
+        pub.publish(msg)
 
         transform = TransformStamped()
         transform.header = msg.header
@@ -396,6 +424,62 @@ class UsbStereoDetector(Node):
         transform.transform.translation.z = msg.pose.position.z
         transform.transform.rotation = msg.pose.orientation
         self._tf_broadcaster.sendTransform(transform)
+
+    def _stack_center(self, ground_center):
+        """当前堆塔区中心：本帧绿心优先，否则用 TTL 内的最近一次有效中心。"""
+        if ground_center is not None:
+            return ground_center
+        if self._ground_cache is None:
+            return None
+        if time.monotonic() - self._ground_cache_time > self._ground_ttl:
+            return None
+        return self._ground_cache
+
+    def _select_stack_target(self, detections, ground_center):
+        """按 z 降序选塔内最高成员；返回 (kind, det, ground_center)。
+
+        kind: ground=发绿心，big=发大地块顶面，stack-full=满塔，
+        stack-overflow=大地块超过配置层数，no-ground=没有可用绿心。
+        """
+        center = self._stack_center(ground_center)
+        if center is None:
+            return 'no-ground', None, None
+        half = self._stack_half
+        members = [
+            det for det in detections
+            if det.category in ('big', 'sky')
+            and abs(float(det.position[0]) - float(center.center[0])) <= half
+            and abs(float(det.position[1]) - float(center.center[1])) <= half
+        ]
+        if not members:
+            return 'ground', None, center
+        top = max(members, key=lambda det: (float(det.position[2]), det.visible_pixels))
+        if top.category == 'sky':
+            return 'stack-full', top, center
+        if target_module.layer_index(top) >= self._stack_max_layers:
+            return 'stack-overflow', top, center
+        return 'big', top, center
+
+    def _publish_stack(self, stamp, frame: str, t_world_opt, detections,
+                       ground_center):
+        """堆塔模式只发一路 target_face_stack。"""
+        if not self._publish_target_enabled:
+            return None
+        kind, det, center = self._select_stack_target(detections, ground_center)
+        state = {'state': kind, 'layer_key': None}
+        if kind == 'big' and det is not None:
+            state['layer_key'] = target_module.layer_index(det) + 1
+            face = target_module.big_top_face(det, TargetFace.POS_BOX_TOP)
+            self._publish_target(self._stack_pub, stamp, frame,
+                                 self._stack_child_frame, t_world_opt, face, det)
+        elif kind == 'ground' and center is not None:
+            state['layer_key'] = 0
+            self._publish_ground_target(stamp, frame, t_world_opt, center,
+                                        self._stack_pub, self._stack_child_frame)
+        else:
+            self._publish_invalid(self._stack_pub, stamp, frame,
+                                  self._stack_child_frame, {kind})
+        return state
 
     def _publish_target(self, pub, stamp, frame: str, child_frame: str,
                         t_world_opt, face, det) -> None:
@@ -493,6 +577,7 @@ class UsbStereoDetector(Node):
         detections = []
         selected: dict = {'big': None, 'sky': None}
         ground_center = None
+        stack_state = None
         timings = {'decode_ms': 0.0, 'tf_ms': 0.0, 'recognize_ms': 0.0}
         started = time.perf_counter()
         try:
@@ -535,9 +620,13 @@ class UsbStereoDetector(Node):
             detections, left, disparity = recognize(None, None, rig, images=(left, right),
                                                     params=self._det_params)
             timings['recognize_ms'] = (time.perf_counter() - recognize_started) * 1000.0
-            if self._detection_mode in ('all', 'ground'):
+            mode = self._detection_mode
+            if mode in ('all', 'ground', 'stack'):
                 ground_center = ground_module.detect_ground_center(
                     left, rig, disparity, self._ground_params)
+                if ground_center is not None:
+                    self._ground_cache = ground_center
+                    self._ground_cache_time = time.monotonic()
             camera_position = _position(left_tf)
             zone_center = self._det_params['zone_center']
             assign_labels(detections, zone_center)
@@ -545,29 +634,38 @@ class UsbStereoDetector(Node):
                 detections, 'big', zone_center)
             selected['sky'] = target_module.select_by_order(
                 detections, 'sky', zone_center)
-            if selected['big'] is None or selected['sky'] is None:
+            missing = {name for name, det in selected.items() if det is None}
+            if len(missing) == len(selected):
                 issues.add('no-target')
-            publish_big = self._detection_mode in ('all',)
-            publish_sky = self._detection_mode in ('all',)
-            publish_big_top = self._detection_mode in ('all', 'big_top')
-            publish_ground = self._detection_mode in ('all', 'ground')
+            publish_big = mode in ('all', 'handover')
+            publish_sky = mode in ('all', 'handover')
+            publish_big_top = mode in ('all', 'big_top')
+            publish_ground = mode in ('all', 'ground')
             for category, pub, child_frame, enabled in (
                     ('big', self._big_pub, self._big_child_frame, publish_big),
                     ('sky', self._sky_pub, self._sky_child_frame, publish_sky)):
                 chosen = selected[category]
                 if not enabled or chosen is None:
-                    self._publish_invalid(pub, stamp, frame, child_frame, issues)
+                    topic_issues = set(issues)
+                    if chosen is None:
+                        topic_issues.add('no-target')
+                    self._publish_invalid(pub, stamp, frame, child_frame, topic_issues)
                 else:
+                    # 交接区固定 layered：底层顶面、上层朝基座侧面。
+                    face_mode = 'layered' if mode == 'handover' else self._big_face_mode
                     face = target_module.face_from_detection(
                         chosen, _position(left_tf), np.zeros(3),
                         TargetFace.POS_BOX_TOP, TargetFace.POS_DEPTH_CLOUD,
-                        self._big_face_mode)
+                        face_mode)
                     self._publish_target(pub, stamp, frame, child_frame,
                                          t_world_opt, face, chosen)
             chosen_big = selected['big']
             if not publish_big_top or chosen_big is None:
+                topic_issues = set(issues)
+                if chosen_big is None:
+                    topic_issues.add('no-target')
                 self._publish_invalid(self._big_top_pub, stamp, frame,
-                                      self._big_top_child_frame, issues)
+                                      self._big_top_child_frame, topic_issues)
             else:
                 big_top = target_module.big_top_face(
                     chosen_big, TargetFace.POS_BOX_TOP)
@@ -580,6 +678,12 @@ class UsbStereoDetector(Node):
                 self._publish_invalid(self._ground_pub, stamp, frame,
                                       self._ground_child_frame, issues,
                                       TargetFace.POS_GROUND_CENTER)
+            if mode == 'stack':
+                stack_state = self._publish_stack(
+                    stamp, frame, t_world_opt, detections, ground_center)
+            else:
+                self._publish_invalid(self._stack_pub, stamp, frame,
+                                      self._stack_child_frame, issues)
             self._show_detections(left, right, detections)
         except (CvBridgeError, OSError, ValueError, RuntimeError, TypeError) as exc:
             self.get_logger().warning('usb_stereo 处理失败: %s' % exc,
@@ -588,7 +692,8 @@ class UsbStereoDetector(Node):
                 issues.add('calibration-error')
             for pub, child_frame in ((self._big_pub, self._big_child_frame),
                                      (self._big_top_pub, self._big_top_child_frame),
-                                     (self._sky_pub, self._sky_child_frame)):
+                                     (self._sky_pub, self._sky_child_frame),
+                                     (self._stack_pub, self._stack_child_frame)):
                 self._publish_invalid(pub, stamp, frame, child_frame, issues)
             self._publish_invalid(self._ground_pub, stamp, frame,
                                   self._ground_child_frame, issues,
@@ -596,7 +701,8 @@ class UsbStereoDetector(Node):
         finally:
             self._publish_detections(
                 stamp, frame, detections, issues, selected, pair,
-                (time.perf_counter() - started) * 1000.0, timings, ground_center)
+                (time.perf_counter() - started) * 1000.0, timings, ground_center,
+                stack_state)
             self._issues.update(issues)
             self._report_issues()
 

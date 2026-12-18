@@ -1,8 +1,10 @@
 """绿色区域中心检测。
 
-纯图像 + 相机几何模块：绿色 HSV 掩码 -> 最大轮廓 -> 轮廓内部像素反投影到
-地面平面 z=0 -> 世界坐标包围盒中心。双目视差深度只用于一致性校验，不参与
-中心定位；这样即使绿色区域纹理较弱、SGBM 无效，也能得到稳定的几何中心。
+纯图像 + 相机几何模块：绿色 HSV 掩码 -> 连通域 -> 离图像主点最近的区域 ->
+该区域可见绿色像素反投影到地面平面 z=0 -> 世界坐标包围盒中心。双目视差深度
+只用于一致性校验，不参与中心定位；这样即使绿色区域纹理较弱、SGBM 无效，
+也能得到稳定的几何中心；块压住绿心时只用可见绿色像素，多个绿区时不会被
+远处的另一个绿区拉偏中心。
 """
 
 from __future__ import annotations
@@ -65,19 +67,27 @@ def pixel_to_ground(u, v, rig, plane_z=GROUND_PLANE_Z):
     return origin + distance * ray_world
 
 
-def _largest_contour(mask, min_area_px):
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
+def _best_component(mask, min_area_px, rig):
+    """选离图像主点最近、且面积达标的绿色连通域。
+
+    多个绿色区域同时入镜时，按轮廓质心到主点 (cx, cy) 的像素距离取最近者；
+    只返回该连通域的可见像素，避免其它绿区把中心拉偏。
+    """
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        mask, 8)
+    best = None
+    for index in range(1, count):
+        area = float(stats[index, cv2.CC_STAT_AREA])
+        if area < float(min_area_px):
+            continue
+        u, v = (float(centroids[index][0]), float(centroids[index][1]))
+        distance = float(np.hypot(u - rig.cx, v - rig.cy))
+        if best is None or distance < best[0]:
+            best = (distance, index, area, (u, v))
+    if best is None:
         return None, None, 0.0
-    contour = max(contours, key=cv2.contourArea)
-    area = float(cv2.contourArea(contour))
-    if area < float(min_area_px):
-        return None, None, area
-    moments = cv2.moments(contour)
-    if moments["m00"] <= 1e-9:
-        return None, None, area
-    centroid = (moments["m10"] / moments["m00"], moments["m01"] / moments["m00"])
-    return contour, centroid, area
+    _, index, area, centroid = best
+    return labels == index, centroid, area
 
 
 def _mask_top_view_points(mask, rig, stride=3):
@@ -157,17 +167,17 @@ def detect_ground_center(left_rgb, rig, disparity=None, params=None):
     params = params or {}
     mask = green_mask(left_rgb, params.get("green_ranges"))
     min_area_px = params.get("min_area_px", DEFAULT_MIN_AREA_PX)
-    contour, centroid, area = _largest_contour(mask, min_area_px)
-    if contour is None:
+    component, centroid, area = _best_component(mask, min_area_px, rig)
+    if component is None:
         return None
-    points = _mask_top_view_points(mask, rig)
+    points = _mask_top_view_points(component, rig)
     if points is not None:
         center = _bbox_center(points)
     else:
         center = pixel_to_ground(centroid[0], centroid[1], rig)
         if center is None:
             return None
-    depth_error = _depth_error(disparity, rig, centroid, center, mask)
+    depth_error = _depth_error(disparity, rig, centroid, center, component)
     if depth_error is not None and depth_error > DEPTH_MAX_ERROR_M:
         return None
     return GroundCenter(

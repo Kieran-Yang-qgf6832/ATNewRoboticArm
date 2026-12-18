@@ -11,14 +11,17 @@ usb_stereo_detector:
     big_top_child_frame_id: 'target_face_big_top'
     sky_child_frame_id: 'target_face_sky'
     ground_child_frame_id: 'target_face_ground'
+    stack_child_frame_id: 'target_face_stack'
     big_target_topic: 'target_face_big'
     big_top_target_topic: 'target_face_big_top'
     sky_target_topic: 'target_face_sky'
     ground_target_topic: 'target_face_ground'
+    stack_target_topic: 'target_face_stack'
     detection_topic: '/usb_stereo/detections'
     image_qos: 'reliable'
     # 检测输出模式：all=全部目标（默认，兼容既有场景）；ground=只发绿色区域中心；
-    # big_top=只发大地块顶面；idle=全部 invalid。运行时可经
+    # big_top=只发大地块顶面；idle=全部 invalid；handover=交接区，只发 big + sky；
+    # stack=堆塔，只发 target_face_stack。运行时可经
     # /usb_stereo_detector/set_detection_mode 服务切换。
     detection_mode: 'all'
     # 大地块选面：layered=最底层（含单层）发顶面，其余层发最朝向机械臂基座的
@@ -39,6 +42,12 @@ usb_stereo_detector:
     green_ranges: ''
     # 绿色区域最小轮廓面积（像素）；过滤小块噪声。
     ground_min_area_px: 500
+    # 堆塔模式：绿心完全不可见时，最近一次有效中心的保留时间（秒）。
+    ground_center_ttl_s: 2.0
+    # 堆塔模式：绿色 0.5m 方形的半边长；块心落在 ±half 内才算塔成员。
+    stack_area_half_size: 0.25
+    # 堆塔模式：允许的大地块层数；超过即 stack-overflow（底层=0，中层=1）。
+    stack_max_big_layers: 2
     # 默认蓝色 HSV 下限 (100,70,40) 会把仿真相机背景（S≈73）也算成蓝色，
     # 产生约 3 万个背景点，merge_blue_groups 的 KDTree 查询会拖到约 2 s/帧。
     # 提升 S 下限到 100 后当前场景识别结果不变，单帧回到约 0.06 s。
