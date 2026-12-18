@@ -15,6 +15,23 @@
 #include "modules/motion_common.hpp"
 #include "modules/motion_math.hpp"
 
+namespace {
+
+/// 堆塔层号：0=绿心，1=底层顶，2=中层顶；无法判断时返回 -1。
+int layer_key_from_target(const robot_msgs::msg::TargetFace& target) {
+    if (!target.has_box || target.position_source == robot_msgs::msg::TargetFace::POS_GROUND_CENTER) {
+        return 0;
+    }
+    const double size_z = target.box_size.z;
+    if (!(size_z > 1e-6)) {
+        return -1;
+    }
+    const double layer = std::round((target.box_center.z - 0.5 * size_z) / size_z);
+    return static_cast<int>(layer) + 1;
+}
+
+} // namespace
+
 void BoxTargetStore::store(const BoxTargetSnapshot& snapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
     snapshot_ = snapshot;
@@ -75,7 +92,8 @@ BoxTargetResolver::BoxTargetResolver(ITargetFaceProvider& targets, IFrameProvide
     , logger_(logger)
     , config_(std::move(config)) {}
 
-bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* snapshot, std::string* error) {
+bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* snapshot, std::string* error,
+                                std::vector<std::string>* terminal_issues) {
     const auto fail = [error](const std::string& message) {
         if (error != nullptr) {
             *error = message;
@@ -87,6 +105,7 @@ bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* sna
     }
 
     const double deadline    = clock_.monotonic_seconds() + config_.target_timeout;
+    const rclcpp::Time acquire_start = ros_clock_->now();
     robot_msgs::msg::TargetFace target;
     std::vector<double> face_pose;
     std::vector<double> face_quaternion;
@@ -98,6 +117,17 @@ bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* sna
     while (clock_.ros_ok()) {
         if (targets_.latest_target_face(frame, &target)) {
             if (!target.valid) {
+                const auto terminal = std::find_if(
+                    target.issues.begin(), target.issues.end(), [](const std::string& issue) {
+                        return issue == "stack-full" || issue == "stack-overflow";
+                    });
+                if (terminal != target.issues.end()) {
+                    if (terminal_issues != nullptr) {
+                        *terminal_issues = target.issues;
+                    }
+                    last_reason = "TargetFace.valid=false with terminal issue '" + *terminal + "'";
+                    break;
+                }
                 last_reason = "TargetFace.valid=false";
             } else if (target.child_frame_id != frame) {
                 last_reason = "TargetFace.child_frame_id='" + target.child_frame_id + "' != '" + frame + "'";
@@ -107,6 +137,9 @@ bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* sna
                 if (std::abs(age) > config_.max_age) {
                     last_reason = "TargetFace stamp age " + format_number(age, 3) + " s exceeds max_age "
                                   + format_number(config_.max_age, 3) + " s (check use_sim_time)";
+                } else if (config_.require_fresh_stamp && stamp < acquire_start) {
+                    last_reason = "TargetFace stamp is older than this acquire start "
+                                  "(waiting for a fresh frame; check use_sim_time)";
                 } else if (frames_.lookup_frame_pose(frame, &face_pose, &face_quaternion, &tf_stamp)) {
                     const double tf_age = (ros_clock_->now() - tf_stamp).seconds();
                     if (std::abs(tf_age) <= config_.max_age) {
@@ -139,6 +172,8 @@ bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* sna
     snapshot->face_quaternion  = std::move(face_quaternion);
     snapshot->stamp            = tf_stamp;
     snapshot->age              = target_age;
+    snapshot->layer_key        = layer_key_from_target(target);
+    snapshot->issues           = target.issues;
     return true;
 }
 

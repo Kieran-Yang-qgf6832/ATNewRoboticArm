@@ -28,6 +28,8 @@ struct BoxTargetSnapshot {
     std::vector<double> face_quaternion; ///< [x, y, z, w]（base 系）
     rclcpp::Time stamp{0, 0, RCL_ROS_TIME};
     double age{0.0};                     ///< 获取时的目标消息年龄（秒，仅日志/诊断）
+    int layer_key{-1};                   ///< 堆塔层号：0=绿心，1=底层顶，2=中层顶
+    std::vector<std::string> issues;     ///< 目标消息携带的 issues（如 stack-full）
 };
 
 /// box_pregrasp → box_move 的目标快照共享
@@ -56,6 +58,7 @@ private:
 struct BoxTargetConfig {
     double max_age{0.5};
     double target_timeout{5.0};
+    bool require_fresh_stamp{true}; ///< 要求目标 stamp 不早于本次 acquire 开始
 };
 
 /// 由目标面解析出的 box_move link6 目标
@@ -77,7 +80,9 @@ public:
                       rclcpp::Clock::SharedPtr ros_clock, rclcpp::Logger logger, BoxTargetConfig config);
 
     /// 等待指定帧的一帧 valid 且时间戳新鲜的目标面
-    bool acquire(const std::string& frame, BoxTargetSnapshot* snapshot, std::string* error);
+    /// @param terminal_issues 可选输出：检测器返回的终止性 issues（stack-full / stack-overflow）
+    bool acquire(const std::string& frame, BoxTargetSnapshot* snapshot, std::string* error,
+                 std::vector<std::string>* terminal_issues = nullptr);
 
     /**
      * @brief 由快照计算 link6 目标（含 tool_offset 与 offset）

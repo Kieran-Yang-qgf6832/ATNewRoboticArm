@@ -250,7 +250,8 @@ bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(
                     }
                     for (const auto& field : entry) {
                         const std::string key = field.first.as<std::string>();
-                        if (key != "above" && key != "descend") {
+                        if (key != "above" && key != "descend" && key != "grasp" && key != "transfer"
+                            && key != "payload" && key != "lift") {
                             return fail("unknown field 'places." + category + "[" + std::to_string(i)
                                         + "]." + key + "'");
                         }
@@ -271,14 +272,64 @@ bool parse_step_impl(const YAML::Node& node, const std::function<StepDescriptor(
                                         + "].above' contains a non-finite value");
                         }
                     }
-                    if (!entry["descend"] || !entry["descend"].IsScalar()) {
+                    if (step->type == "place_back" && !entry["descend"]) {
                         return fail("'places." + category + "[" + std::to_string(i)
-                                    + "].descend' must be a number");
+                                    + "].descend' is required for place_back");
                     }
-                    pose.descend = entry["descend"].as<double>();
-                    if (!std::isfinite(pose.descend) || pose.descend < 0.0) {
-                        return fail("'places." + category + "[" + std::to_string(i)
-                                    + "].descend' must be a finite non-negative number");
+                    if (entry["descend"]) {
+                        if (!entry["descend"].IsScalar()) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].descend' must be a number");
+                        }
+                        pose.descend = entry["descend"].as<double>();
+                        if (!std::isfinite(pose.descend) || pose.descend < 0.0) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].descend' must be a finite non-negative number");
+                        }
+                    }
+                    if (entry["grasp"]) {
+                        if (!entry["grasp"].IsSequence()) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].grasp' must be a list of joint angles");
+                        }
+                        pose.grasp = entry["grasp"].as<std::vector<double>>();
+                        for (const double value : pose.grasp) {
+                            if (!std::isfinite(value)) {
+                                return fail("'places." + category + "[" + std::to_string(i)
+                                            + "].grasp' contains a non-finite value");
+                            }
+                        }
+                    }
+                    if (entry["transfer"]) {
+                        if (!entry["transfer"].IsSequence()) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].transfer' must be a list of joint angles");
+                        }
+                        pose.transfer = entry["transfer"].as<std::vector<double>>();
+                        for (const double value : pose.transfer) {
+                            if (!std::isfinite(value)) {
+                                return fail("'places." + category + "[" + std::to_string(i)
+                                            + "].transfer' contains a non-finite value");
+                            }
+                        }
+                    }
+                    if (entry["payload"]) {
+                        if (!entry["payload"].IsScalar()) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].payload' must be a string");
+                        }
+                        pose.payload = entry["payload"].as<std::string>();
+                    }
+                    if (entry["lift"]) {
+                        if (!entry["lift"].IsScalar()) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].lift' must be a number");
+                        }
+                        pose.lift = entry["lift"].as<double>();
+                        if (!std::isfinite(pose.lift) || pose.lift < 0.0) {
+                            return fail("'places." + category + "[" + std::to_string(i)
+                                        + "].lift' must be a finite non-negative number");
+                        }
                     }
                     parsed.push_back(std::move(pose));
                 }

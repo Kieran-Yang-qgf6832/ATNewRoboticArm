@@ -27,6 +27,31 @@ box_move:
   target_timeout: 5.0
   max_age: 0.5
 
+# 堆塔放置参数：layer_key 0=绿心，1=底层大块顶，2=中层大块顶。
+# offset / orientation 交给 box_move；descend / retreat 由 stack_place 执行。
+stack:
+  layers:
+    0:
+      offset: [0.0, 0.0, 0.45]
+      descend: 0.10
+      descend_duration: 4.0
+      retreat: [0.0, 0.0, 0.10]
+      retreat_duration: 2.0
+    1:
+      offset: [-0.183, -0.006, 0.275]
+      orientation: [0.0, -0.7071067811865476, 0.0, 0.7071067811865476]
+      descend: 0.10
+      descend_duration: 4.0
+      retreat: [-0.10, 0.0, 0.0]
+      retreat_duration: 2.0
+    2:
+      offset: [-0.100, 0.015, 0.150]
+      orientation: [0.0, -0.7071067811865476, 0.0, 0.7071067811865476]
+      descend: 0.045
+      descend_duration: 4.0
+      retreat: [0.0, 0.0, 0.10]
+      retreat_duration: 2.0
+
 # box_pregrasp 的自动预抓取参数。
 pregrasp:
   distance: 0.10

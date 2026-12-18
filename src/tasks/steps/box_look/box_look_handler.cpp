@@ -6,12 +6,14 @@
 #include <rclcpp/logging.hpp>
 
 #include "task_manager/step_fields.hpp"
+#include "context/task_blackboard_keys.hpp"
 
 BoxLookHandler::BoxLookHandler(BoxTargetResolver& target_resolver, BoxTargetStore& target_store,
-                               const TaskConfig& config, rclcpp::Logger logger)
+                               const TaskConfig& config, TaskContext& context, rclcpp::Logger logger)
     : target_resolver_(target_resolver)
     , target_store_(target_store)
     , config_(config)
+    , context_(context)
     , logger_(logger) {}
 
 const StepDescriptor& BoxLookHandler::descriptor() const {
@@ -45,15 +47,29 @@ bool BoxLookHandler::validate(Step* step, std::string* error) const {
 
 StepResult BoxLookHandler::run(const Step& step) {
     BoxTargetSnapshot snapshot;
+    std::vector<std::string> terminal_issues;
     std::string error;
-    if (!target_resolver_.acquire(step.frame, &snapshot, &error)) {
+    if (!target_resolver_.acquire(step.frame, &snapshot, &error, &terminal_issues)) {
+        for (const std::string& issue : terminal_issues) {
+            if (issue == "stack-overflow") {
+                return StepResult::failure("box_look: " + error);
+            }
+        }
+        for (const std::string& issue : terminal_issues) {
+            if (issue == "stack-full") {
+                context_.set_bool(task_blackboard_keys::kStackFull, true);
+                RCLCPP_INFO(logger_, "box_look: stack-full; stacking loop will stop");
+                return StepResult::success();
+            }
+        }
         return StepResult::failure("box_look: " + error);
     }
     target_store_.store(snapshot);
     RCLCPP_INFO(
-        logger_, "box_look: cached frame '%s' (age %.3f s), face [%.3f %.3f %.3f], quaternion [%.3f %.3f %.3f %.3f]",
-        snapshot.frame.c_str(), snapshot.age, snapshot.face_position[0], snapshot.face_position[1],
-        snapshot.face_position[2], snapshot.face_quaternion[0], snapshot.face_quaternion[1],
-        snapshot.face_quaternion[2], snapshot.face_quaternion[3]);
+        logger_,
+        "box_look: cached frame '%s' (age %.3f s, layer %d), face [%.3f %.3f %.3f], quaternion [%.3f %.3f %.3f %.3f]",
+        snapshot.frame.c_str(), snapshot.age, snapshot.layer_key, snapshot.face_position[0],
+        snapshot.face_position[1], snapshot.face_position[2], snapshot.face_quaternion[0],
+        snapshot.face_quaternion[1], snapshot.face_quaternion[2], snapshot.face_quaternion[3]);
     return StepResult::success();
 }

@@ -25,7 +25,7 @@ BoxMotion::BoxMotion(ITargetFaceProvider& targets, IFrameProvider& frames, Posit
     , config_(std::move(config))
     , resolver_(std::make_unique<BoxTargetResolver>(
           targets_, frames_, clock_, ros_clock_, logger_,
-          BoxTargetConfig{config_.max_age, config_.target_timeout}))
+          BoxTargetConfig{config_.max_age, config_.target_timeout, config_.require_fresh_stamp}))
     , target_store_(target_store) {}
 
 StepResult BoxMotion::run_box_move(const Step& step) {

@@ -27,7 +27,7 @@ TEST(BoxTarget, ResolvesGoalAndPreferredGeometry) {
 
     BoxTargetResolver resolver(
         targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"),
-        BoxTargetConfig{5.0, 1.0});
+        BoxTargetConfig{5.0, 1.0, false});
 
     BoxTargetSnapshot snapshot;
     std::string error;
@@ -72,7 +72,7 @@ TEST(BoxTarget, RejectsStaleTarget) {
 
     BoxTargetResolver resolver(
         targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"),
-        BoxTargetConfig{0.1, 0.2});
+        BoxTargetConfig{0.1, 0.2, false});
 
     BoxTargetSnapshot snapshot;
     std::string error;
@@ -92,7 +92,7 @@ TEST(BoxTarget, AcquireUsesPerStepFrame) {
     targets.target.header.stamp   = ros_clock->now();
 
     BoxTargetResolver resolver(
-        targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"), BoxTargetConfig{5.0, 1.0});
+        targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"), BoxTargetConfig{5.0, 1.0, false});
 
     BoxTargetSnapshot snapshot;
     std::string error;
@@ -130,6 +130,7 @@ TEST(BoxTarget, BoxMoveRejectsTargetDriftAfterPregrasp) {
     config.snapshot_drift_tolerance = 0.01;
     config.box_move_tool_axis       = false;
     config.tool_axis                = robot_msgs::tool_axis::ToolAxis::MinusZ;
+    config.require_fresh_stamp      = false;
     BoxMotion motion(harness.targets, harness.frames, harness.position_motion, harness.clock,
                      harness.ros_clock, harness.logger, config, &store);
 
@@ -207,7 +208,7 @@ TEST(BoxTarget, ResolvesCustomOrientationAlongToolAxis) {
     targets.target.header.stamp   = ros_clock->now();
 
     BoxTargetResolver resolver(targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"),
-                               BoxTargetConfig{5.0, 1.0});
+                               BoxTargetConfig{5.0, 1.0, false});
 
     BoxTargetSnapshot snapshot;
     std::string error;

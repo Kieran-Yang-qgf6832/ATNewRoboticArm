@@ -20,11 +20,15 @@
 #include "task_manager/payload_types.hpp"
 
 /**
- * @brief place_back 的单个放置层配置：上方关节点 + 垂直下降距离
+ * @brief place_back / stack_pick 的单层抓放配置：上方关节点 + 可选抓取点
  */
 struct PlacePose {
-    std::vector<double> above;
-    double descend{0.0};
+    std::vector<double> above;   ///< 上方关节点
+    double descend{-1.0};        ///< place_back：垂直下降距离（米）；-1 表示未配置
+    std::vector<double> grasp;   ///< stack_pick：抓取关节点
+    std::vector<double> transfer; ///< stack_pick：吸住后去往的搬运/预备关节点
+    std::string payload;         ///< stack_pick：抓取后负载名（如 big / sky）
+    double lift{0.0};            ///< stack_pick：吸住后抬升距离（米）
 };
 
 /**

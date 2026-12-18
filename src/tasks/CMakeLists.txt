@@ -69,6 +69,9 @@ add_library(tasks_core STATIC
   steps/box_move/box_move_handler.cpp
   steps/box_pregrasp/box_pregrasp_handler.cpp
   steps/box_look/box_look_handler.cpp
+  steps/vision_mode/vision_mode_handler.cpp
+  steps/stack_pick/stack_pick_handler.cpp
+  steps/stack_place/stack_place_handler.cpp
   steps/handover_select/handover_select_handler.cpp
   steps/place_back/place_back_handler.cpp
   steps/cart_move/task_space_move_handler.cpp

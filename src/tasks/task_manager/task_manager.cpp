@@ -32,6 +32,9 @@
 #include "steps/box_pregrasp/box_pregrasp_handler.hpp"
 #include "steps/box_look/box_look_handler.hpp"
 #include "steps/vision/vision_handler.hpp"
+#include "steps/vision_mode/vision_mode_handler.hpp"
+#include "steps/stack_pick/stack_pick_handler.hpp"
+#include "steps/stack_place/stack_place_handler.hpp"
 #include "steps/cart_move/task_space_move_handler.hpp"
 #include "steps/cart_waypoints/cart_waypoints_handler.hpp"
 #include "steps/handover_select/handover_select_handler.hpp"
@@ -297,13 +300,35 @@ bool TaskManager::build_components(std::string* error) {
         return false;
     }
     if (!add(std::make_unique<BoxLookHandler>(
-            *pregrasp_target_resolver_, *box_target_store_, config_, node_->get_logger()))) {
+            *pregrasp_target_resolver_, *box_target_store_, config_, *ctx_, node_->get_logger()))) {
         return false;
     }
     if (!add(std::make_unique<VisionHandler>(
             ctx_->target_faces(), *clock_, *detection_mode_client_, *box_target_store_, node_->get_logger(),
             robot_msgs::contracts::kTargetFaceGroundTopic, robot_msgs::contracts::kTargetFaceBigTopTopic,
             robot_msgs::contracts::kTargetFaceBigTopic))) {
+        return false;
+    }
+    if (!add(std::make_unique<VisionModeHandler>(
+            *detection_mode_client_, *box_target_store_, *ctx_, node_->get_logger()))) {
+        return false;
+    }
+    if (!add(std::make_unique<StackPickHandler>(
+            *ctx_, *box_target_store_, *joint_motion_, *cart_motion_, *tool_publisher_, config_,
+            *clock_,
+            [this](const PayloadSpec& payload, std::string* payload_error) {
+                return apply_payload_to_controller(payload, payload_error);
+            },
+            node_->get_logger()))) {
+        return false;
+    }
+    if (!add(std::make_unique<StackPlaceHandler>(
+            *ctx_, *box_motion_, *cart_motion_, *tool_publisher_, *box_target_store_, config_,
+            *clock_,
+            [this](std::string* payload_error) {
+                return clear_payload_in_controller(payload_error);
+            },
+            node_->get_logger()))) {
         return false;
     }
     if (!add(std::make_unique<HandoverSelectHandler>(
@@ -519,6 +544,16 @@ bool TaskManager::run_task(const std::string& name) {
             fall_back_to_idel();
             return false;
         }
+        if (!definition.post_steps.empty()) {
+            std::string post_error;
+            if (run_step_list(name + " (post)", definition.post_steps, "", &post_error)
+                == StepListOutcome::kFailed) {
+                RCLCPP_ERROR(node_->get_logger(), "%s", post_error.c_str());
+                clear_payload_best_effort();
+                fall_back_to_idel();
+                return false;
+            }
+        }
         clear_payload_best_effort();
         RCLCPP_INFO(node_->get_logger(), "task '%s' finished", name.c_str());
         return true;
@@ -526,12 +561,13 @@ bool TaskManager::run_task(const std::string& name) {
 
     std::size_t success_count = 0;
     std::size_t failure_count = 0;
+    bool stopped = false;
     while (rclcpp::ok()) {
         std::string iteration_error;
         const StepListOutcome outcome =
             run_step_list(name, definition.steps, definition.loop.until_flag, &iteration_error);
         if (outcome == StepListOutcome::kStopped) {
-            clear_payload_best_effort();
+            stopped = true;
             break;
         }
         if (outcome == StepListOutcome::kFailed) {
@@ -559,6 +595,17 @@ bool TaskManager::run_task(const std::string& name) {
             continue;
         }
         ++success_count;
+    }
+
+    if (stopped && !definition.post_steps.empty()) {
+        std::string post_error;
+        if (run_step_list(name + " (post)", definition.post_steps, "", &post_error)
+            == StepListOutcome::kFailed) {
+            RCLCPP_ERROR(node_->get_logger(), "%s", post_error.c_str());
+            clear_payload_best_effort();
+            fall_back_to_idel();
+            return false;
+        }
     }
 
     RCLCPP_INFO(

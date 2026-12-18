@@ -94,13 +94,13 @@ struct Harness {
                          BoxMotionConfig{config.box_move.frame, config.box_move.tool_offset,
                                          config.box_move.target_timeout, config.box_move.max_age,
                                          config.pregrasp.snapshot_drift_tolerance, false,
-                                         robot_msgs::tool_axis::ToolAxis::PlusZ},
+                                         robot_msgs::tool_axis::ToolAxis::PlusZ, false},
                          &target_store};
     TimedStateMotion timed_state{states, clock, logger};
 
     FakeIkClient ik_client;
     BoxTargetResolver target_resolver{targets, frames, clock, ros_clock, logger,
-                                      BoxTargetConfig{config.box_move.max_age, config.box_move.target_timeout}};
+                                      BoxTargetConfig{config.box_move.max_age, config.box_move.target_timeout, false}};
     PregraspPlanner pregrasp_planner{ik_client, clock, logger};
 
     WaitHandler wait{clock};
@@ -115,7 +115,7 @@ struct Harness {
     BoxMoveHandler box_move{box_motion, config, context};
     BoxPregraspHandler box_pregrasp{target_resolver, target_store, pregrasp_planner, joint_motion, controller, frames,
                                     config, true, robot_msgs::tool_axis::ToolAxis::PlusZ, context, logger};
-    BoxLookHandler box_look{target_resolver, target_store, config, logger};
+    BoxLookHandler box_look{target_resolver, target_store, config, context, logger};
     FakeDetectionModeClient detection_mode_client;
     VisionHandler vision{targets, clock, detection_mode_client, target_store, logger,
                          "target_face_ground", "target_face_big_top", "target_face_big"};

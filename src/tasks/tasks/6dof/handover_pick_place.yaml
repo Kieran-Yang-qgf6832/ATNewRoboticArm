@@ -17,6 +17,7 @@ loop:
       - {type: joint_move, to: ready, duration: 6.0, tolerance: 0.05}
 
 steps:
+- {type: vision_mode, mode: handover}
 - {type: handover_select, payloads: {big: big, sky: sky}}
 - {type: box_pregrasp, frame: auto, tool_offset: 0.0, duration: 4.0, tolerance: 0.02}
 - {type: box_move, frame: auto, use_cached_snapshot: true, duration: 3.0, tolerance: 0.05}
@@ -37,3 +38,6 @@ steps:
         descend: 0.10
       - above: [3.061958182, -0.145752927, 1.157522632, -1.781160686, -0.017087747]
         descend: 0.10
+post_steps:
+- {type: vision, action: stop}
+- {type: idel}

@@ -26,6 +26,7 @@ struct BoxMotionConfig {
     double snapshot_drift_tolerance{0.01};
     bool box_move_tool_axis{true};
     robot_msgs::tool_axis::ToolAxis tool_axis{robot_msgs::tool_axis::ToolAxis::PlusZ};
+    bool require_fresh_stamp{true}; ///< 要求目标 stamp 不早于本次 acquire 开始
 };
 
 class BoxMotion {

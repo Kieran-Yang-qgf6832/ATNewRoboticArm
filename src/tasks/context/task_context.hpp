@@ -42,6 +42,7 @@ public:
             robot_msgs::contracts::kTargetFaceBigTopTopic};
         std::string sky_target_face_topic{robot_msgs::contracts::kTargetFaceSkyTopic}; ///< 天空块目标面
         std::string ground_target_face_topic{robot_msgs::contracts::kTargetFaceGroundTopic}; ///< 绿色区域中心
+        std::string stack_target_face_topic{robot_msgs::contracts::kTargetFaceStackTopic}; ///< 堆塔目标
         std::string detection_mode_service{robot_msgs::contracts::kDetectionModeService}; ///< 检测模式服务
         double controller_idle_timeout{0.5};               ///< 切入任务前等待 idel 的最长时间（秒）
     };

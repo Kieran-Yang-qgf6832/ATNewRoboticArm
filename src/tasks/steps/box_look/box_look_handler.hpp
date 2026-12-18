@@ -13,6 +13,7 @@
 
 #include <rclcpp/logger.hpp>
 
+#include "context/task_context.hpp"
 #include "modules/box_target.hpp"
 #include "task_manager/task_config.hpp"
 #include "task_manager/step_handler.hpp"
@@ -20,7 +21,7 @@
 class BoxLookHandler : public StepHandler {
 public:
     BoxLookHandler(BoxTargetResolver& target_resolver, BoxTargetStore& target_store, const TaskConfig& config,
-                   rclcpp::Logger logger);
+                   TaskContext& context, rclcpp::Logger logger);
 
     const StepDescriptor& descriptor() const override;
 
@@ -32,5 +33,6 @@ private:
     BoxTargetResolver& target_resolver_;
     BoxTargetStore& target_store_;
     const TaskConfig& config_;
+    TaskContext& context_;
     rclcpp::Logger logger_;
 };

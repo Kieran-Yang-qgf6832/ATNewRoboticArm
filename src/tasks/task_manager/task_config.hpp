@@ -44,8 +44,7 @@ struct JointLimitConfig {
 };
 
 /// box_pregrasp 的搜索与 IK 预算（pregrasp 段）
-struct PregraspConfig {
-    double distance{0.10};                 ///< 沿箱外法线退出的首选距离（米）
+struct PregraspConfig {    double distance{0.10};                 ///< 沿箱外法线退出的首选距离（米）
     double search_radius{0.10};            ///< 球面搜索半径（米）
     double search_step{0.01};              ///< 搜索步长（米）
     double snapshot_drift_tolerance{0.01}; ///< box_move 重读目标与快照的允许位置差（米）
@@ -53,6 +52,21 @@ struct PregraspConfig {
     double request_timeout_s{1.0};         ///< 单次 SolveIK 超时（秒）
     double search_budget_s{15.0};          ///< 全部搜索总预算（秒）
     int direction_count{8};                ///< 当前位置方向之外的球面方向数
+};
+
+/// 堆塔单层放置参数（stack 段；layer_key: 0=绿心，1=底层顶，2=中层顶）
+struct StackLayerConfig {
+    std::vector<double> offset;                 ///< 工具尖端相对目标面的基座系偏移（米）
+    std::vector<double> orientation;            ///< 工具姿态四元数；空 = 自动对齐面法线
+    double descend{0.0};                        ///< 释放前下降距离（米）
+    double descend_duration{4.0};               ///< 下降时长（秒）
+    std::vector<double> retreat{0.0, 0.0, 0.10}; ///< 释放后抬起/退让位移（米，基座系）
+    double retreat_duration{2.0};               ///< 退让时长（秒）
+};
+
+/// 堆塔全局配置（stack 段）
+struct StackConfig {
+    std::map<int, StackLayerConfig> layers;     ///< layer_key -> 放置参数
 };
 
 /// 任务级循环配置：空 until_flag 表示不循环
@@ -69,7 +83,8 @@ struct TaskDefinition {
     std::string source_path;             ///< 源 YAML 路径，用于日志与报错
     TaskTargets targets;                 ///< 任务自带的命名目标点
     TaskLoopConfig loop;                 ///< 任务级循环配置
-    std::vector<Step> steps;             ///< 有序步骤
+    std::vector<Step> steps;             ///< 有序步骤（循环任务中为循环体）
+    std::vector<Step> post_steps;        ///< 循环正常结束后的收尾步骤
 };
 
 /**
@@ -80,6 +95,7 @@ struct TaskConfig {
     BoxMoveConfig box_move;
     JointLimitConfig joint_limits;
     PregraspConfig pregrasp;
+    StackConfig stack;
     std::size_t joint_count{5};      ///< 关节数（由 TaskContext 的 joints 顺序决定）
     double max_drift_deg{10.0};      ///< pos_move 默认姿态漂移告警阈值（度）
     double axis_tolerance_deg{5.0};  ///< pos_move / box_move 工具轴通过容差（度）

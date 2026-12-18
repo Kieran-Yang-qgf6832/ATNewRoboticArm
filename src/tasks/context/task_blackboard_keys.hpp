@@ -27,6 +27,8 @@ inline constexpr char kHandoverBigDone[] = "handover.big_done";
 inline constexpr char kHandoverSkyDone[] = "handover.sky_done";
 inline constexpr char kHandoverQuit[] = "handover.quit";
 
+inline constexpr char kStackFull[] = "stack.full";
+
 inline constexpr char kFrameAuto[] = "auto";
 
 } // namespace task_blackboard_keys

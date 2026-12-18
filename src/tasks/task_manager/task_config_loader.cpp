@@ -254,6 +254,131 @@ bool parse_pregrasp_section(const YAML::Node& root, PregraspConfig* pregrasp, st
     return true;
 }
 
+bool parse_stack_section(const YAML::Node& root, StackConfig* stack, std::string* error) {
+    if (!root["stack"]) {
+        return true;
+    }
+    const YAML::Node& node = root["stack"];
+    if (!node.IsMap()) {
+        return fail_message(error, "'stack' must be a mapping");
+    }
+    if (!node["layers"] || !node["layers"].IsMap()) {
+        return fail_message(error, "'stack.layers' must be a mapping of layer -> placement params");
+    }
+    for (const auto& entry : node["layers"]) {
+        if (!entry.first.IsScalar()) {
+            return fail_message(error, "'stack.layers' keys must be integers");
+        }
+        int layer = -1;
+        try {
+            layer = entry.first.as<int>();
+        } catch (const std::exception&) {
+            return fail_message(error, "'stack.layers' keys must be integers");
+        }
+        if (layer < 0) {
+            return fail_message(error, "'stack.layers' keys must be non-negative");
+        }
+        const YAML::Node& layer_node = entry.second;
+        if (!layer_node.IsMap()) {
+            return fail_message(error, "'stack.layers." + std::to_string(layer) + "' must be a mapping");
+        }
+        for (const auto& field : layer_node) {
+            const std::string key = field.first.as<std::string>();
+            if (key != "offset" && key != "orientation" && key != "descend" && key != "descend_duration"
+                && key != "retreat" && key != "retreat_duration") {
+                return fail_message(
+                    error, "unknown field 'stack.layers." + std::to_string(layer) + "." + key + "'");
+            }
+        }
+        StackLayerConfig parsed;
+        if (!layer_node["offset"] || !layer_node["offset"].IsSequence()) {
+            return fail_message(
+                error, "'stack.layers." + std::to_string(layer) + ".offset' must be a 3-element list");
+        }
+        parsed.offset = layer_node["offset"].as<std::vector<double>>();
+        if (parsed.offset.size() != 3) {
+            return fail_message(
+                error, "'stack.layers." + std::to_string(layer) + ".offset' must have 3 elements");
+        }
+        for (const double value : parsed.offset) {
+            if (!std::isfinite(value)) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".offset' contains a non-finite value");
+            }
+        }
+        if (layer_node["orientation"]) {
+            if (!layer_node["orientation"].IsSequence()) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".orientation' must be a 4-element list");
+            }
+            parsed.orientation = layer_node["orientation"].as<std::vector<double>>();
+            if (parsed.orientation.size() != 4) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".orientation' must have 4 elements");
+            }
+            for (const double value : parsed.orientation) {
+                if (!std::isfinite(value)) {
+                    return fail_message(
+                        error, "'stack.layers." + std::to_string(layer)
+                                   + ".orientation' contains a non-finite value");
+                }
+            }
+        }
+        if (layer_node["descend"]) {
+            if (!layer_node["descend"].IsScalar()) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".descend' must be a number");
+            }
+            parsed.descend = layer_node["descend"].as<double>();
+            if (!std::isfinite(parsed.descend) || parsed.descend < 0.0) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".descend' must be non-negative");
+            }
+        }
+        if (layer_node["descend_duration"]) {
+            if (!layer_node["descend_duration"].IsScalar()) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".descend_duration' must be a number");
+            }
+            parsed.descend_duration = layer_node["descend_duration"].as<double>();
+            if (!std::isfinite(parsed.descend_duration) || !(parsed.descend_duration > 0.0)) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".descend_duration' must be positive");
+            }
+        }
+        if (layer_node["retreat"]) {
+            if (!layer_node["retreat"].IsSequence()) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".retreat' must be a 3-element list");
+            }
+            parsed.retreat = layer_node["retreat"].as<std::vector<double>>();
+            if (parsed.retreat.size() != 3) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".retreat' must have 3 elements");
+            }
+            for (const double value : parsed.retreat) {
+                if (!std::isfinite(value)) {
+                    return fail_message(
+                        error, "'stack.layers." + std::to_string(layer) + ".retreat' contains a non-finite value");
+                }
+            }
+        }
+        if (layer_node["retreat_duration"]) {
+            if (!layer_node["retreat_duration"].IsScalar()) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".retreat_duration' must be a number");
+            }
+            parsed.retreat_duration = layer_node["retreat_duration"].as<double>();
+            if (!std::isfinite(parsed.retreat_duration) || !(parsed.retreat_duration > 0.0)) {
+                return fail_message(
+                    error, "'stack.layers." + std::to_string(layer) + ".retreat_duration' must be positive");
+            }
+        }
+        stack->layers[layer] = parsed;
+    }
+    return true;
+}
+
 bool parse_joint_limits_section(const YAML::Node& root, const std::vector<std::string>& joints,
                                 JointLimitConfig* limits, std::string* error) {
     const std::size_t joint_count = joints.size();
@@ -502,6 +627,9 @@ bool TaskConfigLoader::load_globals(const YAML::Node& root, TaskConfig* config, 
             return false;
         }
         if (!parse_pregrasp_section(root, &config->pregrasp, error)) {
+            return false;
+        }
+        if (!parse_stack_section(root, &config->stack, error)) {
             return false;
         }
         if (!parse_joint_limits_section(root, options_.joints, &config->joint_limits, error)) {
@@ -786,6 +914,22 @@ bool TaskConfigLoader::load_task_file(const std::string& path, const StepRegistr
             return false;
         }
         task->steps.push_back(std::move(step));
+    }
+
+    if (root["post_steps"]) {
+        if (!root["post_steps"].IsSequence()) {
+            return fail_message(error, "task '" + task->name + "' 'post_steps' must be a list");
+        }
+        const YAML::Node& post_steps = root["post_steps"];
+        task->post_steps.reserve(post_steps.size());
+        for (std::size_t i = 0; i < post_steps.size(); ++i) {
+            Step step;
+            const std::string label = "task '" + task->name + "' post_step #" + std::to_string(i + 1);
+            if (!parse_step_node(post_steps[i], label, &step)) {
+                return false;
+            }
+            task->post_steps.push_back(std::move(step));
+        }
     }
     return true;
 }
