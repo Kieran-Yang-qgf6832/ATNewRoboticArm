@@ -14,6 +14,7 @@ topics:
   target_face_big_top: target_face_big_top
   target_face_sky: target_face_sky
   target_face_ground: target_face_ground
+  target_face_stack: target_face_stack
   joint_states: /joint_states
   controller_state_local: ~/state
   controller_state_absolute: /arm_controller/state

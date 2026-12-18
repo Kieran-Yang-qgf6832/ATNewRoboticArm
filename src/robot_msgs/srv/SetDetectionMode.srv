@@ -1,6 +1,8 @@
 # 切换 usb_stereo 检测器的输出模式（只影响发布，不改变识别算法）。
 # mode: all=全部目标（默认，兼容既有场景）；ground=只发布绿色区域中心；
-#       big_top=只发布大地块顶面；idle=全部发布为 invalid。
+#       big_top=只发布大地块顶面；idle=全部发布为 invalid；
+#       handover=交接区，只发 target_face_big + target_face_sky；
+#       stack=堆塔，只发 target_face_stack。
 string mode
 ---
 bool success

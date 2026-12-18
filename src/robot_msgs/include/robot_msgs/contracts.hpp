@@ -17,6 +17,7 @@ inline constexpr const char* kTargetFaceBigTopic        = "target_face_big";
 inline constexpr const char* kTargetFaceBigTopTopic     = "target_face_big_top";
 inline constexpr const char* kTargetFaceSkyTopic        = "target_face_sky";
 inline constexpr const char* kTargetFaceGroundTopic     = "target_face_ground";
+inline constexpr const char* kTargetFaceStackTopic      = "target_face_stack";
 inline constexpr const char* kDetectionModeService      = "/usb_stereo_detector/set_detection_mode";
 inline constexpr const char* kJointStatesTopic          = "/joint_states";
 
