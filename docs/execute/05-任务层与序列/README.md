@@ -14,14 +14,21 @@
 `payloads: {big: big, sky: sky}` 按 1/2 选择。完整字段、控制器参数与验收方法见
 [13-负载配置与动力学补偿](../13-负载配置与动力学补偿.md)。
 
+## 循环与收尾
+
+任务文件可选 `loop`（`until_flag` + 可选 `on_error`）。`loop` 存在时 `steps` 是循环体；
+`until_flag` 在每一步后检查，置位后停止循环。可选 `post_steps` 只在循环正常结束
+（`kStopped`）或非循环任务成功后执行，用来做 `vision stop`、`idel`、`reset` 等收尾，
+不要把这些步骤放进循环体，否则每轮都会执行。
+
 ## 手动启动
 
 [manual_run](manual_run.md)：先用 `ros2 launch` 起控制/视觉链路，再用 `ros2 run tasks task_runner`
 单独启动任务层；含六轴/四轴、仿真/实机的完整命令与常用序列清单。
 
-## 步骤类型参数卡（19 类）
+## 步骤类型参数卡（22 类）
 
-[wait](steps/wait.md) · [idel](steps/idel.md) · [reset](steps/reset.md) · [joint_move](steps/joint_move.md) · [joint_waypoints](steps/joint_waypoints.md) · [joint_console](steps/joint_console.md) · [cart_move](steps/cart_move.md) · [cart_waypoints](steps/cart_waypoints.md) · [pos_move](steps/pos_move.md) · [box_move](steps/box_move.md) · [box_pregrasp](steps/box_pregrasp.md) · [box_look](steps/box_look.md) · [vision](steps/vision.md) · [handover_select](steps/handover_select.md) · [place_back](steps/place_back.md) · [admittance_move](steps/admittance_move.md) · [tool](steps/tool.md) · [teach](steps/teach.md) · [measure](steps/measure.md)
+[wait](steps/wait.md) · [idel](steps/idel.md) · [reset](steps/reset.md) · [joint_move](steps/joint_move.md) · [joint_waypoints](steps/joint_waypoints.md) · [joint_console](steps/joint_console.md) · [cart_move](steps/cart_move.md) · [cart_waypoints](steps/cart_waypoints.md) · [pos_move](steps/pos_move.md) · [box_move](steps/box_move.md) · [box_pregrasp](steps/box_pregrasp.md) · [box_look](steps/box_look.md) · [vision](steps/vision.md) · [vision_mode](steps/vision_mode.md) · [stack_pick](steps/stack_pick.md) · [stack_place](steps/stack_place.md) · [handover_select](steps/handover_select.md) · [place_back](steps/place_back.md) · [admittance_move](steps/admittance_move.md) · [tool](steps/tool.md) · [teach](steps/teach.md) · [measure](steps/measure.md)
 
 ## 对外序列命令卡
 

@@ -2,9 +2,9 @@
 
 ## 用途
 
-切换 usb_stereo 检测器的发布模式，并等待目标帧连续有效，不产生机械臂运动。
-用于绿色中心三层堆塔：第一层 `vision start mode=ground`，第二层
-`vision switch mode=big_top`，结尾 `vision stop` 清空任务侧缓存。
+切换 usb_stereo 检测器的**旧调试/发布模式**（`ground` / `big_top` / `all` / `idle`），
+并等待目标帧连续有效，不产生机械臂运动。
+交接区/堆塔任务模式请用 [vision_mode](vision_mode.md)，它负责 `handover` / `stack`。
 
 ## 字段
 

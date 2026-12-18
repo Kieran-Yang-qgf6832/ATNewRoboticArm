@@ -218,7 +218,7 @@ ros2 run tasks task_runner --ros-args \
 | `box_move_demo_sky` | 20 cm 红蓝天块抓取 | — | ✓ | 需 `sky_block` 与天块场景 |
 | `box_move_eih_sky` | 眼在手上天块抓取 | — | ✓ | 需眼在手上场景，见 [03](../03-视觉链路/README.md) |
 | `handover_box_pregrasp` | 自动 10 cm pregrasp + box_move | ✓ | — | 通用视觉 launch 组合，仿真专用 joint5 ±1.2；见 [handover_box_pregrasp](sequences/handover_box_pregrasp.md) |
-| `pick_back_place_front` | 后抓前放全流程（视觉预缓存 + 侧立放置） | ✓ | — | 仿真场景专用；见 [pick_back_place_front](sequences/pick_back_place_front.md) |
+| `pick_back_place_front` | 堆塔循环（stack TF + 按层抓放，满塔结束） | ✓ | — | 仿真场景专用；见 [pick_back_place_front](sequences/pick_back_place_front.md) |
 | `joint_console_only` | 终端逐项输入关节角（rad） | ✓ | ✓ | 必须 `ros2 run` 才有 stdin |
 | `joint_console_ui` | Qt 关节控制窗口（rad） | ✓ | ✓ | 需图形会话 |
 | `admittance_demo` | 自由导纳 / 导纳轨迹 | — | ✓ | 需外力 |

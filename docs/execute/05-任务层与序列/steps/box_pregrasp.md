@@ -24,7 +24,8 @@
 
 ## 行为
 
-1. 等待一帧 `valid=true` 且时间戳在 `box_move.max_age` 内的目标面；
+1. 等待一帧 `valid=true`、时间戳在 `box_move.max_age` 内，且 stamp **不早于本次
+   acquire 开始**的目标面；
 2. link6 目标 = 面心 + `tool_offset` × 箱外法线 + `offset`；
 3. 首选 pregrasp = link6 目标沿箱外法线再退 `pregrasp.distance`（默认 10 cm）；
    姿态沿 box_move 语义：工具轴对准目标面 +Z，绕工具轴滚转由 5D IK 种子决定；

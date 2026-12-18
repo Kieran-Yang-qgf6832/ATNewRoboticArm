@@ -5,14 +5,38 @@
 `view/view/usb_stereo/` 下的双目检测器，由 `view/usb_view/` 整包复制件提供识别算法。
 订阅左右两路 RGB 图像，**同一次识别**发布四路 `robot_msgs/TargetFace`
 与同名 TF：`target_face_big`、`target_face_big_top`、`target_face_sky`、
-`target_face_ground`。
+`target_face_ground`；另有第五路 `target_face_stack` 只在堆塔模式发布。
 `target_face_big` 按层选面：最底层（含单层）发顶面，其余层发最朝向机械臂基座的
 侧面（`big_face_mode:=frontal` 可回退为最正对相机的可见面）；`target_face_big_top`
 对同一次选中的大地块**始终**发顶面（`POS_BOX_TOP`、法线 +Z），与层数无关，供堆塔
 放置使用；天空块发顶面；绿色区域中心发 `POS_GROUND_CENTER`。前三路
 `pose.orientation` 的 +Z 都指向块内，green 的 +Z 指向地面下方（工具 -z 对齐地面
 法线）。旧的单路 `target_face` 不再由 usb_stereo 发布（red_quad / r1_block 仍用同名
-话题）。四路发布可由 `detection_mode` 参数/服务切换（`all/ground/big_top/idle`）。
+话题）。发布由 `detection_mode` 参数/服务切换（`all/ground/big_top/idle/handover/stack`）。
+
+## 交接区 / 堆塔双模式
+
+| 模式 | 发布 | 选目标 |
+| --- | --- | --- |
+| `handover` | 只发 `target_face_big` + `target_face_sky` | 沿用近组优先 + z/y/x 排序；大地块固定 layered（底层顶面、上层朝基座侧面），天空块顶面 |
+| `stack` | 只发 `target_face_stack` | 绿色 0.5 m 方形内按 z 降序取塔内最高成员 |
+
+`stack` 的规则：
+
+- 块心落在绿心 `±stack_area_half_size`（默认 0.25 m）内才算塔成员；抓取区的块不算。
+- 最高成员是天空块 → `valid=false` + `issues=['stack-full']`（满塔，正常结束）；
+  是大地块 → 发它的顶面；没有成员 → 发绿心。
+- 大地块层数超过 `stack_max_big_layers`（默认 2）→ `valid=false` +
+  `issues=['stack-overflow']`（场景异常，按错误处理）。
+- 绿心不可见时回退最近一次有效中心，保留 `ground_center_ttl_s`（默认 2 s）；
+  过期发 `no-ground`。
+- 多个绿色区域时，取轮廓质心离图像主点 `(cx, cy)` 最近的连通域，只用该区域的
+  可见绿色像素反投影；不再取面积最大者。
+
+`handover` / `stack` 由 `SetDetectionMode` 服务切换；任务层用 `vision_mode` step
+（见 [vision_mode](../05-任务层与序列/steps/vision_mode.md)），旧的 `vision` step 仍负责
+`ground/big_top/all/idle` 调试模式。`target_face_big` 在 `handover` 模式下强制
+`layered`，`big_face_mode` 只在旧 `all` 模式生效。
 
 ## 六轴仿真（低 CPU 模式）
 
@@ -90,19 +114,25 @@ TF 名与 `child_frame_id` 三者一致，参数为 `big_top_child_frame_id` /
 
 - OpenCV HSV 绿色掩码（默认 `[[[55,105,90],[85,255,180]]]`，`green_ranges` 可覆盖），
   3×3 开/闭滤波；
-- 最大轮廓面积需 ≥`ground_min_area_px`（默认 500）；
-- 轮廓内像素经相机 TF 与地面平面 z=0 反投影，取世界坐标包围盒 1%/99% 中心；
+- 连通域面积需 ≥`ground_min_area_px`（默认 500）；多个绿色区域时取轮廓质心
+  离图像主点 `(cx, cy)` 最近的连通域，只用该区域的可见绿色像素；
+- 连通域内像素经相机 TF 与地面平面 z=0 反投影，取世界坐标包围盒 1%/99% 中心；
 - SGBM 视差只在绿色掩码内做粗校验（误差 >0.30 m 才判无效，有效样本 <5 跳过）；
 - 发布 `target_face_ground`：`valid=true`、`mode=SINGLE`、
   `position_source=POS_GROUND_CENTER`（4）、`has_box=false`、TF 同名；
-  无绿色区域时发 `valid=false`。
+  无绿色区域时发 `valid=false`；绿心不可见时 `stack` 模式用
+  `ground_center_ttl_s` 内的缓存中心；
+- `stack` 模式另发 `target_face_stack`：塔区为空时同绿心；有塔成员时发最高
+  大地块顶面（`POS_BOX_TOP`、`has_box=true`）；最高是天空块时发
+  `valid=false` + `stack-full`。
 
 检测模式参数/服务：
 
 - `detection_mode`（默认 `all`）：初始模式；`all` 四路都发，`ground` 只发绿心，
-  `big_top` 只发大地块顶面，`idle` 四路全 invalid；
+  `big_top` 只发大地块顶面，`idle` 全部 invalid；`handover` 只发 big + sky，
+  `stack` 只发 `target_face_stack`；
 - 服务 `~/set_detection_mode`（默认 `/usb_stereo_detector/set_detection_mode`）；
-  请求 `mode` 为 `all/ground/big_top/idle`，响应 `success/message`；
+  请求 `mode` 为 `all/ground/big_top/idle/handover/stack`，响应 `success/message`；
 - 模式只控制发布，不改变红蓝识别算法；`all` 模式与既有场景行为一致。
 
 进程管理：同一时刻只允许一个检测器；结束按顺序 Ctrl-C 终端 2、终端 1，确认
@@ -282,11 +312,16 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 | `big_target_topic` | `target_face_big` | 大地块 TargetFace 话题 |
 | `sky_target_topic` | `target_face_sky` | 天空块 TargetFace 话题 |
 | `ground_target_topic` | `target_face_ground` | 绿色区域中心 TargetFace 话题 |
+| `stack_target_topic` | `target_face_stack` | 堆塔目标 TargetFace 话题 |
 | `big_child_frame_id` | `target_face_big` | 大地块 TF 子帧 |
 | `sky_child_frame_id` | `target_face_sky` | 天空块 TF 子帧 |
 | `ground_child_frame_id` | `target_face_ground` | 绿色区域中心 TF 子帧 |
-| `big_face_mode` | `layered` | 大地块选面：`layered`=最底层（含单层）顶面、其余层朝基座侧面；`frontal`=最正对相机可见面 |
-| `detection_mode` | `all` | 发布模式：`all`/`ground`/`big_top`/`idle` |
+| `stack_child_frame_id` | `target_face_stack` | 堆塔目标 TF 子帧 |
+| `big_face_mode` | `layered` | 大地块选面：`layered`=最底层（含单层）顶面、其余层朝基座侧面；`frontal`=最正对相机可见面（仅旧 `all` 模式生效） |
+| `detection_mode` | `all` | 发布模式：`all`/`ground`/`big_top`/`idle`/`handover`/`stack` |
+| `ground_center_ttl_s` | 2.0 | 堆塔模式绿心缓存有效期（秒） |
+| `stack_area_half_size` | 0.25 | 绿色塔区半边长（米）；块心在 ± 内才算塔成员 |
+| `stack_max_big_layers` | 2 | 塔内允许的大地块层数；超过发 `stack-overflow` |
 | `green_ranges` | 空 | 绿色 HSV 覆盖；空 = `usb_view.vision.ground` 默认值 |
 | `ground_min_area_px` | 500 | 绿色区域最小轮廓面积（像素） |
 | `calibration_file` | 空 | 双目标定 JSON；`view_sim` 默认指向仿真标定 |
@@ -294,13 +329,16 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 
 ## 通过判据
 
-- 原版：`usb_view` pytest 57 项通过；`view/usb_stereo/test` 21 项通过
-  （含新增 `test_latest_pair` 6 项；`test_scene` 依赖 MuJoCo 渲染环境，
-  其 6dof 场景断言为历史遗留失败，HEAD 复跑同样失败）。
-  绿色中心检测 `test_ground.py` 6 项通过（掩码、反投影回环、合成正方形中心、
-  小区域拒绝、深度一致/尖峰拒绝）。
+- 原版：`usb_view` pytest 57 项通过；`view/usb_stereo/test` 的
+  `test_ground` / `test_latest_pair` / `test_target_mapping` 共 25 项通过
+  （`test_scene` 依赖 MuJoCo 渲染环境，其 6dof 场景断言为历史遗留失败，
+  HEAD 复跑同样失败）。绿色中心 `test_ground.py` 5 项通过（多连通域选择、掩码、
+  反投影回环、合成正方形中心、小区域/深度尖峰拒绝）。
 - ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°；
   绿色中心 TF 与真值水平误差 ≤20mm（离线实测 5.12mm）。
+- 堆塔：空塔发绿心（`POS_GROUND_CENTER`）、一层/两层发对应大块顶面
+  （`POS_BOX_TOP`，任务侧 `layer_key=1/2`）、天空块在顶发 `stack-full`、
+  超过两层发 `stack-overflow`；区外块不影响塔成员判断。
 - 离线矩阵视觉：召回 ≥90%、位置均值 ≤20mm、yaw 均值 ≤10°（大块与天空块
   均按 90° 旋转对称比较）。
 - 离线 5D 抓取：顶面 + 四个侧面、每面 3×3 接触偏移；5D tool_axis 位置残差
@@ -318,6 +356,9 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 | `tf-missing` | `base_link → 左/右光学帧` TF 链不通 |
 | `no-target` | HSV/视差/聚类/尺寸约束未选出目标，见 `/usb_stereo/detections` 的 issues |
 | `calibration-error` | 实机标定文件缺失或形状非法 |
+| `no-ground` | 堆塔模式绿心不可见且缓存过期 |
+| `stack-full` | 塔区最高成员是天空块，满塔（任务按正常完成处理） |
+| `stack-overflow` | 塔区大地块超过 `stack_max_big_layers`，场景异常 |
 
 ## 与复制件的关系
 

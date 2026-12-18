@@ -42,8 +42,13 @@
 短弧路点再下发；这是为了避开旋转向量在 ±π 附近的分量插值，避免中途
 穿过单位姿态或翻到另一个 wrist 分支。位置仍是起点到目标的线性插值。
 
-全局参数 `box_move.max_age` 当前为 1.5 s：r1 RGB-D 分面单帧约 1~2 s，目标 stamp
-会比仿真时间旧约 1 s；若换回 30 Hz 的 `red_quad`，应收回到 0.5 s。
+全局参数 `box_move.max_age` 按臂型配置：6dof 为 0.5 s；4dof/r1 RGB-D 分面
+单帧约 1~2 s，目标 stamp 会比仿真时间旧约 1 s，因此使用 1.5 s。若换回 30 Hz 的
+`red_quad`，应收回到 0.5 s。
+
+重读目标时还要求目标 stamp **不早于本次 acquire 开始**（`require_fresh_stamp`，
+默认 true）；换层/换块后不会把放置前的旧目标当成新目标。`use_cached_snapshot: true`
+按设计跳过该检查，直接使用 `box_look` / `box_pregrasp` 缓存的快照。
 
 ## 示例
 

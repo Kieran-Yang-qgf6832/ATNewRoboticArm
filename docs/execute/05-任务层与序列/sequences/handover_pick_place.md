@@ -18,6 +18,7 @@ loop:
       - {type: idel}
       - {type: joint_move, to: ready, duration: 6.0, tolerance: 0.05}
 steps:
+  - vision_mode（mode: handover）
   - handover_select（payloads: {big: big, sky: sky}）
   - box_pregrasp（frame: auto）
   - box_move（frame: auto, use_cached_snapshot: true）
@@ -25,8 +26,13 @@ steps:
   - wait 0.5 s
   - cart_move +Z 0.10 m
   - place_back
+post_steps:
+  - {type: vision, action: stop}
+  - {type: idel}
 ```
 
+- `vision_mode handover`：切检测器到交接区模式，只发布 `target_face_big` 与
+  `target_face_sky`；大地块固定 layered（底层顶面、上层朝基座侧面），天空块顶面；
 - `handover_select`：终端 `1/2/q`，把 `handover.category`、`handover.target_frame`、
   退出标志和对应负载写入共享黑板（`payloads` 引用 `6dof/payloads.yaml` 的 big/sky）；
 - `tool: suck` 成功后把当前负载写入控制器的 `payload` 参数，`place_back` 的 release
@@ -38,7 +44,8 @@ steps:
   到上方点后沿 -Z 下降到放置位、release、回 above、回 `ready`；
 - 单轮失败：任务层执行 `loop.on_error.steps`（release → idel → 回 ready），
   失败轮不增加层数，继续下一轮；
-- `q`：`handover_select` 置 `handover.quit`，任务层在每步后检查并立即退出，不会多抓一块。
+- `q`：`handover_select` 置 `handover.quit`，任务层在每步后检查并立即退出，不会多抓一块；
+- 退出后 `post_steps` 执行 `vision stop` + `idel`，把检测器切回 idle。
 
 ## 前置
 
