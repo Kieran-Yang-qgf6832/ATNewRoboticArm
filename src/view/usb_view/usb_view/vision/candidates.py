@@ -427,7 +427,7 @@ def detect_red_sky(
     voxel_point_ids,
     rig,
 ):
-    """从剩余纯红点中找回只露出红色面的天空块。"""
+    """从剩余纯红点中找回只露出红色面的天空块；高度由实测点云给出。"""
     big_boxes = [det for det in detections if det.category == "big"]
     available = np.asarray(
         [int(rep_id) for rep_id in red_rep_ids if int(rep_id) not in used_rep],
@@ -435,7 +435,7 @@ def detect_red_sky(
     )
     if len(available) < SKY_MIN_REP_POINTS:
         return []
-    keep = down_points[available, 2] <= 0.26
+    keep = np.ones(len(available), dtype=bool)
     for box in big_boxes:
         if not np.any(keep):
             break
@@ -457,7 +457,7 @@ def detect_red_sky(
         if len(selected) < SKY_MIN_REP_POINTS:
             continue
         low, high = _percentile_pair_axis0(down_points[selected, :3], 1, 99)
-        if high[2] > 0.26 or low[2] < -0.02:
+        if low[2] < -0.02:
             continue
         span = float(max(high[0] - low[0], high[1] - low[1]))
         if span < 0.08 or span > 0.30:

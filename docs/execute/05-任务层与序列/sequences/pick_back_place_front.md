@@ -49,7 +49,9 @@ post_steps:
   放置前的旧塔顶。
 - **满塔**：检测器在最高塔成员是天空块时发 `valid=false` + `issues=['stack-full']`；
   `box_look` 置 `stack.full` 并返回成功，循环正常退出；收尾由 `post_steps`
-  执行 `vision stop → idel → reset → idel`。
+  执行 `vision stop → idel → reset → idel`。塔顶天空块高度由点云实测给出
+  （约 0.8 m），stack 模式会绕过 `simple_scene` 并优先红面找回，见
+  [usb_stereo 天空块高度](../../03-视觉链路/usb_stereo.md)。
 - **超层**：塔内大地块超过两层时发 `stack-overflow`，`box_look` 按错误处理。
 
 ## 命令
@@ -77,14 +79,16 @@ ros2 param set /task_runner task_sequence pick_back_place_front
 - `stack_place: layer 0, approach via offset [...]`；
 - 下一轮 `box_look` 的 layer 依次变为 1、2；
 - 满塔后 `box_look: stack-full; stacking loop will stop`，任务正常结束；
-- 旧的固定三层实测结果（2026-12-17）仅作历史参考，新循环尚待仿真复测。
+- 2026-12-19 headless 仿真：第四轮 `box_look` 读到 `stack-full`，循环
+  `3 success, 0 failure` 退出；固定三层旧数据（2026-12-17）仅作历史参考。
 
 ## 限制
 
 - 仅仿真（`robotic_arm_sim_pregrasp` 放宽限位模型）；实机未验证。
 - 侧放落点依赖当前块尺寸、摩擦、初始 yaw 与抓取点；换场景后必须重新用 FK
   检查 link6 yaw 并重标 `offset`。
-- 新循环尚未重跑仿真，放置精度与满塔退出待验收。
+- 新循环已在 2026-12-19 headless 仿真通过（三层 + `stack-full` 退出）；
+  放置精度、实机行为与长时间重复运行仍需复测。
 - 本机其他项目的 `/joint_states` 残留发布（wheel joints）会污染 TF，运行建议
   使用独立 `ROS_DOMAIN_ID`。
 
@@ -92,7 +96,8 @@ ros2 param set /task_runner task_sequence pick_back_place_front
 
 - 场景说明 [六轴后抓前放场景](../../六轴后抓前放场景.md)
 - 设计取舍 [ADR 2026-12-18/1500](../../../adr/2026-12-18/1500-视觉交接与堆塔双模式.md)、
-  [ADR 2026-12-17/2130](../../../adr/2026-12-17/2130-绿色中心视觉引导三层堆塔.md)
+  [ADR 2026-12-17/2130](../../../adr/2026-12-17/2130-绿色中心视觉引导三层堆塔.md)、
+  [ADR 2026-12-19/1405](../../../adr/2026-12-19/1405-天空块实测高度与堆塔找回顺序.md)
 - step 文档 [vision_mode](../steps/vision_mode.md)、[stack_pick](../steps/stack_pick.md)、
   [stack_place](../steps/stack_place.md)
 

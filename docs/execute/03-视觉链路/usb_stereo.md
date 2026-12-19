@@ -35,6 +35,21 @@
 - 仿真绿板顶面已抬离地面 plane 1 mm；若场景中绿板与地面共面，渲染 z-fighting
   会把一个绿区切成多个连通域，须先修场景几何，不能靠调视觉阈值绕过。
 
+### 天空块高度与 stack 模式识别顺序
+
+- 天空块高度由点云实测 z 给出，不再固定为 0.1 m；只露出上半/下半时实测中点会偏
+  约 5 cm，若点云贴地（1% 分位 z ≤ `SKY_HALF + 0.05`）回正到 0.1 m，塔顶天空块
+  保留实测高度（约 0.8 m）。
+- 只露红面时由 `detect_red_sky()` 找回；旧的 `z <= 0.26 m` 上限已去掉，尺寸
+  （0.08–0.30 m）、覆盖率、世界 xy 范围校验保留。
+- `stack` 模式绕过 `simple_scene`，先红面找回、再 `column_augment()`；不生成
+  单目天空块候选，也不跑 `filter_big_near_sky()`，避免顶层天空块漏检或低位假
+  sky 提前删掉塔内大块。
+- 同一个天空块被红/蓝半面拆成两个检测时，`suppress_duplicates()` 按 xy 近邻
+  合并，并用合并点云的 1%–99% z 中点重估高度。
+- 非 `stack` 模式的识别顺序不变；贴地天空块回正后，`handover`/`all` 的高度与
+  旧行为一致。
+
 `handover` / `stack` 由 `SetDetectionMode` 服务切换；任务层用 `vision_mode` step
 （见 [vision_mode](../05-任务层与序列/steps/vision_mode.md)），旧的 `vision` step 仍负责
 `ground/big_top/all/idle` 调试模式。`target_face_big` 在 `handover` 模式下强制
@@ -135,7 +150,9 @@ TF 名与 `child_frame_id` 三者一致，参数为 `big_top_child_frame_id` /
   `stack` 只发 `target_face_stack`；
 - 服务 `~/set_detection_mode`（默认 `/usb_stereo_detector/set_detection_mode`）；
   请求 `mode` 为 `all/ground/big_top/idle/handover/stack`，响应 `success/message`；
-- 模式只控制发布，不改变红蓝识别算法；`all` 模式与既有场景行为一致。
+- 模式主要控制发布；`all/ground/big_top/idle/handover` 不改变红蓝识别算法，
+  与既有场景行为一致。`stack` 例外：它会绕过 `simple_scene`、优先红面找回、
+  跳过单目兜底与 `filter_big_near_sky()`（见上节），以保证塔顶天空块能被检出。
 
 进程管理：同一时刻只允许一个检测器；结束按顺序 Ctrl-C 终端 2、终端 1，确认
 `ps -eo pid,args | grep usb_stereo_detector` 无残留。检测循环只保留左右目最新帧，
@@ -331,7 +348,8 @@ ros2 launch view view.launch.py detector:=usb_stereo \
 
 ## 通过判据
 
-- 原版：`usb_view` pytest 57 项通过；`view/usb_stereo/test` 的
+- 原版：`usb_view` pytest 64 项通过（2026-12-19 增加 4 项 sky 高度/排序测试）；
+  `view/usb_stereo/test` 的
   `test_ground` / `test_latest_pair` / `test_target_mapping` 共 25 项通过
   （`test_scene` 依赖 MuJoCo 渲染环境，其 6dof 场景断言为历史遗留失败，
   HEAD 复跑同样失败）。绿色中心 `test_ground.py` 5 项通过（多连通域选择、掩码、
@@ -340,7 +358,9 @@ ros2 launch view view.launch.py detector:=usb_stereo \
   绿色中心 TF 与真值水平误差 ≤20mm（离线实测 7.30mm，绿板顶面抬高 1 mm 后）。
 - 堆塔：空塔发绿心（`POS_GROUND_CENTER`）、一层/两层发对应大块顶面
   （`POS_BOX_TOP`，任务侧 `layer_key=1/2`）、天空块在顶发 `stack-full`、
-  超过两层发 `stack-overflow`；区外块不影响塔成员判断。
+  超过两层发 `stack-overflow`；区外块不影响塔成员判断。塔顶天空块用实测高度
+  （约 0.8 m）；三层后第四轮 `box_look` 读到 `stack-full`，循环
+  `3 success, 0 failure` 退出，不再重复抓天空块。
 - 离线矩阵视觉：召回 ≥90%、位置均值 ≤20mm、yaw 均值 ≤10°（大块与天空块
   均按 90° 旋转对称比较）。
 - 离线 5D 抓取：顶面 + 四个侧面、每面 3×3 接触偏移；5D tool_axis 位置残差

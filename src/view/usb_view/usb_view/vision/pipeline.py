@@ -226,6 +226,8 @@ def recognize(model, data, rig, images=None, params=None):
     simple_scene = bool(strong_bigs) and all(
         abs(float(det.position[0]) - zone_x) <= 0.16 for det in strong_bigs
     )
+    # stack 模式的天空块可能在塔顶只露出红面，不能按 simple_scene 跳过红面找回。
+    stack_mode = bool(params.get("stack_mode", False))
     used_rep = set()
     for det in detections:
         group_id = getattr(det, "group_id", None)
@@ -233,7 +235,38 @@ def recognize(model, data, rig, images=None, params=None):
         if rep_ids is not None:
             used_rep.update(np.asarray(rep_ids).tolist())
 
-    if simple_scene:
+    def red_sky(used):
+        return detect_red_sky(
+            detections,
+            red_rep_ids,
+            used,
+            down_points,
+            points,
+            is_blue,
+            ys,
+            xs,
+            voxel_point_ids,
+            rig,
+        )
+
+    if stack_mode:
+        # 先让天空块认领自己的红点，再由柱状补测补大块，避免天空块被补成高位大块。
+        detections.extend(red_sky(used_rep))
+        extra_big, used_rep = column_augment(
+            detections,
+            layer_points,
+            layer_clusters,
+            group_rep_ids,
+            down_points,
+            points,
+            is_blue,
+            ys,
+            xs,
+            voxel_point_ids,
+            rig,
+        )
+        detections.extend(extra_big)
+    elif simple_scene:
         detections = [
             det
             for det in detections
@@ -254,21 +287,8 @@ def recognize(model, data, rig, images=None, params=None):
             rig,
         )
         detections.extend(extra_big)
-
-        extra_sky = detect_red_sky(
-            detections,
-            red_rep_ids,
-            used_rep,
-            down_points,
-            points,
-            is_blue,
-            ys,
-            xs,
-            voxel_point_ids,
-            rig,
-        )
-        detections.extend(extra_sky)
-    if not simple_scene:
+        detections.extend(red_sky(used_rep))
+    if stack_mode or not simple_scene:
         detections = [
             det
             for det in detections
@@ -276,9 +296,11 @@ def recognize(model, data, rig, images=None, params=None):
             or getattr(det, "force_keep", False)
             or validate_detection(det, rig)
         ]
-        detections.extend(monocular_sky_candidates(detections, red, blue, rig))
+        if not stack_mode:
+            detections.extend(monocular_sky_candidates(detections, red, blue, rig))
         detections = [det for det in detections if not getattr(det, "superseded", False)]
         detections = filter_weak_big_detections(detections, points, rig)
-        detections = filter_big_near_sky(detections)
+        if not stack_mode:
+            detections = filter_big_near_sky(detections)
         snap_column_positions(detections)
     return suppress_duplicates(detections), left, disparity

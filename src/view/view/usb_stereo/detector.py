@@ -616,9 +616,11 @@ class UsbStereoDetector(Node):
                     t_world_opt, _position(right_tf))
 
             rig = StereoRig(config)
+            detect_params = dict(self._det_params)
+            detect_params['stack_mode'] = self._detection_mode == 'stack'
             recognize_started = time.perf_counter()
             detections, left, disparity = recognize(None, None, rig, images=(left, right),
-                                                    params=self._det_params)
+                                                    params=detect_params)
             timings['recognize_ms'] = (time.perf_counter() - recognize_started) * 1000.0
             mode = self._detection_mode
             if mode in ('all', 'ground', 'stack'):
