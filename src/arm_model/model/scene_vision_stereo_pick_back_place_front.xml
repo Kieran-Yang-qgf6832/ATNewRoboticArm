@@ -60,7 +60,7 @@
       <geom name="place_big_right" type="box" size="0.004000 0.167000 0.167000" pos="0.171000 0.000000 0.000000" mass="0.095359" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
     </body>
 
-    <body name="sky" pos="-0.750000 -0.500000 0.100000" quat="0.970296 0.000000 0.000000 0.241922">
+    <body name="sky" pos="-0.600000 -0.500000 0.100000" quat="0.970296 0.000000 0.000000 0.241922">
       <joint type="free" name="sky_freejoint" damping="2.0" armature="0.01"/>
       <geom name="sky_visual_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 -0.050000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
       <geom name="sky_visual_top" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 0.050000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
@@ -77,7 +77,7 @@
     </body>
     <body name="place_anchor_pick_big" pos="-0.6500 0.3000 0.1750"/>
     <body name="place_anchor_place_big" pos="-0.6500 -0.1600 0.1750"/>
-    <body name="place_anchor_sky" pos="-0.7500 -0.5000 0.1000"/>
+    <body name="place_anchor_sky" pos="-0.6000 -0.5000 0.1000"/>
   </worldbody>
   <equality>
     <weld name="suction_weld_pick_big" body1="link6" body2="pick_big" active="false" solref="0.02 1"/>

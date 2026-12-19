@@ -65,15 +65,18 @@ SKY_YAW_DEG = 28.0
 SKY_CLEARANCE_M = 0.005
 # 天空块初始点搜索顺序：机械臂后方（-x）空位，避开两个大地块与机械臂；
 # 同时要求顶面抓取位与上方 0.10 m 抬升位都 IK 可达。
-SKY_CANDIDATES = [
-    (x, y)
-    for y in (-0.45, -0.50, -0.40, -0.55, -0.35)
-    for x in (-0.75, -0.70, -0.65, -0.80, -0.85, -0.60)
-]
+SKY_CANDIDATES = sorted(
+    ((x, y)
+     for y in (-0.45, -0.50, -0.40, -0.55, -0.35)
+     for x in (-0.75, -0.70, -0.65, -0.80, -0.85, -0.60)),
+    key=lambda point: point[0] * point[0] + point[1] * point[1])
 
 TOOL_OFFSET = 0.039
+LIFT_HEIGHT = 0.10
 IK_POS_TOL = 0.005
 IK_AXIS_TOL_DEG = 5.0
+# 运行时 cart_traj 是 6D 完整位姿，单 seed，混合范数 1e-3。
+IK_FULL_TOL = 1e-3
 # 竖直顶抓时绕工具轴滚转自由：逐个尝试，避免 IK 卡在单一滚转角。
 ROLL_CANDIDATES_DEG = tuple(range(-180, 180, 15))
 IK_SEEDS = [
@@ -139,14 +142,22 @@ def _rotvec(wxyz):
     return [angle * x / s, angle * y / s, angle * z / s]
 
 
+def _ik_solution(stdout):
+    match = re.search(r'solution\s*=\s*\[([^\]]+)\]', stdout)
+    if not match:
+        return None
+    return [float(value) for value in match.group(1).split(',')]
+
+
 def _ik_top_face(block, urdf_path, env):
+    """5D 宽松判据求顶面抓取位，返回 (grasp_joints, rotvec)。"""
     normal = np.array([0.0, 0.0, 1.0])
     center = np.asarray(block['position'], dtype=float)
     face_center = center + np.array([0.0, 0.0, block['size'][2] / 2.0])
     target = face_center + TOOL_OFFSET * normal
     for roll_deg in ROLL_CANDIDATES_DEG:
-        values = ['%.9f' % value for value in target.tolist()
-                  + _rotvec(_tool_quat(normal, roll_deg))]
+        rotvec = _rotvec(_tool_quat(normal, roll_deg))
+        values = ['%.9f' % value for value in target.tolist() + rotvec]
         for seed in IK_SEEDS:
             args = [str(ROOT / 'build' / 'arm_controller' / 'ik_solve'), '--once',
                     '--axis', '--tool-axis', 'minus_z',
@@ -155,9 +166,36 @@ def _ik_top_face(block, urdf_path, env):
                 + ['%.9f' % value for value in seed]
             result = subprocess.run(args, capture_output=True, text=True,
                                     timeout=30, env=env)
-            if 'converged  = yes' in result.stdout:
-                return True
-    return False
+            if 'converged  = yes' not in result.stdout:
+                continue
+            joints = _ik_solution(result.stdout)
+            fk_match = re.search(r'fk\(sol\)\s*=\s*\[([^\]]+)\]', result.stdout)
+            if joints is None or fk_match is None:
+                continue
+            fk = [float(value) for value in fk_match.group(1).split(',')]
+            if len(fk) < 6:
+                continue
+            # 5D 求解会自由选滚转，6D 抬升必须以实际解的姿态为准。
+            return joints, fk[3:6]
+    return None, None
+
+
+def _lift_reachable(lifted, grasp_joints, rotvec, urdf_path, env):
+    """运行时同款 6D 预检：抓取姿态不变，仅 +Z 抬升 0.10 m；返回抬升位关节角。"""
+    center = np.asarray(lifted['position'], dtype=float)
+    target = center + np.array([0.0, 0.0, lifted['size'][2] / 2.0 + TOOL_OFFSET])
+    values = ['%.9f' % value for value in target.tolist() + list(rotvec)]
+    seed = [float(value) for value in grasp_joints] + [0.0]
+    args = [str(ROOT / 'build' / 'arm_controller' / 'ik_solve'), '--once',
+            '--tool-axis', 'minus_z', str(urdf_path)] + values \
+        + ['%.9f' % value for value in seed]
+    result = subprocess.run(args, capture_output=True, text=True, timeout=30, env=env)
+    if 'converged  = yes' not in result.stdout:
+        return None
+    match = re.search(r'ik_err\s*=\s*([0-9.eE+-]+)', result.stdout)
+    if match is None or float(match.group(1)) > IK_FULL_TOL:
+        return None
+    return _ik_solution(result.stdout)
 
 
 def _block_in_view(block, camera):
@@ -268,14 +306,16 @@ def _select_sky_position(base_blocks, camera, out_dir):
                 continue
             if _block_in_view(block, camera):
                 continue
-            if not _ik_top_face(block, urdf_path, env):
+            grasp_joints, rotvec = _ik_top_face(block, urdf_path, env)
+            if grasp_joints is None:
                 continue
             lifted = dict(block)
             lifted['position'] = [block['position'][0], block['position'][1],
-                                  block['position'][2] + 0.10]
-            if not _ik_top_face(lifted, urdf_path, env):
+                                  block['position'][2] + LIFT_HEIGHT]
+            above_joints = _lift_reachable(lifted, grasp_joints, rotvec, urdf_path, env)
+            if above_joints is None:
                 continue
-            return block
+            return block, grasp_joints, above_joints
         finally:
             temp_scene.unlink(missing_ok=True)
     raise RuntimeError('机械臂后方找不到满足条件的天空块初始点')
@@ -314,7 +354,8 @@ def main(argv=None):
         CAMERA_POS, CAMERA_TARGET, CAMERA_BASELINE,
         CAMERA_FOVY, CAMERA_WIDTH, CAMERA_HEIGHT)
     base_blocks = build_payload()
-    sky_block = _select_sky_position(base_blocks, camera, out_dir)
+    sky_block, sky_grasp_joints, sky_above_joints = _select_sky_position(
+        base_blocks, camera, out_dir)
     world_blocks = base_blocks + [sky_block]
     sky_position = sky_block['position']
 
@@ -352,6 +393,8 @@ def main(argv=None):
     for block in world_blocks:
         print('  %s pos=%s yaw=%.3f°' % (
             block['name'], block['position'], block['yaw_deg']))
+    print('  sky grasp_joints=%s' % sky_grasp_joints)
+    print('  sky above_joints=%s' % sky_above_joints)
     return 0
 
 
