@@ -91,7 +91,7 @@ ROBOT_BODIES = ('base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6
 GROUND_PATCH = {
     'name': 'ground_green',
     'material': 'ground_green',
-    'position': [0.75, 0.20, -0.001],
+    'position': [0.75, 0.20, 0.000],
     'half_extents': [0.25, 0.25, 0.001],
     'rgba': [40.0 / 255.0, 100.0 / 255.0, 50.0 / 255.0, 1.0],
 }

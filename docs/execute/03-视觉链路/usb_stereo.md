@@ -32,6 +32,8 @@
   过期发 `no-ground`。
 - 多个绿色区域时，取轮廓质心离图像主点 `(cx, cy)` 最近的连通域，只用该区域的
   可见绿色像素反投影；不再取面积最大者。
+- 仿真绿板顶面已抬离地面 plane 1 mm；若场景中绿板与地面共面，渲染 z-fighting
+  会把一个绿区切成多个连通域，须先修场景几何，不能靠调视觉阈值绕过。
 
 `handover` / `stack` 由 `SetDetectionMode` 服务切换；任务层用 `vision_mode` step
 （见 [vision_mode](../05-任务层与序列/steps/vision_mode.md)），旧的 `vision` step 仍负责
@@ -335,7 +337,7 @@ ros2 launch view view.launch.py detector:=usb_stereo \
   HEAD 复跑同样失败）。绿色中心 `test_ground.py` 5 项通过（多连通域选择、掩码、
   反投影回环、合成正方形中心、小区域/深度尖峰拒绝）。
 - ROS：大块面心 ≤20mm、法线 ≤3°、箱心 ≤15mm；天空块顶面心 ≤20mm、法线 ≤3°；
-  绿色中心 TF 与真值水平误差 ≤20mm（离线实测 5.12mm）。
+  绿色中心 TF 与真值水平误差 ≤20mm（离线实测 7.30mm，绿板顶面抬高 1 mm 后）。
 - 堆塔：空塔发绿心（`POS_GROUND_CENTER`）、一层/两层发对应大块顶面
   （`POS_BOX_TOP`，任务侧 `layer_key=1/2`）、天空块在顶发 `stack-full`、
   超过两层发 `stack-overflow`；区外块不影响塔成员判断。

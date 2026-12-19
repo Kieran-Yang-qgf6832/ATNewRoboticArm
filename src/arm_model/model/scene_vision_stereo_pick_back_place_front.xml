@@ -29,7 +29,7 @@
   <worldbody>
     <geom name="ground" type="plane" size="50 50 0.3" pos="0 0 0"
           contype="1" conaffinity="1"/>
-    <geom name="ground_green" type="box" pos="0.750000 0.200000 -0.001000" size="0.250000 0.250000 0.001000"
+    <geom name="ground_green" type="box" pos="0.750000 0.200000 0.000000" size="0.250000 0.250000 0.001000"
           material="ground_green" contype="0" conaffinity="0"/>
     <light name="main_light" pos="0 0 4" dir="0 0 -1" directional="true"/>
     <!-- 放置保持 weld 的静态锚点；无几何、不参与碰撞。 -->
