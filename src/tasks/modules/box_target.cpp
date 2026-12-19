@@ -18,16 +18,22 @@
 namespace {
 
 /// 堆塔层号：0=绿心，1=底层顶，2=中层顶；无法判断时返回 -1。
-int layer_key_from_target(const robot_msgs::msg::TargetFace& target) {
+/// face_pose 是 TF 查到的基座系世界面心；TargetFace.box_center 是相机光学系，
+/// 不能用来推世界高度。stack 模式只发顶面，face_z / size_z 即层号。
+int layer_key_from_target(const robot_msgs::msg::TargetFace& target,
+                          const std::vector<double>& face_pose) {
     if (!target.has_box || target.position_source == robot_msgs::msg::TargetFace::POS_GROUND_CENTER) {
         return 0;
+    }
+    if (target.position_source != robot_msgs::msg::TargetFace::POS_BOX_TOP
+        || face_pose.size() < 3) {
+        return -1;
     }
     const double size_z = target.box_size.z;
     if (!(size_z > 1e-6)) {
         return -1;
     }
-    const double layer = std::round((target.box_center.z - 0.5 * size_z) / size_z);
-    return static_cast<int>(layer) + 1;
+    return static_cast<int>(std::round(face_pose[2] / size_z));
 }
 
 } // namespace
@@ -172,7 +178,7 @@ bool BoxTargetResolver::acquire(const std::string& frame, BoxTargetSnapshot* sna
     snapshot->face_quaternion  = std::move(face_quaternion);
     snapshot->stamp            = tf_stamp;
     snapshot->age              = target_age;
-    snapshot->layer_key        = layer_key_from_target(target);
+    snapshot->layer_key        = layer_key_from_target(target, snapshot->face_position);
     snapshot->issues           = target.issues;
     return true;
 }

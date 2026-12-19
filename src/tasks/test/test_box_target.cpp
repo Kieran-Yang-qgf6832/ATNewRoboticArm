@@ -195,6 +195,51 @@ TEST(BoxTarget, BoxLookCachesSnapshotForLaterMove) {
     EXPECT_NEAR(cached.face_position[2], 0.35, 1e-9);
 }
 
+TEST(BoxTarget, LayerKeyUsesWorldFacePose) {
+    FakeClock clock;
+    FakeFrames frames;
+    FakeTargetFaces targets;
+    auto ros_clock = std::make_shared<rclcpp::Clock>(RCL_SYSTEM_TIME);
+
+    targets.target.valid          = true;
+    targets.target.child_frame_id = "target_face_stack";
+    targets.target.header.stamp   = ros_clock->now();
+    targets.target.has_box        = true;
+    targets.target.position_source = robot_msgs::msg::TargetFace::POS_BOX_TOP;
+    targets.target.box_size.z     = 0.35;
+    // 光学系箱心假值：旧实现会由此算出 layer 3，世界面心才是正确输入。
+    targets.target.box_center.z   = 0.794;
+
+    BoxTargetResolver resolver(
+        targets, frames, clock, ros_clock, rclcpp::get_logger("tasks_test"),
+        BoxTargetConfig{5.0, 1.0, false});
+    BoxTargetSnapshot snapshot;
+    std::string error;
+
+    frames.lookup_pose = {0.759, 0.201, 0.35, 0.0, 0.0, 0.0};
+    ASSERT_TRUE(resolver.acquire("target_face_stack", &snapshot, &error)) << error;
+    EXPECT_EQ(snapshot.layer_key, 1);
+
+    frames.lookup_pose = {0.759, 0.201, 0.70, 0.0, 0.0, 0.0};
+    ASSERT_TRUE(resolver.acquire("target_face_stack", &snapshot, &error)) << error;
+    EXPECT_EQ(snapshot.layer_key, 2);
+
+    targets.target.position_source = robot_msgs::msg::TargetFace::POS_GROUND_CENTER;
+    targets.target.has_box         = false;
+    ASSERT_TRUE(resolver.acquire("target_face_stack", &snapshot, &error)) << error;
+    EXPECT_EQ(snapshot.layer_key, 0);
+
+    targets.target.position_source = robot_msgs::msg::TargetFace::POS_PNP;
+    targets.target.has_box         = true;
+    ASSERT_TRUE(resolver.acquire("target_face_stack", &snapshot, &error)) << error;
+    EXPECT_EQ(snapshot.layer_key, -1);
+
+    targets.target.position_source = robot_msgs::msg::TargetFace::POS_BOX_TOP;
+    targets.target.box_size.z      = 0.0;
+    ASSERT_TRUE(resolver.acquire("target_face_stack", &snapshot, &error)) << error;
+    EXPECT_EQ(snapshot.layer_key, -1);
+}
+
 TEST(BoxTarget, ResolvesCustomOrientationAlongToolAxis) {
     FakeClock clock;
     FakeFrames frames;
