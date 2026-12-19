@@ -90,7 +90,8 @@
         0.2,
         0.2
       ],
-      "red_top": true
+      "red_top": true,
+      "visual_split_axis": "x"
     }
   ],
   "movable_blocks": [

@@ -62,8 +62,8 @@
 
     <body name="sky" pos="-0.600000 -0.500000 0.100000" quat="0.970296 0.000000 0.000000 0.241922">
       <joint type="free" name="sky_freejoint" damping="2.0" armature="0.01"/>
-      <geom name="sky_visual_bottom" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 -0.050000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
-      <geom name="sky_visual_top" type="box" size="0.100000 0.100000 0.050000" pos="0.000000 0.000000 0.050000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="sky_visual_negx" type="box" size="0.050000 0.100000 0.100000" pos="-0.050000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_red" contype="0" conaffinity="0"/>
+      <geom name="sky_visual_posx" type="box" size="0.050000 0.100000 0.100000" pos="0.050000 0.000000 0.000000" mass="0.000000" group="0" material="stereo_blue" contype="0" conaffinity="0"/>
       <geom name="sky_bottom" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 -0.096000" mass="0.036148" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
       <geom name="sky_top" type="box" size="0.100000 0.100000 0.004000" pos="0.000000 0.000000 0.096000" mass="0.036148" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>
       <geom name="sky_front_lower" type="box" size="0.100000 0.004000 0.046000" pos="0.000000 -0.096000 -0.046000" mass="0.016628" group="0" rgba="0 0 0 0" friction="0.20 0.005 0.0001" solref="0.05 1"/>

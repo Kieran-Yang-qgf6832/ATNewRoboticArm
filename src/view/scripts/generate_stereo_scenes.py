@@ -192,7 +192,8 @@ def _block_xml(block, zone, movable=False):
         body.append(geoms_xml(
             block['name'], SKY_HALF, mass=SKY_MASS, split_ratio=0.5,
             top_material=top, bottom_material=bottom,
-            friction=friction, solref=solref, group=0))
+            friction=friction, solref=solref, group=0,
+            visual_split_axis=block.get('visual_split_axis', 'z')))
     body.append('    </body>')
     return '\n'.join(body)
 

@@ -99,12 +99,16 @@ def geoms_xml(name, half, *, mass, wall=BOX_WALL, split_ratio=None,
               top_rgba=None, bottom_rgba=None,
               friction=None, solref=None, group=0,
               contype=None, conaffinity=None, visual_lower_grow=0.0,
-              indent='      '):
+              visual_split_axis='z', indent='      '):
     """生成封口箱的视觉代理与碰撞板件 XML 行。
 
-    视觉用一个与旧实心块完全一致的单 box（天空块为上下两个半盒），
+    视觉用一个与旧实心块完全一致的单 box（天空块为两个半盒），
     保证双目纹理匹配与识别链路零回退；8 mm 薄壁板件以 rgba 全透明
     参与碰撞，承担真实空心箱的接触与动力学。
+
+    visual_split_axis='z'（默认）：上下分色，top_material 在 +z 半盒；
+    visual_split_axis='x'：左右分色，top_material 在 -x 半盒、
+    bottom_material 在 +x 半盒。碰撞板件始终按原 split_ratio 生成。
     """
     if isinstance(half, (int, float)):
         hx = hy = hz = float(half)
@@ -119,21 +123,43 @@ def geoms_xml(name, half, *, mass, wall=BOX_WALL, split_ratio=None,
             indent=indent))
     else:
         ratio = float(split_ratio)
-        split_z = -hz + ratio * 2.0 * hz
-        lower_half = (split_z + hz) / 2.0
-        upper_half = (hz - split_z) / 2.0
-        lower_center = (split_z - hz) / 2.0
-        upper_center = (split_z + hz) / 2.0
-        lines.append(_geom_line(
-            '%s_visual_bottom' % name, (hx + visual_lower_grow, hy + visual_lower_grow, lower_half),
-            (0.0, 0.0, lower_center), 0.0, group,
-            material=bottom_material, rgba=bottom_rgba,
-            contype=0, conaffinity=0, indent=indent))
-        lines.append(_geom_line(
-            '%s_visual_top' % name, (hx, hy, upper_half),
-            (0.0, 0.0, upper_center), 0.0, group,
-            material=top_material, rgba=top_rgba,
-            contype=0, conaffinity=0, indent=indent))
+        axis = str(visual_split_axis).lower()
+        if axis not in ('z', 'x'):
+            raise ValueError('visual_split_axis 只支持 z 或 x：%s' % axis)
+        if axis == 'x':
+            split = -hx + ratio * 2.0 * hx
+            lower_half = (split + hx) / 2.0
+            upper_half = (hx - split) / 2.0
+            lower_center = (split - hx) / 2.0
+            upper_center = (split + hx) / 2.0
+            lines.append(_geom_line(
+                '%s_visual_negx' % name,
+                (lower_half + visual_lower_grow, hy, hz),
+                (lower_center, 0.0, 0.0), 0.0, group,
+                material=top_material, rgba=top_rgba,
+                contype=0, conaffinity=0, indent=indent))
+            lines.append(_geom_line(
+                '%s_visual_posx' % name, (upper_half, hy, hz),
+                (upper_center, 0.0, 0.0), 0.0, group,
+                material=bottom_material, rgba=bottom_rgba,
+                contype=0, conaffinity=0, indent=indent))
+        else:
+            split = -hz + ratio * 2.0 * hz
+            lower_half = (split + hz) / 2.0
+            upper_half = (hz - split) / 2.0
+            lower_center = (split - hz) / 2.0
+            upper_center = (split + hz) / 2.0
+            lines.append(_geom_line(
+                '%s_visual_bottom' % name,
+                (hx + visual_lower_grow, hy + visual_lower_grow, lower_half),
+                (0.0, 0.0, lower_center), 0.0, group,
+                material=bottom_material, rgba=bottom_rgba,
+                contype=0, conaffinity=0, indent=indent))
+            lines.append(_geom_line(
+                '%s_visual_top' % name, (hx, hy, upper_half),
+                (0.0, 0.0, upper_center), 0.0, group,
+                material=top_material, rgba=top_rgba,
+                contype=0, conaffinity=0, indent=indent))
 
     panels = box_panels(half, wall=wall, split_ratio=split_ratio)
     total_volume = sum(_panel_volume(panel[1]) for panel in panels)

@@ -287,6 +287,8 @@ def _select_sky_position(base_blocks, camera, out_dir):
         block = _world_block(
             SKY_NAME, [x, y, SKY_SIZE[2] / 2.0], SKY_YAW_DEG, SKY_SIZE, 'sky',
             red_top=True)
+        # 初始天空块改为 body x 分色：-x 红、+x 蓝；上表面呈红蓝双拼。
+        block['visual_split_axis'] = 'x'
         world_blocks = list(base_blocks) + [block]
         temp_scene.write_text(_build_scene_text(world_blocks, camera), encoding='utf-8')
         try:
